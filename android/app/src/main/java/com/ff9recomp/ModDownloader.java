@@ -174,13 +174,17 @@ final class ModDownloader {
 
     private static void unzip(File zip, File out) throws IOException {
         String base = out.getCanonicalPath() + File.separator;
-        try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip), 1 << 16))) {
+        // names not flagged UTF-8 may be in the DOS code page (GitHub issue 66): read every name
+        // byte for byte, then turn it into the real one (ZipNames)
+        java.util.Map<String, String> names = ZipNames.read(zip);
+        try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip), 1 << 16), java.nio.charset.StandardCharsets.ISO_8859_1)) {
             byte[] b = new byte[1 << 16];
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                 if (cancelled) throw new IOException("cancelled");
-                File f = new File(out, e.getName());
-                if (!f.getCanonicalPath().startsWith(base)) throw new IOException("the archive has a bad path: " + e.getName());
-                if (e.isDirectory()) { f.mkdirs(); continue; }
+                String name = ZipNames.fix(names, e.getName()).replace('\\', '/');
+                File f = new File(out, name);
+                if (!f.getCanonicalPath().startsWith(base)) throw new IOException("the archive has a bad path: " + name);
+                if (e.isDirectory() || name.endsWith("/")) { f.mkdirs(); continue; }
                 f.getParentFile().mkdirs();
                 try (OutputStream o = new FileOutputStream(f)) {
                     for (int n; (n = z.read(b)) > 0; ) o.write(b, 0, n);

@@ -332,6 +332,11 @@ dialog, swap confirm, analog walk, volumes). Edit Memoria.ini stays for everythi
 - Mod archives are unpacked by their first bytes (ModDownloader.kind: 7z, zip; rar or a web page
   give a clear error), not by the link: KupoMail's Google Drive link has no ".7z" and the catalog no
   DownloadFormat, so its 7z was read as a zip, nothing came out and the move failed (issue 17, 0.1.9).
+- Zip names (issue 66, 0.1.58): "Tradução Português Brasil" keeps its names without the UTF-8 flag,
+  in CP850 ("Opcionais/Novos Ícones Curativos"), and ZipInputStream's UTF-8 threw MALFORMED at the
+  first one (entry 921 of 1855): the install failed. ModDownloader.unzip reads names as ISO-8859-1
+  and ZipNames maps them: Unicode path field 0x7075, else UTF-8 if valid, else CP850 (own table).
+  That mod's text replaces English (US): Settings > Language > English (US) to see it.
 
 ## The Lost Chapters and Harmony (0.1.10, issue 14)
 

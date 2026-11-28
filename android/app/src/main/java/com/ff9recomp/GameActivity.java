@@ -943,6 +943,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 Os.setenv("FF9_UI_SOUNDS", Sfx.dir(this).getPath(), true);   // the launcher's menu sounds (Core/UiSounds.cs)
                 // Settings > Language (engine Native/Compat.cs; -1: the game's own choice)
                 Os.setenv("FF9_LANGUAGE", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", -1)), true);
+                // Settings > Sound > Voice acting boost (engine Native/Compat.InstallVoiceBoost; GitHub issue 23)
+                Os.setenv("FF9_VOICE_BOOST", String.valueOf(Settings.voiceBoost(this)), true);
                 // Settings > Picture: narrow (4:3) areas stretched to the screen (engine Gfx/Pipeline.cs)
                 Os.setenv("FF9_STRETCH", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("stretch", 0)), true);
                 Os.setenv("FF9_ACHIEVEMENTS", Achievements.file(this).getPath(), true);   // src/host/win32.c     // the game's state for the panels and save-state names

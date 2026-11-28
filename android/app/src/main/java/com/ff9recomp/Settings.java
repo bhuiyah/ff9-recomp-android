@@ -68,6 +68,9 @@ final class Settings {
         new Option("menu_sounds", "Menu sounds", "The launcher's cursor sounds, FF9's own from your game files.", 1),
         new Option("music_volume", "Music volume", null, 4, "0%", "25%", "50%", "75%", "100%"),
         new Option("sound_volume", "Sound volume", null, 4, "0%", "25%", "50%", "75%", "100%"),
+        // GitHub issue 23: voice mods' lines louder than the music (engine Native/Compat.InstallVoiceBoost)
+        new Option("voice_boost", "Voice acting boost", "Voice mods (KupoMail): their lines louder, over the music. Lowering Music volume helps too.", 0,
+                "Off", "125%", "150%", "200%", "300%"),
     };
 
     static final List<String> INTS = new ArrayList<>(), BOOLS = new ArrayList<>();
@@ -100,6 +103,12 @@ final class Settings {
     static String valueText(Context c, Option o) {
         int v = get(c, o);
         return o.isBool() ? (v != 0 ? "On" : "Off") : o.choices[v];
+    }
+
+    /** The voice boost in percent (FF9_VOICE_BOOST), 100 = Memoria's own voice volume. */
+    static int voiceBoost(Context c) {
+        int[] pct = { 100, 125, 150, 200, 300 };
+        return pct[get(c, find("voice_boost"))];
     }
 
     static Option find(String key) {

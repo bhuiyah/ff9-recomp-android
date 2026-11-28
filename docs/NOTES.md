@@ -1014,3 +1014,10 @@ The swirl stayed black. Three things, all needed:
   Side by side's panels.
 - `touch_hidden` (names separated by commas, TouchControls.NAMES; FF9 has BOOST too): hidden buttons are neither drawn nor pressed.
 - Before a game is under way the panels are blank but for the hide button (CompanionView.hideButton), in Side by side too.
+
+## Voice acting boost (0.1.60, GitHub #23)
+
+- Memoria plays a voice mod's line (KupoMail) at Configuration.VoiceActing.Volume / 100 (VoicePlayer.get_Volume; [VoiceActing]
+  Volume and the in-game Config slider, at most 100), so under loud music it could not be made louder. Settings > Sound > Voice
+  acting boost (Off, 125-300%) passes FF9_VOICE_BOOST; Native/Compat.InstallVoiceBoost replaces VoicePlayer.get_Volume with the
+  same value times the boost. SoLoud's SoundCtrl_SetVolume takes up to 5; music and effects are unchanged.

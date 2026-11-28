@@ -455,7 +455,7 @@ public class LauncherActivity extends Activity {
         { "Game", "start", "boosters", "speed", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "swap_screens" },
-        { "Sound", "menu_sounds", "music_volume", "sound_volume" },
+        { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
 
     /** A short note beside a choice, as FF7Recomp's frame-rate list has. */

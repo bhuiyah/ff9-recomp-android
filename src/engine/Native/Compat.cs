@@ -29,6 +29,7 @@ public static class Compat {
         InstallNoWalkmeshFix();
         InstallSoundBackend();
         InstallSoloudRestart();
+        InstallVoiceBoost();
         ProfPostRender.Install();
     }
 
@@ -81,6 +82,32 @@ public static class Compat {
         }
         return 2;
     }
+
+    // The launcher's Voice acting boost (FF9_VOICE_BOOST, percent; GitHub issue 23): voice mods'
+    // lines (KupoMail) could be lost under the music. Memoria plays a voice at
+    // Configuration.VoiceActing.Volume / 100 (VoicePlayer.Volume, the in-game Config slider, at
+    // most 100), with no way to go louder. VoicePlayer.get_Volume is replaced by the same value
+    // times the boost; SoLoud takes a volume up to 5 (SdLibAPIWithSoloud.SoundCtrl_SetVolume
+    // clamps there) and its output clipper keeps loud peaks from wrapping. Music and effects
+    // are left as they are.
+    static float voiceBoost = 1;
+    static FieldInfo? vaVolume;
+
+    static void InstallVoiceBoost() {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("FF9_VOICE_BOOST"), out int pct) || pct <= 100) return;
+        voiceBoost = Math.Min(pct, 400) / 100f;
+        const BindingFlags I = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var get = Type.GetType("VoicePlayer, Assembly-CSharp")?.GetMethod("get_Volume", I, null, Type.EmptyTypes, null);
+        vaVolume = Type.GetType("Memoria.Configuration+VoiceActing, Assembly-CSharp")?.GetField("Volume", BindingFlags.Static | BindingFlags.Public);
+        if (get == null || get.ReturnType != typeof(float) || vaVolume == null || vaVolume.FieldType != typeof(int)) {
+            Log.Warn("voice boost: this Memoria's VoicePlayer differs; voices play at Memoria's volume");
+            return;
+        }
+        Detour(get, M(nameof(VoiceVolume)));
+        Log.Info($"voice boost: voices at {pct}% of Memoria's voice volume");
+    }
+
+    static float VoiceVolume(object self) => (int)vaVolume!.GetValue(null)! / 100f * voiceBoost;
 
     // A sound effect played again while it is still playing (the menu cursor, GitHub issue 48).
     // The game keeps one sound per effect and reuses it while it exists (SoundPlayer.StaticCreateSound

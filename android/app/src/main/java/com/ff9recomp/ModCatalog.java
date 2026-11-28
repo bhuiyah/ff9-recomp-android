@@ -582,7 +582,7 @@ final class ModCatalog {
 
     private static List<String> iniLines(Context c) {
         File ini = new File(game(c), "Memoria.ini");
-        try { return new ArrayList<>(Files.readAllLines(ini.toPath(), StandardCharsets.ISO_8859_1)); }
+        try { return Settings.iniLines(ini); }
         catch (IOException e) { return new ArrayList<>(); }
     }
 }

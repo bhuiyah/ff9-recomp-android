@@ -249,7 +249,7 @@ final class GameInstall {
         File ini = new File(game, "Memoria.ini");
         if (!ini.isFile()) return;
         // byte for byte: the file is not valid UTF-8, and a UTF-8 round trip would damage it
-        String s = new String(Files.readAllBytes(ini.toPath()), StandardCharsets.ISO_8859_1);
+        String s = Settings.iniText(ini);
         s = s.replaceAll("(?m)^Backend\\s*=\\s*\\d+", "Backend = 2");
         // a Moguri Mod folder copied in but not enabled: enable it as Memoria's mod manager does
         String moguri = moguriFolder();
@@ -257,7 +257,7 @@ final class GameInstall {
             s = s.replaceFirst("(?m)^FolderNames\\s*=\\s*$", "FolderNames = \"" + moguri + "\"");
             s = s.replaceFirst("(?m)^TileSize\\s*=\\s*32\\s*$", "TileSize = 64");
         }
-        Files.write(ini.toPath(), s.getBytes(StandardCharsets.ISO_8859_1));
+        Settings.writeIni(ini, Settings.iniBytes(s));
     }
 
     // ---------------------------------------------------------------- runtime from the APK

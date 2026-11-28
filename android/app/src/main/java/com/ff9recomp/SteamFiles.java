@@ -238,9 +238,9 @@ final class SteamFiles {
     private static void configureCopy(File game) throws IOException {
         File ini = new File(game, "Memoria.ini");
         if (!ini.isFile()) return;
-        String t = new String(java.nio.file.Files.readAllBytes(ini.toPath()), java.nio.charset.StandardCharsets.ISO_8859_1);
+        String t = Settings.iniText(ini);
         t = t.replaceAll("(?m)^Backend\\s*=\\s*\\d+", "Backend = 2");
-        java.nio.file.Files.write(ini.toPath(), t.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        Settings.writeIni(ini, Settings.iniBytes(t));
     }
 
     private static String gb(long b) { return String.format(Locale.ROOT, "%.2f", b / 1e9); }

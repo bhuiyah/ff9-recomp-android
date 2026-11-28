@@ -152,7 +152,7 @@ final class MemoriaSettings {
     // ---- reading and writing
 
     static List<String> read(File ini) throws IOException {
-        return new ArrayList<>(Files.readAllLines(ini.toPath(), StandardCharsets.ISO_8859_1));
+        return Settings.iniLines(ini);
     }
 
     /** The choice that matches the file, or -1 (set by hand to something else). */

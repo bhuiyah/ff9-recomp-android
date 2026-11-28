@@ -826,7 +826,7 @@ public class LauncherActivity extends Activity {
     private void editMemoriaIni() {
         File ini = new File(install.game, "Memoria.ini");
         String text;
-        try { text = new String(java.nio.file.Files.readAllBytes(ini.toPath()), java.nio.charset.StandardCharsets.ISO_8859_1); }
+        try { text = Settings.iniText(ini); }
         catch (Exception e) { message("No Memoria.ini", "Import the game first (Game files)."); return; }
         android.widget.EditText ed = new android.widget.EditText(this);
         ed.setText(text.replace("\r\n", "\n"));
@@ -843,7 +843,7 @@ public class LauncherActivity extends Activity {
                 .setTitle("Memoria.ini").setView(sv)
                 .setPositiveButton("Save", (x, w) -> {
                     try {
-                        Settings.writeIni(ini, ed.getText().toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+                        Settings.writeIni(ini, Settings.iniBytes(ed.getText().toString()));
                         status.setText("Memoria.ini saved.");
                     } catch (Exception e) { message("Could not write Memoria.ini", e.getMessage()); }
                 })

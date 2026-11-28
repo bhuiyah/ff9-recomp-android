@@ -111,7 +111,7 @@ final class Settings {
     static void apply(Context c, File game) throws IOException {
         File ini = new File(game, "Memoria.ini");
         if (!ini.isFile()) return;
-        List<String> lines = new ArrayList<>(Files.readAllLines(ini.toPath(), StandardCharsets.ISO_8859_1));
+        List<String> lines = iniLines(ini);
         int fps = get(c, find("fps"));
         // Original: the game's own rates (fields 30, battles 15, world 20); Smooth: Memoria draws
         // in-between frames at 60 or 120. Not -1 ("the display's rate"): 120 on the Thor, hot.
@@ -178,7 +178,7 @@ final class Settings {
         File ini = new File(modFolder, "Memoria.ini");
         if (!ini.isFile()) return false;
         try {
-            for (String l : Files.readAllLines(ini.toPath(), StandardCharsets.ISO_8859_1))
+            for (String l : iniLines(ini))
                 if (l.trim().matches("(?i)TileSize\\s*=\\s*\\d+")) return true;
         } catch (IOException e) {
             return false;
@@ -187,8 +187,40 @@ final class Settings {
     }
 
     static void writeIni(File ini, List<String> lines) throws IOException {
-        writeIni(ini, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.ISO_8859_1));
+        writeIni(ini, iniBytes(String.join("\n", lines) + "\n"));
     }
+
+    /**
+     * Memoria.ini's text. Memoria (on .NET 8) reads and writes it as UTF-8, so that is what it is
+     * read as here. One this launcher wrote before 0.1.59 holds Latin-1 for accented mod folder
+     * names ("Tradução Português Brasil"), which is not valid UTF-8: that is read as Latin-1 and
+     * written back as UTF-8. Memoria read those Latin-1 names as "Tradu??o", never found the
+     * folder, and the translation stayed off (GitHub issue 66).
+     */
+    static String iniText(byte[] b) {
+        String s;
+        try {
+            s = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(b)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            s = new String(b, StandardCharsets.ISO_8859_1);
+        }
+        return s.startsWith("\uFEFF") ? s.substring(1) : s;
+    }
+
+    static String iniText(File ini) throws IOException { return iniText(Files.readAllBytes(ini.toPath())); }
+
+    /** Memoria.ini's lines (see iniText). */
+    static List<String> iniLines(File ini) throws IOException {
+        List<String> r = new ArrayList<>(java.util.Arrays.asList(iniText(ini).split("\r?\n", -1)));
+        if (!r.isEmpty() && r.get(r.size() - 1).isEmpty()) r.remove(r.size() - 1);   // as readAllLines
+        return r;
+    }
+
+    /** Text for Memoria.ini, as UTF-8 (what Memoria reads). */
+    static byte[] iniBytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }
 
     /** Writes Memoria.ini. One saved by a file manager or a PC (GitHub issue 9) can belong to
      *  another app and be read-only to this one: then a new file takes its place (the folder is

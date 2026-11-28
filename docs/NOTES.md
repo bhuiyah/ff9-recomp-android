@@ -337,6 +337,11 @@ dialog, swap confirm, analog walk, volumes). Edit Memoria.ini stays for everythi
   first one (entry 921 of 1855): the install failed. ModDownloader.unzip reads names as ISO-8859-1
   and ZipNames maps them: Unicode path field 0x7075, else UTF-8 if valid, else CP850 (own table).
   That mod's text replaces English (US): Settings > Language > English (US) to see it.
+- Memoria.ini encoding (issue 66, 0.1.59): Memoria (.NET 8) reads/writes Memoria.ini as UTF-8; the
+  launcher wrote it as ISO-8859-1, so FolderNames "Tradução Português Brasil" reached Memoria as
+  "Tradu��o ..." and the folder was never found (translation off). Settings.iniText/iniLines
+  read UTF-8 (Latin-1 fallback for old files, BOM stripped), iniBytes writes UTF-8; every Memoria.ini
+  read/write goes through them.
 
 ## The Lost Chapters and Harmony (0.1.10, issue 14)
 

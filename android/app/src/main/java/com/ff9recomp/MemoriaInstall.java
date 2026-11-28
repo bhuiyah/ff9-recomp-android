@@ -169,12 +169,10 @@ final class MemoriaInstall {
             if ((++n[0] & 31) == 0) p.update("Installing Memoria " + VERSION + ": " + n[0] + " files");
         });
         if (oldIni != null) {
-            String merged = mergeIni(new String(Files.readAllBytes(ini.toPath()), StandardCharsets.ISO_8859_1),
-                    new String(oldIni, StandardCharsets.ISO_8859_1));
-            Settings.writeIni(ini, merged.getBytes(StandardCharsets.ISO_8859_1));
+            String merged = mergeIni(Settings.iniText(ini), Settings.iniText(oldIni));
+            Settings.writeIni(ini, Settings.iniBytes(merged));
         } else if (ini.isFile()) {
-            Settings.writeIni(ini, newIniDefaults(new String(Files.readAllBytes(ini.toPath()), StandardCharsets.ISO_8859_1))
-                    .getBytes(StandardCharsets.ISO_8859_1));
+            Settings.writeIni(ini, Settings.iniBytes(newIniDefaults(Settings.iniText(ini))));
         }
         Log.i(TAG, "installed Memoria " + VERSION + ": " + n[0] + " files");
     }

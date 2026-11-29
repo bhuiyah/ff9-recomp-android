@@ -1021,3 +1021,7 @@ The swirl stayed black. Three things, all needed:
   Volume and the in-game Config slider, at most 100), so under loud music it could not be made louder. Settings > Sound > Voice
   acting boost (Off, 125-300%) passes FF9_VOICE_BOOST; Native/Compat.InstallVoiceBoost replaces VoicePlayer.get_Volume with the
   same value times the boost. SoLoud's SoundCtrl_SetVolume takes up to 5; music and effects are unchanged.
+- Battle-start bars (same issue, Galaxy Fold inner screen): on a screen squarer than the picture, the field and battle cameras
+  leave bars above and below that only the UI Camera (clear Depth) covers; the swirl's Blit filled the whole screen and its
+  leftovers stayed in the bars while the battle loaded. Pipeline.RenderFrame now clears the whole screen to black first
+  (FF9_TEST_NO_FRAME_CLEAR=1 turns it off for comparing).

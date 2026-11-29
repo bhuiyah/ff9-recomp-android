@@ -499,13 +499,26 @@ public static class Pipeline {
     static int drawCount;
     public static int LastDrawCount;
 
+    static readonly bool clearFrame = Environment.GetEnvironmentVariable("FF9_TEST_NO_FRAME_CLEAR") == null;
+
     public static void RenderFrame() {
         if (!Device.Ready) return;
         LastDrawCount = drawCount; drawCount = 0;
         LastCulled = culled; culled = 0;
         var cams = Cameras.Live.Where(c => c.Enabled && c.GameObject.ActiveInHierarchy).OrderBy(c => c.Target != null ? 0 : 1).ThenBy(c => c.Depth).ToList();
         RenderTargets.Set(null);
-        if (cams.Count == 0) { GL.glClearColor(0, 0, 0, 1); GL.glClear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT); }
+        // The whole screen starts black (GitHub #23). Cameras clear only their own rect, and on a
+        // screen squarer than the picture (a Galaxy Fold's inner one) the field and battle cameras
+        // leave bars above and below that only the UI Camera (clear Depth) covers. The battle
+        // swirl's Blit fills the whole screen, and what it left in the bars stayed there through
+        // the battle's loading: an Android back buffer keeps whatever it last held. A full clear
+        // first also spares a tiled GPU loading the old frame.
+        if (cams.Count == 0 || clearFrame) {
+            GL.glDisable(GL.SCISSOR_TEST);
+            GL.glColorMask(1, 1, 1, 1); GL.glDepthMask(1); GL.glStencilMask(0xFF);
+            GL.glClearColor(0, 0, 0, 1);
+            GL.glClear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT | GL.STENCIL_BUFFER_BIT);
+        }
         foreach (var c in cams) {
             if (SkipCamera != null && $"{c.GameObject.Name}@{c.Depth}" .Contains(SkipCamera)) continue;
             RenderCamera(c, null, null);

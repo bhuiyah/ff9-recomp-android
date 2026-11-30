@@ -1060,3 +1060,7 @@ The swirl stayed black. Three things, all needed:
   Settings: B / Back from it always return to Settings (before, they did nothing without focus in the page, and Back then
   sent the launcher behind other apps). Tested on the Thor: B, system Back and the Back entry return to the page before
   (Save states), with the d-pad the cursor lands on "‹ Back" and returns to "Settings ›".
+- 0.1.61 (as FF8Recomp 0.2.11): the left side is one ScrollView; jumping to a section near the end of the contents
+  scrolled it down (requestRectangleOnScreen), and after B the menu came back scrolled with its title cut off. buildPage
+  now scrolls sideScroll back to its top whenever the Settings window and the menu swap. Tested on the Thor: "Memoria"
+  entry, then B, the menu is at the top.

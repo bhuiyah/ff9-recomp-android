@@ -1051,3 +1051,12 @@ The swirl stayed black. Three things, all needed:
   the Thor, so the dot and Updates were not seen.
 - Not ported: FFNx's Advanced lighting (FF9's counterpart is Memoria's Realism/Toon shaders, already in Memoria settings);
   hold-confirm auto-fire (FF9 has none: Fast dialog is Memoria's TurboDialog, which follows the game's confirm).
+
+## Settings as a page of its own (0.1.60, as FF8Recomp 0.2.10)
+- "Settings ›" opens Settings in the menu window's place: Back, "Settings", one entry per heading() of the page (tocHeadings
+  is filled while settingsPage() runs); a tap smooth-scrolls to the heading, markSettingsToc lights the last heading at or
+  above the top (the last one at the very end). Unlike FF8, FF9's menu opens pages when the cursor lands on them
+  (openSoon), so Settings opens only on A or a tap; the launcher now starts on Mods. Memoria's page counts as part of
+  Settings: B / Back from it always return to Settings (before, they did nothing without focus in the page, and Back then
+  sent the launcher behind other apps). Tested on the Thor: B, system Back and the Back entry return to the page before
+  (Save states), with the d-pad the cursor lands on "‹ Back" and returns to "Settings ›".

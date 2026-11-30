@@ -171,7 +171,10 @@ final class Settings {
         if (moguri) {
             put(lines, "Graphics", "TileSize", "64");
             p.edit().putBoolean("tile_size_64", true).apply();
-        } else if (p.getBoolean("tile_size_64", false)) {
+        } else if (p.getBoolean("tile_size_64", false) || (tileIs64(lines) && moguriInstalled(game))) {
+            // Moguri off (All off, a profile without it): the game's own backgrounds need 32 again.
+            // The import also wrote 64 for an installed Moguri, without the flag above (scrambled
+            // fields with every mod off, found testing the "original game" setup)
             put(lines, "Graphics", "TileSize", "32");
             p.edit().remove("tile_size_64").apply();
         }
@@ -190,6 +193,21 @@ final class Settings {
             break;
         }
         return r;
+    }
+
+    private static boolean tileIs64(List<String> lines) {
+        for (String l : lines) if (l.trim().matches("(?i)TileSize\\s*=\\s*64")) return true;
+        return false;
+    }
+
+    /** A Moguri backgrounds folder is in the game folder (on or off). */
+    private static boolean moguriInstalled(File game) {
+        String[] names = game.list();
+        if (names != null) for (String f : names) {
+            String n = f.toLowerCase(java.util.Locale.ROOT);
+            if (n.startsWith("moguri") && !n.contains("video") && !n.contains("soundtrack") && !n.contains("music") && new File(game, f).isDirectory()) return true;
+        }
+        return false;
     }
 
     private static boolean setsTileSize(File modFolder) {

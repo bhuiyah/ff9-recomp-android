@@ -13,7 +13,7 @@ android {
         minSdk 30
         targetSdk 35
         versionCode 64
-        versionName '0.1.62'
+        versionName '1.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     // Release signing: the key stays off the repository (~/.ff9recomp/keystore.properties, or

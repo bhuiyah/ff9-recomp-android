@@ -503,6 +503,7 @@ public static class Companion {
             // missable warnings key on it
             if (Get(Get(typeof(FF9StateSystem), "EventState"), "gEventGlobal") is byte[] g0 && g0.Length > 1)
                 b.Append(",\"sc\":").Append(testSc > 0 ? testSc : g0[1] << 8 | g0[0]);
+            if (testSc > 0) b.Append(",\"sctest\":1");   // the panels then don't remember stretches as seen
         }
         // a movie playing (MBG): the panels dim
         bool cine = false;

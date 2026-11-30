@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "community": "https://ff7recomp-community.comm-presets.workers.dev",
+  "about": "FF9Recomp's ready-made setups: Memoria catalog mods by folder (InstallationPath), load order top first; options as {\"option path\": 1}. The app reads this file from the repository; edit it to add or change a setup without a release.",
+  "setups": [
+    {
+      "id": "moguri",
+      "name": "Moguri Remastered",
+      "summary": "Moguri's AI-remastered backgrounds and textures, with its smoother 30 fps movies.",
+      "description": "Moguri Mod repaints the fields, battles and world map in high resolution, and Moguri 30fps videos replaces the movies with smoother remastered ones. A large download: keep several GB free.",
+      "tested": "Tested on an AYN Thor with FF9Recomp 1.0",
+      "mods": [
+        { "id": "MoguriVideo", "name": "Moguri 30fps videos" },
+        { "id": "MoguriMain", "name": "Moguri Mod" }
+      ]
+    },
+    {
+      "id": "moguri-4k",
+      "name": "Moguri with 4K movies",
+      "summary": "Moguri's remastered look, with the movies upscaled to 4K.",
+      "description": "Moguri Mod for the fields, battles and world map, and the 4K Video Pack's upscaled movies on top of it. For big screens and plenty of storage.",
+      "tested": "Tested on an AYN Thor with FF9Recomp 1.0",
+      "mods": [
+        { "id": "4K Video Pack - Ultimate Remaster", "name": "4K Video Pack" },
+        { "id": "MoguriMain", "name": "Moguri Mod" }
+      ]
+    },
+    {
+      "id": "original",
+      "name": "The original game",
+      "summary": "FINAL FANTASY IX as it was released, with Memoria's own fixes and settings only.",
+      "description": "Every mod off. Your mods stay installed, and your other profiles keep their lists: switch back on the Mods page.",
+      "tested": "Tested on an AYN Thor with FF9Recomp 1.0",
+      "mods": []
+    }
+  ]
+}

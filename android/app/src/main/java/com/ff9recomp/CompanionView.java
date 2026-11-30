@@ -101,6 +101,7 @@ public class CompanionView extends View {
     /** Missable warnings (Missables.java): a gold strip on the Auto tab while the story is in a stretch
      *  with things that can't be done later; a tap opens its list. It opens by itself once per stretch. */
     private boolean missOpen, missOn = true;
+    private int missShownFor;   // the stretch opened by itself in this session
     private static final int SHOW_MISS = 100;
     private final List<Hit> hits = new ArrayList<>();
     private Hit pressed;
@@ -348,8 +349,10 @@ public class CompanionView extends View {
         if (tab == TAB_AUTO) show = battle ? -1 : world ? TAB_MAP : TAB_ITEMS;
         RectF in = new RectF(panel.left + 20 * u, panel.top + 14 * u, panel.right - 20 * u, panel.bottom - 14 * u);
         Missables.Stretch miss = missOn && !battle ? Missables.at(state.optInt("sc")) : null;
-        if (miss != null && prefs.getInt("miss_seen", 0) != miss.from) {   // a new stretch: open its list once
-            prefs.edit().putInt("miss_seen", miss.from).apply();
+        if (miss != null && prefs.getInt("miss_seen", 0) != miss.from && missShownFor != miss.from) {   // a new stretch: open its list once
+            missShownFor = miss.from;
+            // FF9_TEST_SC (tests on a player's device): not remembered, so their own stretches still open
+            if (state.optInt("sctest") != 1) prefs.edit().putInt("miss_seen", miss.from).apply();
             missOpen = true;
             note("Can be missed here: see Auto");
         }

@@ -450,6 +450,14 @@ final class ModCatalog {
         return out;
     }
 
+    /** Every installed mod's chosen options (a copy), for profiles (ModProfiles). */
+    static Map<String, Set<String>> allChoices(Context c) { return choices(c); }
+
+    /** Writes the mods that are on, in this order, with these options (ModProfiles). */
+    static void writeState(Context c, List<String> on, Map<String, Set<String>> ch) throws IOException { write(c, on, ch); }
+
+    static String keyOf(String s) { return key(s); }
+
     private static String key(String s) { return s.replace('\\', '/').toLowerCase(java.util.Locale.ROOT); }
 
     /** A mod copied into the game folder by hand (GitHub issue 15): what its own ModDescription.xml

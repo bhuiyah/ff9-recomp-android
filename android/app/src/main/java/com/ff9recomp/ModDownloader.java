@@ -101,7 +101,10 @@ final class ModDownloader {
                 if (unpack.exists()) Storage.deleteTree(unpack);
             }
             ModCatalog.setInstalledVersion(c, m);
-            ModCatalog.setEnabled(c, m, true);
+            // a ready-made setup waiting for it puts it in its place, on or off, with its options
+            boolean placed = false;
+            try { placed = ModProfiles.placeDownloaded(c, m.folder); } catch (Exception e) { android.util.Log.w("FF9Recomp", "setup placement: " + e); }
+            if (!placed) ModCatalog.setEnabled(c, m, true);
             archive.delete();
             status = m.name + " " + m.version + " installed and turned on.";
         } finally {

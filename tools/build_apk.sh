@@ -47,6 +47,8 @@ cp out/engine/FF9Engine.dll $OUT/runtime/engine/
 (cd $OUT/runtime && "$(command -v zip || echo none)" -qr ../assets/runtime.zip . 2>/dev/null) || \
   py -c "import shutil; shutil.make_archive('$OUT/assets/runtime', 'zip', '$OUT/runtime')"
 
+cp setups/setups.json $OUT/assets/   # ready-made setups (Setups.java); the app refreshes them from the repository too
+
 # never ship this PC's user name
 if grep -rl "$(whoami)" $OUT/jni $OUT/assets 2>/dev/null; then echo "user name found in the APK inputs"; exit 1; fi
 

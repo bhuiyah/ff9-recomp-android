@@ -1065,7 +1065,7 @@ The swirl stayed black. Three things, all needed:
   now scrolls sideScroll back to its top whenever the Settings window and the menu swap. Tested on the Thor: "Memoria"
   entry, then B, the menu is at the top.
 
-## Missable warnings (0.1.62)
+## Missable warnings (1.0)
 - Core/Companion.cs sends "sc": EventState.ScenarioCounter (gEventGlobal bytes 0-1, little-endian; Memoria's
   EventState.cs). FF9_TEST_SC=n tells only the panels the story is at n.
 - Missables.java: stretches [from, to) of the counter, each the value the game sets on reaching a place to the one
@@ -1079,7 +1079,7 @@ The swirl stayed black. Three things, all needed:
 - Not confirmed in play: the exact moment each stretch closes. The anchors are where the game sets the next
   place's value, so a warning can outlast the real point of no return by a scene or end slightly early.
 
-## Speed button steps (0.1.62, as FF8Recomp 0.2.12)
+## Speed button steps (1.0, as FF8Recomp 0.2.12)
 - Settings > Game > Speed button: On / off (as before: the High Speed booster at the Speed-up booster's factor),
   1.5×, 2×, 3× (then back to 1×), or 1.5× on / off. Passed as FF9_SPEED_STEPS; every Speed press (the panels,
   the touch BOOST row, Select + R2) is CMD_SPEED, so Core/Companion.cs StepSpeed handles them all.
@@ -1090,3 +1090,32 @@ The swirl stayed black. Three things, all needed:
   stays real, as with the booster: Excalibur II's 12 hours aren't shortened. Back at 1× the player's factor
   returns. The booster turned on elsewhere (its menu) sets SpeedMul back to 1.
 - The panels read "speedx" ("1.5", "2"...); "speed" (on/off) is on for 1.5× too.
+
+## Mod profiles, ready-made setups, community setups (1.0, as FF7Recomp 2.0)
+- ModProfiles.java: Memoria.ini is always the profile in use (the Mods page changes it as before); files/profiles/<name>.xml
+  keeps each profile's list (Folder = InstallationPath, which is also the catalog's id; Enabled; Option paths; Options="false"
+  = the mod's own). active.txt names the one in use. Every switch first writes the one in use from Memoria.ini (saveActive),
+  then applies the other through ModCatalog.writeState (FolderNames/Priorities/ActiveSubMods as before). Mods a profile
+  doesn't list go off. profiles/ is outside the game folder: a folder there could be taken for a mod.
+- A setup can name mods that aren't installed: their lines wait (Waiting="true") in place. ModDownloader.install asks
+  ModProfiles.placeDownloaded before turning a new mod on: the profile in use puts it in its place, on or off, with its
+  options; one another profile waits for stays off. The Mods page's profile bar resolves lines whose mod arrived while
+  another profile was in use, and offers "Download them" when nothing is queued.
+- Setups.java: setups/setups.json (shipped as an asset by build_apk.sh, refreshed from the repository with the catalog).
+  Mods by folder; options {"option path": 1|0}. The three shipped setups use mods the Thor has installed (Moguri Mod,
+  Moguri 30fps videos, 4K Video Pack) and "The original game" (every mod off).
+- Community.java: FF7Recomp's server (one Cloudflare Worker for FF7, FF8 and FF9), game=ff9, mods by InstallationPath
+  (checked against MemoriaCatalog.xml there), an X-Install random ID in a header (never in a URL), https only. Share
+  sends the catalog mods that are on, in order, with their chosen options.
+- Tested on the Thor: Moguri Remastered, Moguri with 4K movies and The original game each made their profile and wrote exactly
+  their FolderNames; switching back to Default restored the player's four mods and order; New (all off), Rename, Delete;
+  the game started on Moguri Remastered (Memoria.log "Mods: 'MoguriVideo' 'MoguriMain'") and with every mod off; Get mods >
+  Community loaded the live server's (empty) list. Not tested: a setup's download taking its place (no download was made),
+  sharing (it posts to the server).
+- Found while testing: with every mod off, field backgrounds were scrambled. The import wrote TileSize = 64 into the main
+  Memoria.ini for an installed Moguri, without the tile_size_64 flag, so nothing put 32 back (All off did the same).
+  Settings.tileSize now also puts 32 back when the main says 64, an inactive Moguri backgrounds folder is installed and no
+  active mod sets TileSize. Moguri itself still sets 64 in its own Memoria.ini (checked: sharp backgrounds with 32 in the main).
+- Also on the Thor: SavedData_ww.dat was the adb shell's, mode 644, from an earlier test restore (Nov 25), so the game's own
+  writes to it failed (UnauthorizedAccessException in Memoria.log). Test restores now keep files group-writable (cp over the
+  existing file); chmod 660 fixed it.

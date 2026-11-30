@@ -501,6 +501,9 @@ public static class RenderTargets {
     /// RenderTexture.active = null in OnPostRender) went to the screen and the camera's
     /// OnRenderImage blit then covered them (GitHub issue 25).
     public static NRenderTexture? CameraTarget;
+    /// While the last image effect of a camera with a smaller rect draws to the screen
+    /// (Pipeline.RenderCamera), "the screen" is that rect, as in Unity (GitHub #23).
+    public static Rect? ScreenRect;
 
     public static void Set(NRenderTexture? rt) {
         rt ??= CameraTarget;
@@ -508,6 +511,7 @@ public static class RenderTargets {
         if (!Device.Ready) return;
         if (rt != null) rt.Create();
         GL.glBindFramebuffer(GL.FRAMEBUFFER, CurrentFbo);
+        if (rt == null && ScreenRect is { } r) { GL.glViewport((int)r.x, (int)r.y, (int)r.width, (int)r.height); return; }
         int w = rt?.Width ?? Device.Width, h = rt?.Height ?? Device.Height;
         GL.glViewport(0, 0, w, h);
     }

@@ -542,7 +542,7 @@ public class LauncherActivity extends Activity {
                     col.addView(c);
                 } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
-                    if (o.key.equals("panel_key")) col.addView(note(o.note));
+                    if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide")) col.addView(note(o.note));
                     RadioGroup rg = new RadioGroup(this);
                     int cur = Settings.get(this, o);
                     for (int i = 0; i < o.choices.length; i++) {

@@ -65,7 +65,7 @@ public class TouchLayoutActivity extends Activity {
         // an analog left stick (a light push walks, a full one runs): in the D-pad's place (GitHub #44)
         // or above it (as FF7Recomp's #95)
         panel.addView(label("Left stick"));
-        android.widget.RadioGroup leftGroup = radios(new String[] { "Off", "Above the D-pad", "Instead of the D-pad" },
+        android.widget.RadioGroup leftGroup = radios(new String[] { "Off", "Above the D-pad", "In its place" },
                 new int[] { TouchControls.LEFT_OFF, TouchControls.LEFT_ABOVE, TouchControls.LEFT_IN_PAD }, controls.leftMode(), null);
         panel.addView(leftGroup);
         // floating sticks (as FF7Recomp's #95): the stick jumps to where the finger lands in its area

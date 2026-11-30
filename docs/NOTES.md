@@ -1025,3 +1025,29 @@ The swirl stayed black. Three things, all needed:
   leave bars above and below that only the UI Camera (clear Depth) covers; the swirl's Blit filled the whole screen and its
   leftovers stayed in the bars while the battle loaded. Pipeline.RenderFrame now clears the whole screen to black first
   (FF9_TEST_NO_FRAME_CLEAR=1 turns it off for comparing).
+- Tested on the Thor (FF9_TEST_SURFACE=2160x1856, FF9_TEST_FIELDS=52,53:300:6 from Baku's hideout, screenrecord): the clear
+  alone did NOT fix it. The swirl camera (SwirlScene's 'Main Camera', rect 0,172 2160x1512) has BattleSwirl as an image effect;
+  Pipeline.RenderCamera gave it a screen-sized texture and its last Blit to the screen covered the whole screen, so the
+  swirl picture was drawn stretched over the bars, where the fade to black doesn't reach (the bars stayed bright while the
+  middle went dark). Unity gives a camera with a smaller rect a source the size of that rect and draws the last effect into
+  the rect. RenderCamera now does the same when the camera draws to the screen and its rect (after Stretch) is smaller:
+  the camera renders into a rect-sized texture with its rect set to the whole texture, CopyColour copies from the rect,
+  and RenderTargets.ScreenRect makes "the screen" that rect while the last effect draws. Measured (top and bottom bars,
+  frames with an average over 20): 0 of 2233 with it, 112 of 2242 with FF9_TEST_FX_FULLSCREEN=1 (the old way). The battle
+  camera (BattleMapCameraController effect) takes the same path on that surface: battle 336 and an enemy attack drew right,
+  bars black. On the Thor's own screen the 4:3 fields' swirl now stays between the side bars too.
+- Voice boost: with Voice acting boost 200%, ff9.log says "voice boost: voices at 200% of Memoria's voice volume". Not heard
+  with a voice mod (none on the Thor).
+
+## FF7Recomp 1.1.64 features (0.1.60)
+- Touch: Left stick Off / Above the D-pad / In its place ("touch_lstick" 0/2/1; "touch_left_stick" kept in step for #44's
+  older setting), floating sticks with an area per side, one-by-one buttons (the layout's "I:" part), snap grid. Settings >
+  Controls: Vibrate when pressed (Haptics: System / Always / Off; the old "touch_vibrate" off becomes Off) and Hide the touch
+  controls after (Never / 3 / 5 / 10 s). Checked on the Thor: the editor, one-by-one R1 with the grid, the fade after 3 s and
+  a touch bringing the pad back in a field. Walking with the new left stick in a field was not tried.
+- Mods: an option's PreviewFile (inside the installed mod's folder; 145 of the catalog's 359 options have one) under it, of a
+  group only the chosen one's; checked with Cursors Mod (Hand, then Dagger). Get mods > Latest (newest ReleaseDate first,
+  the date first in the row) and Updates (only with updates); the gold dot beside Mods and Get mods. No mod had an update on
+  the Thor, so the dot and Updates were not seen.
+- Not ported: FFNx's Advanced lighting (FF9's counterpart is Memoria's Realism/Toon shaders, already in Memoria settings);
+  hold-confirm auto-fire (FF9 has none: Fast dialog is Memoria's TurboDialog, which follows the game's confirm).

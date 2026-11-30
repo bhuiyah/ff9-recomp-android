@@ -631,6 +631,15 @@ public static class Pipeline {
             Log.Once("fx" + cam.GameObject.Name, $"camera '{cam.GameObject.Name}': image effects {string.Join(", ", fx.Select(f => f.mi.DeclaringType?.Name))}");
             var camTarget = cam.Target;
             int w = camTarget != null ? Textures.Of(camTarget).Width : Device.Width, h = camTarget != null ? Textures.Of(camTarget).Height : Device.Height;
+            // A camera drawing to a part of the screen (the 16:9 picture on a squarer screen, a
+            // Galaxy Fold's inner one): as in Unity its effects get a picture the size of that part,
+            // and the last one draws into it, not over the whole screen. Without this the battle
+            // swirl spread its picture over the black bars above and below, where the fade to black
+            // doesn't reach (GitHub #23). Not for effects into a texture or a camera stretched to the full screen.
+            var part = camTarget == null && replacement == null ? DrawnRect(cam, null) : (Rect?)null;
+            var viewport = cam.ViewportRect;
+            if (part is { } pr0 && (pr0.width < w - 0.5f || pr0.height < h - 0.5f) && !shareFullScreen) { w = Math.Max(1, (int)pr0.width); h = Math.Max(1, (int)pr0.height); }
+            else part = null;
             var src = TextureIcalls.Temporary(w, h, 24);
             // A camera that doesn't clear the colour draws over what the cameras before it drew,
             // and Unity gives its image effects that picture: the target's contents are copied
@@ -639,17 +648,21 @@ public static class Pipeline {
             // nothing (a doorway, above the walls), and moving things left trails there that
             // stayed: the smeared doors and spell effects of GitHub issues 33 and 38.
             if (cam.ClearFlags != CameraClearFlags.Skybox && cam.ClearFlags != CameraClearFlags.SolidColor)
-                CopyColour(camTarget != null ? Textures.Of(camTarget) as NRenderTexture : null, (NRenderTexture)Textures.Of(src), w, h);
+                CopyColour(camTarget != null ? Textures.Of(camTarget) as NRenderTexture : null, (NRenderTexture)Textures.Of(src), w, h,
+                           part is { } pc ? (int)pc.x : 0, part is { } pc2 ? (int)pc2.y : 0);
             cam.Target = src;
+            if (part != null) cam.ViewportRect = new Rect(0, 0, 1, 1);   // the whole texture is its part
             RenderTargets.CameraTarget = Textures.Of(src) as NRenderTexture;
             try { RenderCameraOnce(cam, replacement, replacementTag); }
-            finally { cam.Target = camTarget; RenderTargets.CameraTarget = null; }
+            finally { cam.Target = camTarget; cam.ViewportRect = viewport; RenderTargets.CameraTarget = null; }
             var temps = new List<RenderTexture> { src };
             for (int i = 0; i < fx.Count; i++) {
                 RenderTexture? dest = i == fx.Count - 1 ? camTarget : TextureIcalls.Temporary(w, h, 0);
                 if (dest != null && i < fx.Count - 1) temps.Add(dest);
+                if (dest == null) RenderTargets.ScreenRect = part;
                 try { fx[i].mi.Invoke(fx[i].mb.Managed, new object?[] { src, dest }); }
                 catch (System.Reflection.TargetInvocationException e) { Log.Exception(e.InnerException ?? e, $"{fx[i].mi.DeclaringType?.Name}.OnRenderImage"); }
+                finally { RenderTargets.ScreenRect = null; }
                 if (dest != null) src = dest;
             }
             if (traceFx) { if (!fxShots) TraceFx(temps[0]); fxThisFrame = true; }
@@ -660,8 +673,11 @@ public static class Pipeline {
         RenderCameraOnce(cam, replacement, replacementTag);
     }
 
-    /// Copies a target's colour (null: the screen) into a render texture of the same size.
-    static void CopyColour(NRenderTexture? from, NRenderTexture to, int w, int h) {
+    /// FF9_TEST_FX_FULLSCREEN=1: image effects over the whole screen as before 0.1.60 (A/B for GitHub #23).
+    static readonly bool shareFullScreen = Environment.GetEnvironmentVariable("FF9_TEST_FX_FULLSCREEN") == "1";
+
+    /// Copies a target's colour (null: the screen) from (x, y) into a render texture of w x h.
+    static void CopyColour(NRenderTexture? from, NRenderTexture to, int w, int h, int x = 0, int y = 0) {
         if (!Device.Ready) return;
         from?.Create();
         to.Create();
@@ -669,7 +685,7 @@ public static class Pipeline {
         GL.glColorMask(1, 1, 1, 1);
         GL.glBindFramebuffer(GL.READ_FRAMEBUFFER, from?.Fbo ?? 0);
         GL.glBindFramebuffer(GL.DRAW_FRAMEBUFFER, to.Fbo);
-        GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.COLOR_BUFFER_BIT, GL.NEAREST);
+        GL.glBlitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, GL.COLOR_BUFFER_BIT, GL.NEAREST);
         GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
     }
 
@@ -709,16 +725,22 @@ public static class Pipeline {
     static readonly bool traceRects = Environment.GetEnvironmentVariable("FF9_TRACE_CAMRECT") == "1";
     static readonly HashSet<string> tracedRects = new();
 
+    /// Where a camera draws in its target: its pixel rect, widened or heightened by the Stretch settings.
+    static Rect DrawnRect(NCamera cam, NRenderTexture? target) {
+        var pr = cam.PixelRect;
+        if (target == null && StretchNarrow(cam)) pr = new Rect(0, pr.y, cam.TargetW, pr.height);
+        else if ((target == null || target.Width == Device.Width && target.Height == Device.Height) && StretchShort(cam))
+            pr = new Rect(pr.x, 0, pr.width, cam.TargetH);   // the world map draws into a screen-sized texture first
+        return pr;
+    }
+
     static void RenderCameraOnce(NCamera cam, UnityEngine.Shader? replacement, string? replacementTag) {
         Camera = cam;
         Cameras.Current = cam;
         SendToCamera(cam, "OnPreCull");
         var target = cam.Target != null ? Textures.Of(cam.Target) as NRenderTexture : null;
         RenderTargets.Set(target);
-        var pr = cam.PixelRect;
-        if (target == null && StretchNarrow(cam)) pr = new Rect(0, pr.y, cam.TargetW, pr.height);
-        else if ((target == null || target.Width == Device.Width && target.Height == Device.Height) && StretchShort(cam))
-            pr = new Rect(pr.x, 0, pr.width, cam.TargetH);   // the world map draws into a screen-sized texture first
+        var pr = DrawnRect(cam, target);
         if (traceRects && tracedRects.Add($"{cam.GameObject.Name} {cam.ViewportRect} {target?.Width}"))
             Log.Info($"camrect: {cam.GameObject.Name} rect {cam.ViewportRect} drawn {pr} of {cam.TargetW}x{cam.TargetH}{(target != null ? " (texture)" : "")}{(cam.Orthographic ? $" ortho {cam.OrthoSize}" : "")} depth {cam.Depth}");
         GL.glViewport((int)pr.x, (int)pr.y, (int)pr.width, (int)pr.height);

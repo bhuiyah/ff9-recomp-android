@@ -52,6 +52,7 @@ final class ModCatalog {
      *  themselves and are not shown. As Memoria.Launcher's Mod.cs reads them. */
     static final class SubMod {
         String name = "", path = "", description = "", group;
+        String preview = "";   // a picture inside the mod's folder (as FF7Recomp's GitHub #94)
         boolean header, isDefault;
         List<String> withMod, withoutMod;
         int priority;
@@ -153,6 +154,7 @@ final class ModCatalog {
                             case "Name": s.name = t; break;
                             case "InstallationPath": s.path = t; break;
                             case "Description": s.description = t; break;
+                            case "PreviewFile": s.preview = t; break;
                             case "Group": s.group = t; break;
                             case "ActivateWithMod": s.withMod = names(t); s.withoutMod = null; break;   // wins, as in Memoria
                             case "ActivateWithoutMod": if (s.withMod == null) s.withoutMod = names(t); break;
@@ -223,6 +225,17 @@ final class ModCatalog {
     static Mod byFolder(Context c, String folder) {
         for (Mod m : mods(c)) if (m.folder.equalsIgnoreCase(folder)) return m;
         return null;
+    }
+
+    /** A release date that sorts as text ("yyyy-mm-dd..." in the catalog), or "". */
+    static String dateKey(Mod m) {
+        String d = m.releaseDate == null ? "" : m.releaseDate.trim();
+        return d.matches("\\d{4}-\\d{2}-\\d{2}.*") ? d.substring(0, Math.min(19, d.length())) : "";
+    }
+
+    /** Newest release first (Get mods > Latest, as FF7Recomp's GitHub #94); undated ones last. */
+    static void newestFirst(List<Mod> list) {
+        list.sort((a, b) -> dateKey(b).compareTo(dateKey(a)));
     }
 
     /** Catalog mods with an update. */

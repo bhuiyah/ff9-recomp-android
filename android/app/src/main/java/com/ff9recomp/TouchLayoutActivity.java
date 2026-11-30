@@ -34,7 +34,8 @@ public class TouchLayoutActivity extends Activity {
 
         controls = new TouchControls(this, (b, lt, rt, lx, ly, rx, ry) -> { });
         controls.setExtra(prefs.getBoolean("touch_extra", false));
-        controls.setLeftStick(prefs.getBoolean("touch_left_stick", false));
+        controls.setLeftMode(TouchControls.leftMode(prefs));
+        applyFloating();
         controls.setLayout(prefs.getString("touch_layout", ""));
         controls.setHidden(prefs.getString("touch_hidden", ""));
         controls.setEditing(true, this::save);
@@ -46,8 +47,8 @@ public class TouchLayoutActivity extends Activity {
         panel.setPadding(dp(16), dp(12), dp(16), dp(12));
         panel.setBackgroundColor(0xE0202A3A);
         TextView hint = new TextView(this);
-        hint.setText("Drag the D-pad, the face buttons or a shoulder group to move it. "
-                + "Drag this panel aside if it is in the way.");
+        hint.setText("Drag the D-pad, the face buttons, a stick or a shoulder group to move it "
+                + "(or each button on its own, below). Drag this panel aside if it is in the way.");
         hint.setTextColor(0xB0FFFFFF);
         hint.setTextSize(14);
         panel.addView(hint);
@@ -60,31 +61,93 @@ public class TouchLayoutActivity extends Activity {
         extra.setTextColor(0xFFFFFFFF);
         extra.setTextSize(15);
         extra.setChecked(controls.extra());
+        panel.addView(extra);
+        // an analog left stick (a light push walks, a full one runs): in the D-pad's place (GitHub #44)
+        // or above it (as FF7Recomp's #95)
+        panel.addView(label("Left stick"));
+        android.widget.RadioGroup leftGroup = radios(new String[] { "Off", "Above the D-pad", "Instead of the D-pad" },
+                new int[] { TouchControls.LEFT_OFF, TouchControls.LEFT_ABOVE, TouchControls.LEFT_IN_PAD }, controls.leftMode(), null);
+        panel.addView(leftGroup);
+        // floating sticks (as FF7Recomp's #95): the stick jumps to where the finger lands in its area
+        android.widget.CheckBox floating = check("Floating sticks (the stick goes where your finger lands in its blue area)",
+                prefs.getBoolean("touch_float", false));
+        panel.addView(floating);
+        LinearLayout areas = new LinearLayout(this);
+        areas.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout leftArea = slider("Left area", 50, 200, prefs.getInt("touch_float_l", 100), v -> {
+            prefs.edit().putInt("touch_float_l", v).apply();
+            applyFloating();
+        });
+        LinearLayout rightArea = slider("Right area", 50, 200, prefs.getInt("touch_float_r", 100), v -> {
+            prefs.edit().putInt("touch_float_r", v).apply();
+            applyFloating();
+        });
+        areas.addView(leftArea);
+        areas.addView(rightArea);
+        panel.addView(areas);
+        Runnable showAreas = () -> {
+            boolean l = controls.leftMode() != TouchControls.LEFT_OFF;
+            areas.setVisibility(floating.isChecked() && (l || controls.extra()) ? android.view.View.VISIBLE : android.view.View.GONE);
+            leftArea.setVisibility(l ? android.view.View.VISIBLE : android.view.View.GONE);
+            rightArea.setVisibility(controls.extra() ? android.view.View.VISIBLE : android.view.View.GONE);
+        };
+        showAreas.run();
+        for (int i = 0; i < leftGroup.getChildCount(); i++) {
+            final int mode = (Integer) leftGroup.getChildAt(i).getTag();
+            leftGroup.getChildAt(i).setOnClickListener(v -> {
+                controls.setLeftMode(mode);
+                prefs.edit().putInt("touch_lstick", mode).putBoolean("touch_left_stick", mode == TouchControls.LEFT_IN_PAD).apply();
+                showAreas.run();
+                save();
+            });
+        }
+        floating.setOnCheckedChangeListener((cb, on) -> {
+            prefs.edit().putBoolean("touch_float", on).apply();
+            applyFloating();
+            showAreas.run();
+        });
         extra.setOnCheckedChangeListener((cb, on) -> {
             controls.setExtra(on);
             prefs.edit().putBoolean("touch_extra", on).apply();
+            showAreas.run();
             save();
         });
-        panel.addView(extra);
-        // GitHub #44: an analog left stick in the D-pad's place (a light push walks, a full one runs)
-        android.widget.CheckBox left = new android.widget.CheckBox(this);
-        left.setText("Left stick instead of the D-pad");
-        left.setTextColor(0xFFFFFFFF);
-        left.setTextSize(15);
-        left.setChecked(controls.leftStick());
-        left.setOnCheckedChangeListener((cb, on) -> {
-            controls.setLeftStick(on);
-            prefs.edit().putBoolean("touch_left_stick", on).apply();
-        });
-        panel.addView(left);
-        // GitHub #44: the short buzz on each press can be turned off
-        android.widget.CheckBox buzz = new android.widget.CheckBox(this);
-        buzz.setText("Vibrate when a button is pressed");
-        buzz.setTextColor(0xFFFFFFFF);
-        buzz.setTextSize(15);
-        buzz.setChecked(prefs.getBoolean("touch_vibrate", true));
-        buzz.setOnCheckedChangeListener((cb, on) -> prefs.edit().putBoolean("touch_vibrate", on).apply());
-        panel.addView(buzz);
+        // as FF7Recomp's #98: move and size each button on its own, and a snap grid for neat rows
+        android.widget.CheckBox single = check("Move buttons one by one (tap one, then drag it or set its size)",
+                prefs.getBoolean("touch_single", false));
+        panel.addView(single);
+        LinearLayout one = new LinearLayout(this);
+        one.setOrientation(LinearLayout.VERTICAL);
+        TextView picked = new TextView(this);
+        picked.setTextColor(0xB0FFFFFF);
+        picked.setTextSize(14);
+        picked.setText("Tap a button to pick it");
+        one.addView(picked);
+        LinearLayout sizeRow = slider("Its size", 50, 200, 100, v -> controls.setSelectedSize(v / 100f));
+        SeekBar sizeBar = (SeekBar) sizeRow.getChildAt(1);
+        one.addView(sizeRow);
+        Button back = new Button(this);
+        back.setText("Put it back in its group");
+        back.setOnClickListener(v -> { controls.resetSelected(); save(); });
+        one.addView(back);
+        panel.addView(one);
+        java.util.function.BiConsumer<String, Float> onPick = (name, size) -> {
+            picked.setText("Picked: " + controls.selectedTitle());
+            sizeBar.setProgress(Math.round(size * 100) - 50);
+        };
+        Runnable showOne = () -> {
+            boolean on = single.isChecked();
+            controls.setSingle(on, onPick);
+            one.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (!on) picked.setText("Tap a button to pick it");
+        };
+        showOne.run();
+        single.setOnCheckedChangeListener((cb, on) -> { prefs.edit().putBoolean("touch_single", on).apply(); showOne.run(); });
+        panel.addView(label("Snap to a grid"));
+        int curGrid = prefs.getInt("touch_grid", 0);
+        controls.setGrid(curGrid);
+        panel.addView(radios(new String[] { "Off", "Fine", "Medium", "Coarse" }, new int[] { 0, 32, 16, 8 }, curGrid,
+                cells -> { prefs.edit().putInt("touch_grid", cells).apply(); controls.setGrid(cells); }));
         Button shown = new Button(this);
         shown.setText("Buttons shown…");
         shown.setOnClickListener(v -> buttonsShown(this, prefs, () -> controls.setHidden(prefs.getString("touch_hidden", ""))));
@@ -107,14 +170,18 @@ public class TouchLayoutActivity extends Activity {
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER);
         pp.topMargin = dp(40);
-        root.addView(panel, pp);
+        pp.bottomMargin = dp(8);
+        // scrolls when the screen is too short for it
+        android.widget.ScrollView box = new android.widget.ScrollView(this);
+        box.addView(panel);
+        root.addView(box, pp);
         // the panel moves with a finger on its background (the controls under it stay reachable)
         final float[] last = new float[2];
         panel.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { last[0] = e.getRawX(); last[1] = e.getRawY(); return true; }
             if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
-                v.setTranslationX(v.getTranslationX() + e.getRawX() - last[0]);
-                v.setTranslationY(v.getTranslationY() + e.getRawY() - last[1]);
+                box.setTranslationX(box.getTranslationX() + e.getRawX() - last[0]);
+                box.setTranslationY(box.getTranslationY() + e.getRawY() - last[1]);
                 last[0] = e.getRawX(); last[1] = e.getRawY();
             }
             return true;
@@ -153,6 +220,48 @@ public class TouchLayoutActivity extends Activity {
     }
 
     interface IntListener { void set(int v); }
+
+    private android.widget.CheckBox check(String text, boolean on) {
+        android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText(text);
+        cb.setTextColor(Color.WHITE);
+        cb.setTextSize(15);
+        cb.setChecked(on);
+        return cb;
+    }
+
+    private TextView label(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(15);
+        t.setPadding(0, dp(6), 0, 0);
+        return t;
+    }
+
+    /** A row of choices; each button's tag is its value. l (if any) runs on a click. */
+    private android.widget.RadioGroup radios(String[] names, int[] values, int cur, IntListener l) {
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        g.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        for (int i = 0; i < names.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(android.view.View.generateViewId());
+            rb.setText(names[i]);
+            rb.setTextColor(Color.WHITE);
+            rb.setTag(values[i]);
+            final int v = values[i];
+            if (l != null) rb.setOnClickListener(x -> l.set(v));
+            g.addView(rb);
+            if (v == cur) rb.setChecked(true);
+        }
+        return g;
+    }
+
+    /** Floating sticks and their areas, from the settings. */
+    private void applyFloating() {
+        controls.setFloating(prefs.getBoolean("touch_float", false),
+                prefs.getInt("touch_float_l", 100) / 100f, prefs.getInt("touch_float_r", 100) / 100f);
+    }
 
     private LinearLayout slider(String name, int min, int max, int value, IntListener l) {
         LinearLayout row = new LinearLayout(this);

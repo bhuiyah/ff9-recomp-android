@@ -93,13 +93,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         for (int i = 0; i < HOTKEYS.length; i++) hotkeyCode[i] = prefs.getInt(HOTKEYS[i], 0);
         buttonMap = ButtonMap.read(prefs);
         touchMode = prefs.getInt("touch_controls", 0);
+        Haptics.setMode(Haptics.saved(prefs));   // Vibrate when pressed (as FF7Recomp's GitHub #98)
         if (touchMode != 2) {
             touch = new TouchControls(this, (tb, tl, tr, tlx, tly, trx, try_) -> { touchButtons = tb; touchLt = tl; touchRt = tr; touchLx = tlx; touchLy = tly; touchRx = trx; touchRy = try_; send(); });
             touch.setExtra(prefs.getBoolean("touch_extra", false));   // right stick, L3, R3 (as FF7Recomp's GitHub #62)
-            touch.setLeftStick(prefs.getBoolean("touch_left_stick", false));   // GitHub #44
+            touch.setLeftMode(TouchControls.leftMode(prefs));   // GitHub #44, FF7Recomp's #95
+            touch.setFloating(prefs.getBoolean("touch_float", false),     // floating sticks (FF7Recomp's #95)
+                    prefs.getInt("touch_float_l", 100) / 100f, prefs.getInt("touch_float_r", 100) / 100f);
             touch.setHidden(prefs.getString("touch_hidden", ""));   // Buttons shown (as FF7Recomp's GitHub #88)
             touch.setLayout(prefs.getString("touch_layout", ""));
-            touch.setHapticFeedbackEnabled(prefs.getBoolean("touch_vibrate", true));   // GitHub #44
+            touch.setAutoHide(new int[] { 0, 3, 5, 10 }[Math.max(0, Math.min(3, prefs.getInt("touch_autohide", 0)))]);   // fade out after a while (FF7Recomp's #98)
             root.addView(touch, new android.widget.FrameLayout.LayoutParams(-1, -1));
             ((android.hardware.input.InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(deviceListener, null);
         }
@@ -525,7 +528,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             bg.setStroke((int) (2 * dp), 0xFFDCD6C4);
             tab.setBackground(bg);
             tab.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                Haptics.tap(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 showGuideTab(false);
                 showPanels();
             });

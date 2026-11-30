@@ -998,7 +998,7 @@ public class CompanionView extends View {
             case MotionEvent.ACTION_DOWN: {
                 downX = x; downY = y; downScroll = scroll; dragging = false;
                 pressed = hitAt(x, y);
-                if (pressed != null) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                if (pressed != null) Haptics.tap(this, HapticFeedbackConstants.VIRTUAL_KEY);
                 invalidate();
                 return true;
             }

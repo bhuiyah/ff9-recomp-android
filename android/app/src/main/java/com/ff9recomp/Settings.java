@@ -62,6 +62,11 @@ final class Settings {
                 "Auto", "Always", "Never"),
         new Option("panel_key", "Open the panels with", "On one screen, this controller button opens and closes the panels over the game, or hides and shows Side by side's. The game doesn't get it then.", 0,
                 "Off", "Start", "L3", "R3"),
+        // as FF7Recomp's GitHub #98
+        new Option("touch_haptic", "Vibrate when pressed", "The on-screen buttons and the panels' buttons. System follows Android's touch vibration setting, which many phones have off.", 0,
+                "System", "Always", "Off"),
+        new Option("touch_autohide", "Hide the touch controls after", "With no touch for that long they fade out (for movies or a clean screenshot); touch the screen to bring them back.", 0,
+                "Never", "3 seconds", "5 seconds", "10 seconds"),
         new Option("rumble", "Rumble", "The game's vibration on the controller, or on the device.", 1, "Off", "Light", "Strong"),
         new Option("crt_filter", "CRT filter", "Scanlines and a soft vignette over the game and the panels.", 0),
         new Option("show_fps", "Show FPS", "Frames per second in the top corner.", 0),

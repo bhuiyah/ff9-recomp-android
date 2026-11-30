@@ -377,6 +377,22 @@ public class LauncherActivity extends Activity {
         else if (pend != null) s.append("\n").append(JobService.title(pend)).append(" is paused: Continue is under Game files.");
         if (exit != null && exit.startsWith("crashed")) s.append("\nThe game last ").append(exit).append(": Report a problem sends the details.");
         status.setText(s);
+        // mod updates are out (as FF7Recomp's GitHub #94): a gold dot beside Mods and Get mods
+        int modUps = ModCatalog.updates(this).size();
+        for (String which : new String[] { "mods", "catalog" }) {
+            Button nb = nav.get(which);
+            if (nb == null) continue;
+            String label = which.equals("mods") ? "Mods" : "Get mods";
+            if (modUps > 0) {
+                android.text.SpannableString t = new android.text.SpannableString(label + "  \u25CF");
+                t.setSpan(new ForegroundColorSpan(0xFFFFD24A), t.length() - 1, t.length(), 0);
+                nb.setText(t);
+                nb.setContentDescription(label + ", " + modUps + (modUps == 1 ? " mod update" : " mod updates"));
+            } else {
+                nb.setText(label);
+                nb.setContentDescription(null);
+            }
+        }
     }
 
     private void focusContent() {
@@ -453,7 +469,7 @@ public class LauncherActivity extends Activity {
         { "Frame rate", "fps" },
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps" },
         { "Game", "start", "boosters", "speed", "turbo_dialog" },
-        { "Controls", "swap_confirm", "analog_run", "touch_controls", "panel_key", "rumble" },
+        { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
@@ -524,7 +540,7 @@ public class LauncherActivity extends Activity {
                     c.setChecked(Settings.get(this, o) != 0);
                     c.setOnCheckedChangeListener((x, on) -> { Settings.set(this, o, on ? 1 : 0); updateStatus(); });
                     col.addView(c);
-                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key")) {
+                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
                     if (o.key.equals("panel_key")) col.addView(note(o.note));
                     RadioGroup rg = new RadioGroup(this);
@@ -874,6 +890,7 @@ public class LauncherActivity extends Activity {
 
     private String catQuery = "", catCategory;
     private boolean catInstalledOnly;
+    private boolean catLatest, catUpdates;                 // Get mods > Latest / Updates (as FF7Recomp's GitHub #94)
     private String modBack = "catalog";            // where B goes from a mod's page
 
     private View modsPage() {
@@ -1047,15 +1064,21 @@ public class LauncherActivity extends Activity {
             counts.merge(m.category.isEmpty() ? "Other" : m.category, 1, Integer::sum);
             if (ModCatalog.maybeInstalled(names, m) && ModCatalog.installed(this, m)) installed++;
         }
-        cats.addView(category("All", all.size(), catCategory == null && !catInstalledOnly, v -> { catCategory = null; catInstalledOnly = false; refresh(); }));
-        cats.addView(category("Installed", installed, catInstalledOnly, v -> { catCategory = null; catInstalledOnly = true; refresh(); }));
+        boolean special = catInstalledOnly || catLatest || catUpdates;
+        cats.addView(category("All", all.size(), catCategory == null && !special, v -> { catCategory = null; catInstalledOnly = catLatest = catUpdates = false; refresh(); }));
+        // every mod, the most recently released first
+        cats.addView(category("Latest", all.size(), catLatest, v -> { catCategory = null; catInstalledOnly = catUpdates = false; catLatest = true; refresh(); }));
+        cats.addView(category("Installed", installed, catInstalledOnly, v -> { catCategory = null; catLatest = catUpdates = false; catInstalledOnly = true; refresh(); }));
+        int upCount = ModCatalog.updates(this).size();
+        if (upCount > 0 || catUpdates)
+            cats.addView(category("Updates", upCount, catUpdates, v -> { catCategory = null; catInstalledOnly = catLatest = false; catUpdates = true; refresh(); }));
         View line = new View(this);
         line.setBackgroundColor(0x40FFFFFF);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
         llp.setMargins(dp(8), dp(6), dp(8), dp(6));
         cats.addView(line, llp);
         for (String c : ModCatalog.categories(all))
-            cats.addView(category(c, counts.getOrDefault(c, 0), c.equals(catCategory) && !catInstalledOnly, v -> { catCategory = c; catInstalledOnly = false; refresh(); }));
+            cats.addView(category(c, counts.getOrDefault(c, 0), c.equals(catCategory) && !special, v -> { catCategory = c; catInstalledOnly = catLatest = catUpdates = false; refresh(); }));
         // the categories and the list scroll each on their own: the list moves, the categories stay
         catsScroll = new ScrollView(this);
         catsScroll.setVerticalScrollBarEnabled(false);
@@ -1092,6 +1115,8 @@ public class LauncherActivity extends Activity {
             return;
         }
         List<ModCatalog.Mod> found = ModCatalog.search(this, all, catQuery, catCategory, catInstalledOnly);
+        if (catUpdates) { java.util.Set<ModCatalog.Mod> ups = new java.util.HashSet<>(ModCatalog.updates(this)); found.removeIf(m -> !ups.contains(m)); }
+        if (catLatest) ModCatalog.newestFirst(found);
         if (found.isEmpty()) list.addView(text("Nothing matches.", 16, DIM));
         addCatalogRows(list, found, 0, later ? CATALOG_ROWS : found.size(), build);
     }
@@ -1152,7 +1177,9 @@ public class LauncherActivity extends Activity {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(name);
         StringBuilder b = new StringBuilder();
-        if (!m.author.isEmpty()) b.append(m.author);
+        // Latest: the date first, so a long author or category line never cuts it off
+        if (catLatest && !ModCatalog.dateKey(m).isEmpty()) b.append(ModCatalog.dateKey(m).substring(0, 10));
+        if (!m.author.isEmpty()) b.append(b.length() > 0 ? "  ·  " : "").append(m.author);
         if (showCategory && !m.category.isEmpty()) b.append(b.length() > 0 ? "  ·  " : "").append(m.category);
         if (!m.version.isEmpty()) b.append(b.length() > 0 ? "  ·  " : "").append("v").append(m.version);
         if (!m.sizeText().isEmpty()) b.append(b.length() > 0 ? "  ·  " : "").append(m.sizeText());
@@ -1330,8 +1357,42 @@ public class LauncherActivity extends Activity {
                 refresh();
             });
             box.addView(cb);
+            // the option's picture (as FF7Recomp's GitHub #94): of a group, only the chosen one's,
+            // so it changes with the choice
+            if (!s.preview.isEmpty() && (s.group == null || cb.isChecked())) {
+                android.widget.ImageView pic = new android.widget.ImageView(this);
+                pic.setAdjustViewBounds(true);
+                pic.setScaleType(android.widget.ImageView.ScaleType.FIT_START);
+                pic.setMaxHeight(dp(smallScreen ? 120 : 180));
+                pic.setPadding(dp(32), 0, 0, dp(4));
+                pic.setVisibility(View.GONE);
+                box.addView(pic, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                loadOptionPreview(new File(new File(ModCatalog.game(this), folder), s.preview), pic);
+            }
         }
         return box;
+    }
+
+    private final java.util.Map<String, android.graphics.Bitmap> optionPics = new HashMap<>();
+
+    /** An option's picture from the installed mod's folder, read off the UI thread and kept for the
+     *  session; left hidden when there is none or it can't be read. */
+    private void loadOptionPreview(File f, android.widget.ImageView img) {
+        String key = f.getPath() + ":" + f.length() + ":" + f.lastModified();
+        android.graphics.Bitmap cached = optionPics.get(key);
+        if (cached != null) { img.setImageBitmap(cached); img.setVisibility(View.VISIBLE); return; }
+        new Thread(() -> {
+            if (!f.isFile()) return;
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+            o.inSampleSize = 1;
+            while (o.outWidth / (o.inSampleSize * 2) >= 640 || o.outHeight / (o.inSampleSize * 2) >= 640) o.inSampleSize *= 2;
+            o.inJustDecodeBounds = false;
+            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(f.getPath(), o);   // png, jpg, webp, bmp
+            if (bm == null) return;
+            runOnUiThread(() -> { optionPics.put(key, bm); img.setImageBitmap(bm); img.setVisibility(View.VISIBLE); });
+        }, "option-preview").start();
     }
 
     /** The mod's preview picture, downloaded once into files/mods/previews. */

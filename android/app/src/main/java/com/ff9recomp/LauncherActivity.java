@@ -60,6 +60,7 @@ public class LauncherActivity extends Activity {
      *  with Back and a table of contents, one entry per heading of the page; the section in view is
      *  lit as the page scrolls, a tap scrolls to its heading. */
     private LinearLayout settingsToc, settingsSide, mainMenu;
+    private ScrollView sideScroll;   // the left side; back to its top when Settings opens or closes
     private Button settingsBack;
     private String pageBeforeSettings = "mods";   // where Back from Settings goes
     private java.util.List<TextView> tocHeadings;  // heading() adds to it while settingsPage() runs
@@ -157,7 +158,7 @@ public class LauncherActivity extends Activity {
         settingsSide.addView(settingsToc);
         settingsSide.setVisibility(View.GONE);
         side.addView(settingsSide, new LinearLayout.LayoutParams(dp(smallScreen ? 150 : 200), ViewGroup.LayoutParams.WRAP_CONTENT));
-        ScrollView sideScroll = new ScrollView(this);
+        sideScroll = new ScrollView(this);
         sideScroll.setVerticalScrollBarEnabled(false);
         sideScroll.addView(side);
         root.addView(sideScroll, new LinearLayout.LayoutParams(dp(smallScreen ? 160 : 214), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -363,8 +364,12 @@ public class LauncherActivity extends Activity {
             sv.setOnScrollChangeListener((sx, x, y, ox, oy) -> markSettingsToc(tsv, y));
         } else { settingsToc.removeAllViews(); tocEntries.clear(); }
         tocHeadings = null;
+        // the section list scrolls the left side along: the menu would come back scrolled down,
+        // its title cut off (FF8Recomp 0.2.11)
+        boolean wasToc = settingsSide.getVisibility() == View.VISIBLE;
         settingsSide.setVisibility(toc ? View.VISIBLE : View.GONE);
         mainMenu.setVisibility(toc ? View.GONE : View.VISIBLE);
+        if (wasToc != toc && sideScroll != null) sideScroll.post(() -> sideScroll.scrollTo(0, 0));
         String sel = page.equals("mod") ? modBack : page;
         for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(sel));
         if (same && sv != null) {

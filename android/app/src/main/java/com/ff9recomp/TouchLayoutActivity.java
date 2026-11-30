@@ -69,16 +69,16 @@ public class TouchLayoutActivity extends Activity {
                 new int[] { TouchControls.LEFT_OFF, TouchControls.LEFT_ABOVE, TouchControls.LEFT_IN_PAD }, controls.leftMode(), null);
         panel.addView(leftGroup);
         // floating sticks (as FF7Recomp's #95): the stick jumps to where the finger lands in its area
-        android.widget.CheckBox floating = check("Floating sticks (the stick goes where your finger lands in its blue area)",
+        android.widget.CheckBox floating = check("Floating sticks (the stick appears where your finger lands in its blue area)",
                 prefs.getBoolean("touch_float", false));
         panel.addView(floating);
         LinearLayout areas = new LinearLayout(this);
         areas.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout leftArea = slider("Left area", 50, 200, prefs.getInt("touch_float_l", 100), v -> {
+        LinearLayout leftArea = slider("Left area", 50, 400, prefs.getInt("touch_float_l", 100), v -> {
             prefs.edit().putInt("touch_float_l", v).apply();
             applyFloating();
         });
-        LinearLayout rightArea = slider("Right area", 50, 200, prefs.getInt("touch_float_r", 100), v -> {
+        LinearLayout rightArea = slider("Right area", 50, 400, prefs.getInt("touch_float_r", 100), v -> {
             prefs.edit().putInt("touch_float_r", v).apply();
             applyFloating();
         });
@@ -146,8 +146,13 @@ public class TouchLayoutActivity extends Activity {
         panel.addView(label("Snap to a grid"));
         int curGrid = prefs.getInt("touch_grid", 0);
         controls.setGrid(curGrid);
-        panel.addView(radios(new String[] { "Off", "Fine", "Medium", "Coarse" }, new int[] { 0, 32, 16, 8 }, curGrid,
-                cells -> { prefs.edit().putInt("touch_grid", cells).apply(); controls.setGrid(cells); }));
+        // Extra fine (as FF7Recomp's #99); in a sideways scroller so a narrow panel never wraps one into a column
+        android.widget.RadioGroup grid = radios(new String[] { "Off", "Extra fine", "Fine", "Medium", "Coarse" }, new int[] { 0, 64, 32, 16, 8 }, curGrid,
+                cells -> { prefs.edit().putInt("touch_grid", cells).apply(); controls.setGrid(cells); });
+        for (int i = 0; i < grid.getChildCount(); i++) ((android.widget.RadioButton) grid.getChildAt(i)).setSingleLine(true);
+        android.widget.HorizontalScrollView gridScroll = new android.widget.HorizontalScrollView(this);
+        gridScroll.addView(grid);
+        panel.addView(gridScroll);
         Button shown = new Button(this);
         shown.setText("Buttons shown…");
         shown.setOnClickListener(v -> buttonsShown(this, prefs, () -> controls.setHidden(prefs.getString("touch_hidden", ""))));

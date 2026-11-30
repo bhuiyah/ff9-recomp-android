@@ -1119,3 +1119,10 @@ The swirl stayed black. Three things, all needed:
 - Also on the Thor: SavedData_ww.dat was the adb shell's, mode 644, from an earlier test restore (Nov 25), so the game's own
   writes to it failed (UnauthorizedAccessException in Memoria.log). Test restores now keep files group-writable (cp over the
   existing file); chmod 660 fixed it.
+
+## On-screen controls (1.0, as FF7Recomp 1.1.71 / its GitHub #99)
+- Floating sticks aren't drawn at home: only while a finger holds one (the layout editor still shows them).
+- Haptics: on Android 13+ the click plays with VibrationAttributes USAGE_PHYSICAL_EMULATION (touch / unknown usage is dropped
+  in Power saving); System checks Settings.System.HAPTIC_FEEDBACK_ENABLED first. Thor: dumpsys vibrator_manager lists
+  com.ff9recomp's clicks under PHYSICAL_EMULATION (battery saver itself not switched on for the test).
+- Floating areas 50-400%; the snap grid has Extra fine (64 cells), its options in a HorizontalScrollView, single line.

@@ -174,8 +174,8 @@ final class TouchControls extends View {
     /** Floating sticks, and each stick's area size (1 = the default; 0.5 to 2). */
     void setFloating(boolean on, float leftArea, float rightArea) {
         floating = on;
-        lStick.area = Math.max(0.5f, Math.min(2f, leftArea));
-        rStick.area = Math.max(0.5f, Math.min(2f, rightArea));
+        lStick.area = Math.max(0.5f, Math.min(4f, leftArea));    // to 400% (as FF7Recomp's #99)
+        rStick.area = Math.max(0.5f, Math.min(4f, rightArea));
         lStick.release();
         rStick.release();
         invalidate();
@@ -564,6 +564,8 @@ final class TouchControls extends View {
         }
         for (Stick st : new Stick[] { lStick, rStick }) {
             if (!shown(st)) continue;
+            // floating (as FF7Recomp's #99): no stick until a finger holds it (the editor still shows it)
+            if (floating && !editing && st.pointer < 0) continue;
             // a stick: a ring and a knob that follows the finger
             fill.setColor(0x26FFFFFF);
             c.drawCircle(st.x, st.y, st.r, fill);

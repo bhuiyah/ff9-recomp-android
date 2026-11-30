@@ -1064,3 +1064,29 @@ The swirl stayed black. Three things, all needed:
   scrolled it down (requestRectangleOnScreen), and after B the menu came back scrolled with its title cut off. buildPage
   now scrolls sideScroll back to its top whenever the Settings window and the menu swap. Tested on the Thor: "Memoria"
   entry, then B, the menu is at the top.
+
+## Missable warnings (0.1.62)
+- Core/Companion.cs sends "sc": EventState.ScenarioCounter (gEventGlobal bytes 0-1, little-endian; Memoria's
+  EventState.cs). FF9_TEST_SC=n tells only the panels the story is at n.
+- Missables.java: stretches [from, to) of the counter, each the value the game sets on reaching a place to the one
+  for the next. The values are the area anchors of GameJawnsInc/Dream-World-IX's census of every field script's
+  counter writes (ff9mapkit/flags.py SCENARIO_MILESTONES; Memoria's own hardcoded ones agree where they overlap:
+  Eiko abducted 9860-9990, disc 4 at 11090). The lists are ours, written from the usual missable lists (Stiltzkin's
+  bundles, one-time places' chests, the Festival of the Hunt, two ATEs, the Crystal World); no game text.
+- Only the stretch the player is in shows, under the place's name, with no reason why it can't be revisited
+  (no spoilers). The Auto tab gets a gold strip "Can be missed here: n"; a tap opens the list. A new stretch opens it
+  once by itself (prefs miss_seen = its start) with a flash. Settings > Screens > Missable warnings turns it off.
+- Not confirmed in play: the exact moment each stretch closes. The anchors are where the game sets the next
+  place's value, so a warning can outlast the real point of no return by a scene or end slightly early.
+
+## Speed button steps (0.1.62, as FF8Recomp 0.2.12)
+- Settings > Game > Speed button: On / off (as before: the High Speed booster at the Speed-up booster's factor),
+  1.5×, 2×, 3× (then back to 1×), or 1.5× on / off. Passed as FF9_SPEED_STEPS; every Speed press (the panels,
+  the touch BOOST row, Select + R2) is CMD_SPEED, so Core/Companion.cs StepSpeed handles them all.
+- Memoria's Cheats.SpeedFactor is an IniValue<int>, and FPSManager.AdvanceUpdateCounter counts main loops from
+  Time.deltaTime * FastForwardFactor. 2× and 3× set SpeedFactor.Value and turn the booster on; 1.5× turns it off
+  and sets Clock.SpeedMul = 1.5, which scales Time.deltaTime (on top of the game's own timeScale, which QuitUI and
+  Tetra Master use for pauses) but not Time.time, so play time (SettingsState.UpdateTickTime reads Time.time)
+  stays real, as with the booster: Excalibur II's 12 hours aren't shortened. Back at 1× the player's factor
+  returns. The booster turned on elsewhere (its menu) sets SpeedMul back to 1.
+- The panels read "speedx" ("1.5", "2"...); "speed" (on/off) is on for 1.5× too.

@@ -526,9 +526,9 @@ public class LauncherActivity extends Activity {
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps" },
-        { "Game", "start", "boosters", "speed", "turbo_dialog" },
+        { "Game", "start", "boosters", "speed", "speed_steps", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
-        { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "swap_screens" },
+        { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
 
@@ -598,9 +598,9 @@ public class LauncherActivity extends Activity {
                     c.setChecked(Settings.get(this, o) != 0);
                     c.setOnCheckedChangeListener((x, on) -> { Settings.set(this, o, on ? 1 : 0); updateStatus(); });
                     col.addView(c);
-                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide")) {
+                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
-                    if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide")) col.addView(note(o.note));
+                    if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
                     RadioGroup rg = new RadioGroup(this);
                     int cur = Settings.get(this, o);
                     for (int i = 0; i < o.choices.length; i++) {

@@ -97,7 +97,11 @@ public class CompanionView extends View {
         final RectF box = new RectF(); final int kind, arg;
         Hit(RectF r, int kind, int arg) { box.set(r); this.kind = kind; this.arg = arg; }
     }
-    private static final int H_CMD = 0, H_TAB = 1, H_HIDE = 2, H_BOOK = 3, H_PANELS = 4;
+    private static final int H_CMD = 0, H_TAB = 1, H_HIDE = 2, H_BOOK = 3, H_PANELS = 4, H_MISS = 5;
+    /** Missable warnings (Missables.java): a gold strip on the Auto tab while the story is in a stretch
+     *  with things that can't be done later; a tap opens its list. It opens by itself once per stretch. */
+    private boolean missOpen, missOn = true;
+    private static final int SHOW_MISS = 100;
     private final List<Hit> hits = new ArrayList<>();
     private Hit pressed;
 
@@ -157,6 +161,7 @@ public class CompanionView extends View {
         dimOn = prefs.getBoolean("panel_dim", true);   // Settings > Screens (GitHub issue 16)
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
+        missOn = prefs.getBoolean("missables", true);   // Settings > Screens
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
@@ -314,7 +319,7 @@ public class CompanionView extends View {
                 boolean hot = pressed != null && pressed.kind == H_CMD && pressed.arg == cmd && pressed.box.equals(r);
                 button(c, r, on, hot, u);
                 String l = DECK[i];
-                if (cmd == CMD_SPEED && on) l = "Speed " + speedFactor() + "×";
+                if (cmd == CMD_SPEED && on) l = "Speed " + speedText() + "×";
                 else if (cmd == CMD_BATTLES && on) l = "No battles";
                 text.setTypeface(sansBold);
                 deckIcon(c, cmd, r.centerX(), r.top + 36 * u, on ? GOLD : TEXT, u);
@@ -341,8 +346,21 @@ public class CompanionView extends View {
         panelBox.set(panel);
         int show = tab;
         if (tab == TAB_AUTO) show = battle ? -1 : world ? TAB_MAP : TAB_ITEMS;
-        if (show != scrolledTab) { scrolledTab = show; scroll = 0; }
         RectF in = new RectF(panel.left + 20 * u, panel.top + 14 * u, panel.right - 20 * u, panel.bottom - 14 * u);
+        Missables.Stretch miss = missOn && !battle ? Missables.at(state.optInt("sc")) : null;
+        if (miss != null && prefs.getInt("miss_seen", 0) != miss.from) {   // a new stretch: open its list once
+            prefs.edit().putInt("miss_seen", miss.from).apply();
+            missOpen = true;
+            note("Can be missed here: see Auto");
+        }
+        if (miss != null && tab == TAB_AUTO) {
+            RectF strip = new RectF(in.left, in.top, in.right, in.top + 64 * u);
+            drawMissStrip(c, strip, miss, u);
+            hits.add(new Hit(strip, H_MISS, 0));
+            in.top = strip.bottom + 10 * u;
+            if (missOpen) show = SHOW_MISS;
+        }
+        if (show != scrolledTab) { scrolledTab = show; scroll = 0; }
         c.save();
         c.clipRect(panel.left + 4 * u, panel.top + 4 * u, panel.right - 4 * u, panel.bottom - 4 * u);
         contentH = 0;
@@ -353,9 +371,10 @@ public class CompanionView extends View {
             case TAB_ITEMS: drawItems(c, in, u); break;
             case TAB_KEYS: drawKeys(c, in, u); break;
             case TAB_EXTRA: drawExtras(c, in, u); break;
+            case SHOW_MISS: drawMissables(c, in, miss, u); break;
         }
         c.restore();
-        if (show == TAB_ABIL || show == TAB_ITEMS || show == TAB_KEYS || (show == -1 && battle)) {
+        if (show == TAB_ABIL || show == TAB_ITEMS || show == TAB_KEYS || show == SHOW_MISS || (show == -1 && battle)) {
             float max = Math.max(0, contentH - in.height());
             if (scroll > max) scroll = max;
             if (max > 0) {   // a thin scroll bar
@@ -392,6 +411,22 @@ public class CompanionView extends View {
     }
 
     private int speedFactor() { return Settings.get(getContext(), Settings.find("speed")) + 2; }
+
+    /** The speed the game runs at now ("1.5", "2", ...), from the engine's "speedx". */
+    private String speedText() {
+        String s = state.optString("speedx", "");
+        return s.isEmpty() ? String.valueOf(speedFactor()) : s;
+    }
+
+    /** What a Speed press leads to, as the engine steps it (Core/Companion.cs StepSpeed). */
+    private String nextSpeedNote() {
+        int mode = Settings.get(getContext(), Settings.find("speed_steps"));
+        if (mode == 0) return isOn(CMD_SPEED) ? "Normal speed" : "Speed " + speedFactor() + "×";
+        float cur = 1;
+        try { cur = Float.parseFloat(state.optString("speedx", "1")); } catch (NumberFormatException ignored) { }
+        float next = mode == 2 ? (cur == 1 ? 1.5f : 1) : cur < 1.5f ? 1.5f : cur < 2 ? 2 : cur < 3 ? 3 : 1;
+        return next == 1 ? "Normal speed" : "Speed " + (next == 1.5f ? "1.5" : String.valueOf((int) next)) + "×";
+    }
 
     // ---- party column
 
@@ -598,6 +633,57 @@ public class CompanionView extends View {
         }
         if (!any && party == null) empty(c, in, "Nothing here yet", u);
         contentH = y - start;
+    }
+
+    /** The Auto tab's gold strip: how many things can be missed in this stretch; ▾ opens the list. */
+    private void drawMissStrip(Canvas c, RectF r, Missables.Stretch m, float u) {
+        boolean hot = pressed != null && pressed.kind == H_MISS;
+        fill.setShader(new LinearGradient(r.left, 0, r.right, 0, hot ? 0xFF6A4C10 : 0xFF4A3408, 0xFF2A1E05, Shader.TileMode.CLAMP));
+        c.drawRoundRect(r, 10 * u, 10 * u, fill);
+        fill.setShader(null);
+        line.setColor(0xFFD6B050); line.setStrokeWidth(2 * u);
+        c.drawRoundRect(r, 10 * u, 10 * u, line);
+        text.setTypeface(sansBold);
+        String t = "Can be missed here: " + m.things.length;
+        label(c, ellipsize(t, r.width() - 90 * u, 27 * u), r.left + 18 * u, r.centerY() + 10 * u, 27 * u, GOLD, Paint.Align.LEFT);
+        label(c, missOpen ? "▴" : "▾", r.right - 22 * u, r.centerY() + 11 * u, 32 * u, GOLD, Paint.Align.RIGHT);
+    }
+
+    /** The stretch's list: each thing as a wrapped paragraph with a gold bullet. */
+    private void drawMissables(Canvas c, RectF in, Missables.Stretch m, float u) {
+        if (m == null) return;
+        float y = in.top - scroll, size = 26 * u, lh = 36 * u, bullet = 30 * u;
+        text.setTypeface(sans);
+        label(c, m.heading(), in.left, y + 30 * u, 24 * u, LABEL, Paint.Align.LEFT);
+        y += 52 * u;
+        for (String s : m.things) {
+            java.util.List<String> lines = wrap(s, in.width() - bullet, size);
+            fill.setShader(null);
+            fill.setColor(GOLD);
+            c.drawCircle(in.left + 8 * u, y + lh / 2, 5 * u, fill);
+            for (String l : lines) {
+                label(c, l, in.left + bullet, y + lh / 2 + 9 * u, size, TEXT, Paint.Align.LEFT);
+                y += lh;
+            }
+            y += 12 * u;
+        }
+        label(c, "Settings > Screens turns these off.", in.left, y + 26 * u, 22 * u, LABEL, Paint.Align.LEFT);
+        y += 40 * u;
+        contentH = y + scroll - in.top;
+    }
+
+    /** s broken into lines no wider than maxW at the given size. */
+    private java.util.List<String> wrap(String s, float maxW, float size) {
+        text.setTextSize(size);
+        java.util.List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String word : s.split(" ")) {
+            String t = cur.length() == 0 ? word : cur + " " + word;
+            if (cur.length() > 0 && text.measureText(t) > maxW) { out.add(cur.toString()); cur.setLength(0); cur.append(word); }
+            else { cur.setLength(0); cur.append(t); }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
     }
 
     private void drawItems(Canvas c, RectF in, float u) {
@@ -1042,6 +1128,10 @@ public class CompanionView extends View {
             case H_PANELS:
                 if (onHide != null) onHide.run();
                 return;
+            case H_MISS:
+                missOpen = !missOpen;
+                invalidate();
+                return;
             case H_BOOK:
                 if (GameActivity.hasGuide()) { GameActivity.toggleGuideFromPanel(); return; }   // the player's own page
                 refreshGuide();          // installed or removed meanwhile
@@ -1054,7 +1144,7 @@ public class CompanionView extends View {
             case CMD_MENU: GameActivity.tapFromPanel(GameActivity.Y); return;
             case CMD_SAVE: GameActivity.keepStateFromPanel(this::note); return;
             case CMD_LOAD: GameActivity.loadLatestFromPanel(this::note); return;
-            case CMD_SPEED: note(isOn(cmd) ? "Normal speed" : "Speed " + speedFactor() + "×"); break;
+            case CMD_SPEED: note(nextSpeedNote()); break;
             case CMD_BATTLES: note(isOn(cmd) ? "Random battles on" : "No random battles"); break;
             case CMD_BPLUS: note(isOn(cmd) ? "Battle assistance off" : "Battle assistance on"); break;
             case CMD_DMG: note(isOn(cmd) ? "9999 damage off" : "9999 damage on"); break;

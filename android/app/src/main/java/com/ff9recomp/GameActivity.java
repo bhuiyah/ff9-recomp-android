@@ -940,6 +940,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 Os.setenv("FF9_GAME", gi.game.getPath(), true);
                 Os.setenv("LD_LIBRARY_PATH", nat, true);
                 Os.setenv("FF9_COMPANION", "1", true);
+                Os.setenv("FF9_SPEED_STEPS", String.valueOf(Settings.get(GameActivity.this, Settings.find("speed_steps"))), true);   // Core/Companion.cs
                 File fg = FrameGen.active(getSharedPreferences("launcher", MODE_PRIVATE), gi.files);
                 if (fg != null) Os.setenv("FF9_FRAMEGEN", fg.getPath(), true); else Os.unsetenv("FF9_FRAMEGEN");
                 Os.setenv("FF9_WORLDMAP_DIR", new File(gi.files, "worldmap").getPath(), true);   // the panels' world map (Core/Companion.cs)

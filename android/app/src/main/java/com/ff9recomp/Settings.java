@@ -50,6 +50,9 @@ final class Settings {
         new Option("skip_intros", "Skip logos", "Straight to the title screen.", 1),
         new Option("speed", "Speed-up booster", "How fast the game runs while the High Speed booster is on.", 1,
                 "2x", "3x", "4x", "5x"),
+        // as FF8Recomp 0.2.12 (its GitHub #18): 1.5x for "fast but playable"
+        new Option("speed_steps", "Speed button", "What the Speed button (the panels', the touch BOOST row's, Select + R2) does. On / off uses the speed-up booster's speed above.", 0,
+                "On / off", "1.5×, 2×, 3×", "1.5× on / off"),
         new Option("boosters", "Boosters", "The game's own boosters: High Speed, Battle Assistance, No Encounters and more (in-game menu).", 1),
         new Option("turbo_dialog", "Fast dialog", "Holding confirm speeds text along.", 1),
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),
@@ -57,6 +60,7 @@ final class Settings {
         new Option("bottom_screen", "Second screen panels", "On two-screen devices: party HP/MP, ATB, enemies and gil on the second screen. Off leaves it to other apps.", 1),
         new Option("bottom_buttons", "Second screen buttons", "The command deck under the panels, also where they are on the only screen: Menu, Save, Load, Speed, Battles, Battle+.", 1),
         new Option("panel_dim", "Dim the panels in cutscenes", "The second screen darkens while a scene plays and you have no control, and brightens when you have it again.", 1),
+        new Option("missables", "Missable warnings", "On the panels' Auto tab: what can only be done in the stretch of the story you're in, before you move on for good. Only where you are now, so nothing ahead is spoiled.", 1),
         new Option("swap_screens", "Swap screens", "The game on the second screen and the panels on the main one (for devices whose main screen is the small one).", 0),
         new Option("touch_controls", "Touch controls", "Auto: on screen only when no controller is connected.", 0,
                 "Auto", "Always", "Never"),

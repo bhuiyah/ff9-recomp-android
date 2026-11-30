@@ -30,6 +30,7 @@ public static class Companion {
         for (int cmd; (cmd = ff9_companion_take()) != 0; ) {
             try {
                 if (cmd == CMD_LOAD) { TestLoad.LoadAutosaveNow(); continue; }
+                if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
                 if (cmd < 0 || cmd >= BoosterOf.Length || BoosterOf[cmd] < 0) continue;
                 int type = BoosterOf[cmd];
                 var settings = Get(typeof(FF9StateSystem), "Settings")!;
@@ -45,6 +46,58 @@ public static class Companion {
                 Log.Info($"panel: booster {boosterValue} {(on ? "on" : "off")}");
             } catch (Exception e) { Log.Warn("panel command " + cmd + ": " + e.Message); }
         }
+    }
+
+    // ---- the Speed button's steps (as FF8Recomp 0.2.12): FF9_SPEED_STEPS 0 = on / off at the
+    // Speed-up booster's factor (as before), 1 = 1.5x, 2x, 3x, back to 1x, 2 = 1.5x on / off.
+    // 2x and 3x are the game's own High Speed booster with Cheats.SpeedFactor set to it; Memoria's
+    // factor is a whole number, so 1.5x is the engine's clock running 1.5 times as fast with the
+    // booster off (every loop Memoria counts comes from Time.deltaTime: FPSManager.AdvanceUpdateCounter).
+    static readonly int speedSteps = int.TryParse(Environment.GetEnvironmentVariable("FF9_SPEED_STEPS"), out int ss) ? ss : 0;
+    static int savedFactor = -1;   // the player's Speed-up booster factor, put back at 1x
+
+    static object? SpeedIni() {
+        var cfg = Get(T("Memoria.Configuration"), "Instance");
+        return Get(Get(cfg, "_cheats"), "SpeedFactor");
+    }
+
+    static void SetBooster(int type, bool on) {
+        var settings = Get(typeof(FF9StateSystem), "Settings")!;
+        var active = (bool[])Get(settings, "IsBoosterButtonActive")!;
+        if (active[type] == on) return;
+        var bt = T("BoosterType")!;
+        object boosterValue = Enum.ToObject(bt, type);
+        settings.GetType().GetMethod("CallBoosterButtonFuntion", F)!.Invoke(settings, new object[] { boosterValue, on });
+        active[type] = on;
+        var ui = typeof(PersistenSingleton<>).MakeGenericType(T("UIManager")!).GetProperty("Instance")!.GetValue(null)!;
+        Get(ui, "Booster")?.GetType().GetMethod("SetBoosterHudIcon", F)?.Invoke(Get(ui, "Booster"), new object[] { boosterValue, on });
+    }
+
+    /// What the game runs at now: 1, 1.5, or the High Speed booster's factor.
+    static float SpeedNow() {
+        var settings = Get(typeof(FF9StateSystem), "Settings");
+        if (Get(settings, "IsBoosterButtonActive") is bool[] act && act.Length > 1 && act[1])
+            return Convert.ToInt32(Get(SpeedIni(), "Value") ?? 2);
+        return Clock.SpeedMul;
+    }
+
+    static void StepSpeed() {
+        float cur = SpeedNow(), next;
+        if (speedSteps == 2) next = cur == 1 ? 1.5f : 1;
+        else next = cur < 1.5f ? 1.5f : cur < 2 ? 2 : cur < 3 ? 3 : 1;
+        var ini = SpeedIni();
+        var valueField = ini?.GetType().GetField("Value");
+        if (savedFactor < 0 && valueField != null) savedFactor = (int)valueField.GetValue(ini)!;
+        if (next == 1.5f || next == 1) {
+            SetBooster(1, false);
+            Clock.SpeedMul = next;
+            if (next == 1 && savedFactor > 0) valueField?.SetValue(ini, savedFactor);
+        } else {
+            Clock.SpeedMul = 1;
+            valueField?.SetValue(ini, (int)next);
+            SetBooster(1, true);
+        }
+        Log.Info($"panel: speed {next}x");
     }
 
     const BindingFlags F = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -205,6 +258,8 @@ public static class Companion {
     /// Memorias before late 2024 have no FF9UIDataTool.FaceAtlas (GitHub issue 32: no portraits on
     /// the panels): the atlas of the status screen's portrait, which is where the newer getter
     /// takes it from too.
+    /// FF9_TEST_SC=n: the panels are told the story is at n (only the panels: the game's own counter is untouched).
+    static readonly int testSc = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_SC"), out int tsc) ? tsc : 0;
     static readonly bool faceFallbackTest = Environment.GetEnvironmentVariable("FF9_TEST_FACE_FALLBACK") == "1";
 
     static object? StatusFaceAtlas() {
@@ -444,6 +499,10 @@ public static class Companion {
             }
             b.Append(",\"loc\":"); Str(b, loc);
             b.Append(",\"map\":").Append(L(Get(ff9, "fldMapNo")));
+            // the story's progress (EventState.ScenarioCounter, gEventGlobal bytes 0-1): the panels'
+            // missable warnings key on it
+            if (Get(Get(typeof(FF9StateSystem), "EventState"), "gEventGlobal") is byte[] g0 && g0.Length > 1)
+                b.Append(",\"sc\":").Append(testSc > 0 ? testSc : g0[1] << 8 | g0[0]);
         }
         // a movie playing (MBG): the panels dim
         bool cine = false;
@@ -466,8 +525,11 @@ public static class Companion {
         // boosters and play time (the panels' buttons and header)
         try {
             var settings = Get(ssType, "Settings")!;
-            if (Get(settings, "IsBoosterButtonActive") is bool[] act && act.Length > 4)
-                b.Append($",\"speed\":{(act[1] ? 1 : 0)},\"noenc\":{(act[4] ? 1 : 0)},\"bplus\":{(act[0] ? 1 : 0)},\"dmg\":{(act[3] ? 1 : 0)}");
+            if (Get(settings, "IsBoosterButtonActive") is bool[] act && act.Length > 4 && act[1] && Clock.SpeedMul != 1)
+                Clock.SpeedMul = 1;   // the booster turned on elsewhere (its menu, a hotkey) wins over the 1.5x clock
+            b.Append(",\"speedx\":\"").Append(SpeedNow().ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)).Append('"');
+            if (Get(settings, "IsBoosterButtonActive") is bool[] act2 && act2.Length > 4)
+                b.Append($",\"speed\":{(act2[1] || Clock.SpeedMul > 1 ? 1 : 0)},\"noenc\":{(act2[4] ? 1 : 0)},\"bplus\":{(act2[0] ? 1 : 0)},\"dmg\":{(act2[3] ? 1 : 0)}");
             double t = Convert.ToDouble(Get(settings, "time")) + (Clock.Now - Convert.ToDouble(Get(settings, "StartGameTime")));
             b.Append(",\"time\":").Append((long)Math.Max(0, t));
         } catch { }

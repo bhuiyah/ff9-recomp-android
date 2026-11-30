@@ -16,6 +16,9 @@ public static class Clock {
     public static float Unscaled;           // Time.unscaledTime
     public static float Delta = 1 / 60f, UnscaledDelta = 1 / 60f, SmoothDelta = 1 / 60f;
     public static float TimeScale = 1, FixedDelta = 0.02f, MaxDelta = 1 / 3f, FixedTime;
+    /// The Speed button's 1.5x (Core/Companion.cs): on top of the game's own Time.timeScale, which
+    /// QuitUI and Tetra Master set for their pauses.
+    public static float SpeedMul = 1;
     public static float LevelLoadTime;
     public static int Frame;
     public static float Realtime => (float)sw.Elapsed.TotalSeconds;
@@ -32,9 +35,9 @@ public static class Clock {
         last = t;
         UnscaledDelta = d;
         Unscaled += d;
-        Delta = Math.Min(d, MaxDelta) * TimeScale;
+        Delta = Math.Min(d, MaxDelta) * TimeScale * SpeedMul;
         SmoothDelta = SmoothDelta * 0.8f + Delta * 0.2f;
-        Now += Delta;
+        Now += Delta / SpeedMul;   // Time.time (and so play time) stays real, as with the booster
         Frame++;
     }
 }

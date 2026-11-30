@@ -55,7 +55,16 @@ public class LauncherActivity extends Activity {
     private FrameLayout content;
     private Button playButton;
     private final Map<String, Button> nav = new HashMap<>();
-    private String page = "settings";
+    private String page = "mods";
+    /** Settings opens as a page of its own (as FF8Recomp 0.2.10): its window takes the menu's place,
+     *  with Back and a table of contents, one entry per heading of the page; the section in view is
+     *  lit as the page scrolls, a tap scrolls to its heading. */
+    private LinearLayout settingsToc, settingsSide, mainMenu;
+    private Button settingsBack;
+    private String pageBeforeSettings = "mods";   // where Back from Settings goes
+    private java.util.List<TextView> tocHeadings;  // heading() adds to it while settingsPage() runs
+    private final java.util.List<Button> tocEntries = new java.util.ArrayList<>();
+    private int tocCurrent = -1;
     private boolean busy, withSaves, smallScreen;
     private ModCatalog.Mod modShown;
     private String testArgs, testLoad;
@@ -124,13 +133,30 @@ public class LauncherActivity extends Activity {
         menu.addView(menuItem("Downloads", "downloads"));
         menu.addView(menuItem("Save states", "states"));
         menu.addView(menuItem("Achievements", "achievements"));
-        menu.addView(menuItem("Settings", "settings"));
+        menu.addView(menuItem("Settings  \u203A", "settings"));   // › : a page of its own
         menu.addView(menuItem("Game files", "game"));
         menu.addView(menuItem("Report a problem", "report"));
         Button quit = menuItem("Quit", null);
         quit.setOnClickListener(v -> quit());
         menu.addView(quit);
         side.addView(menu, new LinearLayout.LayoutParams(dp(smallScreen ? 150 : 200), ViewGroup.LayoutParams.WRAP_CONTENT));
+        mainMenu = menu;
+        // Settings' own window, in the menu's place while it is open: Back (B too) and its sections
+        settingsSide = column();
+        settingsSide.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
+        settingsSide.setPadding(dp(smallScreen ? 4 : 8), dp(6), dp(smallScreen ? 4 : 8), dp(6));
+        settingsBack = menuItem("\u2039  Back", null);
+        settingsBack.setTextSize(smallScreen ? 15 : 18);
+        settingsBack.setTypeface(Typeface.DEFAULT_BOLD);
+        settingsBack.setOnClickListener(v -> leaveSettings());
+        settingsSide.addView(settingsBack);
+        TextView sTitle = text("Settings", smallScreen ? 12 : 13, ACCENT);
+        sTitle.setPadding(dp(8), dp(2), 0, dp(2));
+        settingsSide.addView(sTitle);
+        settingsToc = column();
+        settingsSide.addView(settingsToc);
+        settingsSide.setVisibility(View.GONE);
+        side.addView(settingsSide, new LinearLayout.LayoutParams(dp(smallScreen ? 150 : 200), ViewGroup.LayoutParams.WRAP_CONTENT));
         ScrollView sideScroll = new ScrollView(this);
         sideScroll.setVerticalScrollBarEnabled(false);
         sideScroll.addView(side);
@@ -216,7 +242,22 @@ public class LauncherActivity extends Activity {
 
     // ------------------------------------------------------------------ pages
 
-    private void show(String which) { page = which; refresh(); focusContent(); }
+    private void show(String which) {
+        boolean entering = "settings".equals(which) && !"settings".equals(page);
+        if (entering && !"memoria".equals(page)) pageBeforeSettings = page;   // Memoria's page is Settings' own
+        page = which;
+        refresh();
+        if (entering && settingsBack != null) settingsBack.requestFocus(); else focusContent();
+    }
+
+    /** Back from the Settings page to the menu and the page before it. */
+    private void leaveSettings() {
+        String to = pageBeforeSettings == null || pageBeforeSettings.equals("settings") || pageBeforeSettings.equals("memoria") ? "mods" : pageBeforeSettings;
+        page = to;
+        refresh();
+        Button s = nav.get("settings");
+        if (s != null) s.requestFocus();
+    }
 
     private String shownPage, builtPage;      // the page on screen, and the one before this build
 
@@ -298,7 +339,10 @@ public class LauncherActivity extends Activity {
             case "game": v = gamePage(); break;
             case "report": v = reportPage(); break;
             case "memoria": v = memoriaPage(); break;
-            default: v = settingsPage(); break;
+            default:
+                tocHeadings = new java.util.ArrayList<>();
+                v = settingsPage();
+                break;
         }
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -312,6 +356,15 @@ public class LauncherActivity extends Activity {
             content.addView(sv);
         }
         theme(content);
+        boolean toc = page.equals("settings") && sv != null;
+        if (toc) {
+            buildSettingsToc(sv);
+            final ScrollView tsv = sv;
+            sv.setOnScrollChangeListener((sx, x, y, ox, oy) -> markSettingsToc(tsv, y));
+        } else { settingsToc.removeAllViews(); tocEntries.clear(); }
+        tocHeadings = null;
+        settingsSide.setVisibility(toc ? View.VISIBLE : View.GONE);
+        mainMenu.setVisibility(toc ? View.GONE : View.VISIBLE);
         String sel = page.equals("mod") ? modBack : page;
         for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(sel));
         if (same && sv != null) {
@@ -2371,8 +2424,9 @@ public class LauncherActivity extends Activity {
         }
         if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
             if (!down || e.getRepeatCount() > 0) return true;
+            if (page.equals("settings")) { Sfx.play(this, Sfx.CANCEL); leaveSettings(); return true; }
             if (page.equals("mod") && inContent(f)) { show(modBack); return true; }
-            if (page.equals("memoria") && inContent(f)) { show("settings"); return true; }
+            if (page.equals("memoria")) { Sfx.play(this, Sfx.CANCEL); show("settings"); return true; }   // Settings' own page
             if (inContent(f)) { Button n = nav.get(page.equals("mod") ? modBack : page); if (n != null) n.requestFocus(); return true; }
             if (code == KeyEvent.KEYCODE_BACK) moveTaskToBack(true);
             return true;
@@ -2446,7 +2500,80 @@ public class LauncherActivity extends Activity {
         TextView t = text(s, smallScreen ? 18 : 21, TEXT);
         t.setTypeface(Typeface.create("serif", Typeface.BOLD));
         t.setPadding(0, 0, 0, dp(4));
+        if (tocHeadings != null) tocHeadings.add(t);
         return t;
+    }
+
+    /** Where v's top is inside the scroll view's content, or MIN_VALUE when it isn't in it. */
+    private static int topIn(View v, ScrollView sv) {
+        int y = 0;
+        View c = v;
+        while (c != null && c != sv) {
+            y += c.getTop();
+            android.view.ViewParent p = c.getParent();
+            if (p == sv) return y;
+            c = p instanceof View ? (View) p : null;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /** Fills Settings' table of contents from the headings the page was built with. */
+    private void buildSettingsToc(ScrollView sv) {
+        settingsToc.removeAllViews();
+        tocEntries.clear();
+        tocCurrent = -1;
+        final java.util.List<TextView> heads = tocHeadings == null ? new java.util.ArrayList<>() : tocHeadings;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (final TextView h : heads) {
+            String name = h.getText().toString();
+            if (!seen.add(name)) continue;   // a heading used twice is listed once
+            Button b = new Button(this);
+            b.setText(name);
+            b.setAllCaps(false);
+            b.setTextSize(smallScreen ? 13 : 15);
+            b.setSingleLine(true);
+            b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.setTextColor(DIM);
+            shadow(b);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            b.setBackground(null);
+            b.setPadding(dp(smallScreen ? 10 : 14), 0, dp(4), 0);
+            b.setStateListAnimator(null);
+            b.setFocusable(true);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setOnClickListener(v -> {
+                int y = topIn(h, sv);
+                if (y != Integer.MIN_VALUE) sv.smoothScrollTo(0, Math.max(0, y - dp(4)));
+            });
+            b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(smallScreen ? 26 : 32)));
+            b.setTag(h);
+            settingsToc.addView(b);
+            tocEntries.add(b);
+        }
+        theme(settingsToc);
+        sv.post(() -> markSettingsToc(sv, sv.getScrollY()));
+    }
+
+    /** Lights the section whose heading was passed last (the one being read). */
+    private void markSettingsToc(ScrollView sv, int scrollY) {
+        int cur = 0;
+        boolean atEnd = sv.getChildCount() > 0 && scrollY + sv.getHeight() >= sv.getChildAt(0).getHeight() - dp(2);
+        for (int i = 0; i < tocEntries.size(); i++) {
+            int y = topIn((View) tocEntries.get(i).getTag(), sv);
+            if (y != Integer.MIN_VALUE && y <= scrollY + dp(24)) cur = i;
+        }
+        if (atEnd && scrollY > 0) cur = tocEntries.size() - 1;   // the last short section can't reach the top
+        if (tocEntries.isEmpty() || cur == tocCurrent) return;
+        tocCurrent = cur;
+        for (int i = 0; i < tocEntries.size(); i++) {
+            Button b = tocEntries.get(i);
+            b.setTextColor(i == cur ? ACCENT : DIM);
+            b.setTypeface(i == cur ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        // the left side scrolls along when the list is taller than the screen
+        Button c = tocEntries.get(cur);
+        if (c.getHeight() > 0) c.requestRectangleOnScreen(new android.graphics.Rect(0, -dp(8), c.getWidth(), c.getHeight() + dp(8)), false);
     }
 
     /** "Label   note": the note smaller and dimmer, as in FF7Recomp's lists. */
@@ -2506,8 +2633,9 @@ public class LauncherActivity extends Activity {
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setOnClickListener(v -> { if (which == null) play(); else show(which); });
-        // moving the cursor over a command shows its page; A goes into it
-        if (which != null) b.setOnFocusChangeListener((v, has) -> {
+        // moving the cursor over a command shows its page; A goes into it. Not Settings: it is a
+        // page of its own that takes the menu's place, so only A or a tap opens it.
+        if (which != null && !which.equals("settings")) b.setOnFocusChangeListener((v, has) -> {
             if (has && !page.equals(which) && !(page.equals("mod") && which.equals(modBack))) openSoon(which);
         });
         if (smallScreen) b.setTextSize(which == null ? 16 : 13);

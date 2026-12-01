@@ -163,6 +163,7 @@ public class CompanionView extends View {
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
         missOn = prefs.getBoolean("missables", true);   // Settings > Screens
+        bmOn = prefs.getBoolean("battle_menu", true);   // Settings > Screens: the touch battle menu
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
@@ -219,6 +220,7 @@ public class CompanionView extends View {
         }
         String mode = state.optString("mode");
         boolean battle = "battle".equals(mode), world = "world".equals(mode);
+        if (!battle) foeOpen = -1;
 
         // header: where, play time, gil, the guide book (narrow: where and the book, then time and gil)
         RectF head = new RectF(pad, pad, w - pad, pad + (nar ? 150 : 96) * u);
@@ -283,6 +285,13 @@ public class CompanionView extends View {
             label(c, time, tx, head.top + 76 * u, 32 * u, TEXT, Paint.Align.LEFT);
             text.setTypeface(sansBold);
             label(c, ellipsize(where, tx - hl - 60 * u, 38 * u), hl + 22 * u, head.centerY() + 13 * u, 38 * u, TEXT, Paint.Align.LEFT);
+        }
+
+        if (battle && bmOn && state.optJSONObject("bm") != null) {   // the touch battle menu in place of the tabs
+            drawBattleMenu(c, new RectF(pad, head.bottom + gap, w - pad, h - pad), nar, u);
+            drawFlashAndDim(c, new RectF(pad, head.bottom + gap, w - pad, h - pad), w, h, u);
+            postInvalidateDelayed(33);   // the cursor's bob and Trance's colours
+            return;
         }
 
         // tabs
@@ -387,7 +396,10 @@ public class CompanionView extends View {
                 c.drawRoundRect(panel.right - 12 * u, ty, panel.right - 7 * u, ty + th, 3 * u, 3 * u, fill);
             }
         } else scroll = 0;
+        drawFlashAndDim(c, panel, w, h, u);
+    }
 
+    private void drawFlashAndDim(Canvas c, RectF panel, int w, int h, float u) {
         if (flash != null) {
             text.setTypeface(sansBold);
             text.setTextSize(30 * u);
@@ -401,6 +413,457 @@ public class CompanionView extends View {
             fill.setColor(Color.argb(Math.round(255 * DIM_MAX * dim), 0, 0, 0));
             c.drawRect(0, 0, w, h, fill);
         }
+    }
+
+    // ------------------------------------------------------------------ the touch battle menu
+    // (as FF7Recomp): the game's own battle menu, mirrored from Core/Companion.cs "bm" (g: the
+    // menu the game shows, cmd / abil / item / tgt, "" while nobody's turn; who: whose turn; cur:
+    // where the game's cursor is). A tap sends 10000 * group + index and the game's cursor goes
+    // there and OK is pressed, so the buttons and touch can be mixed at any point.
+    private static final int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6;
+    private static final int H_BM = 6, H_FOE = 7, H_FOE_CLOSE = 8;
+    private boolean bmOn = true;
+    private int foeOpen = -1;           // an enemy's detail, open from its tile
+    private int bmLastCur = -2;
+    private String bmLastG = "";
+    // the command colours: attack red, magic and skills blue, summons purple, items amber, defend green, the rest grey
+    private static final int[][] CMD_COL = { { 0xFFD24A3E, 0xFF7A1A14 }, { 0xFF4A7AD8, 0xFF1A346E }, { 0xFF9A5AD0, 0xFF44206E },
+            { 0xFFE0A030, 0xFF7E520C }, { 0xFF4EAE62, 0xFF1C5E2C }, { 0xFF6E7488, 0xFF30343F } };
+
+    private static int cmdKind(String id) {
+        switch (id) {
+            case "Attack": return 0;
+            case "SummonGarnet": case "SummonEiko": case "Phantom": return 2;
+            case "Item": return 3;
+            case "Defend": return 4;
+            case "Change": case "AccessMenu": case "None": case "": return 5;
+        }
+        return 1;
+    }
+
+    /** Trance's colours, cycling as the game's own Trance gauge does. */
+    private static int tranceColour(float phase) {
+        return Color.HSVToColor(new float[] { (SystemClock.uptimeMillis() / 4f + phase * 360f) % 360f, 0.55f, 1f });
+    }
+
+    private JSONObject member(int bi, long id) {
+        JSONArray party = state.optJSONArray("party");
+        if (party != null) for (int i = 0; i < party.length(); i++) {
+            JSONObject m = party.optJSONObject(i);
+            if (m != null && ((bi >= 0 && m.optInt("bi", -1) == bi) || (id >= 0 && m.optLong("id", -2) == id))) return m;
+        }
+        return null;
+    }
+
+    private JSONObject enemyAt(int bi) {
+        JSONArray en = state.optJSONArray("enemies");
+        if (en != null) for (int i = 0; i < en.length(); i++) { JSONObject e = en.optJSONObject(i); if (e != null && e.optInt("bi", -2) == bi) return e; }
+        return null;
+    }
+
+    private void drawBattleMenu(Canvas c, RectF area, boolean nar, float u) {
+        JSONObject bm = state.optJSONObject("bm");
+        String g = bm.optString("g");
+        int cur = bm.optInt("cur", -1);
+        float gap = 12 * u;
+        // enemies: one tile each
+        JSONArray en = state.optJSONArray("enemies");
+        int n = en == null ? 0 : en.length();
+        int cols = Math.max(1, Math.min(n, nar ? 2 : 4)), rows = n == 0 ? 0 : Math.min(2, (n + cols - 1) / cols);
+        float tileH = rows <= 1 ? 150 * u : 112 * u, stripH = rows == 0 ? 0 : rows * tileH + (rows - 1) * 10 * u;
+        float tw = (area.width() - (cols - 1) * 10 * u) / cols;
+        int targetBi = -1;   // the enemy the game's cursor is on
+        boolean allFoes = "tgt".equals(g) && bm.optInt("all") == 1 && cur >= 0 && cur < 1000;
+        if ("tgt".equals(g) && cur >= 0 && cur < 1000) {
+            JSONArray te = bm.optJSONArray("en");
+            if (te != null) for (int i = 0; i < te.length(); i++) if (te.optJSONObject(i).optInt("i") == cur) targetBi = te.optJSONObject(i).optInt("bi");
+        }
+        for (int i = 0; i < Math.min(n, cols * 2); i++) {
+            JSONObject e = en.optJSONObject(i);
+            float x = area.left + (i % cols) * (tw + 10 * u), y = area.top + (i / cols) * (tileH + 10 * u);
+            RectF r = new RectF(x, y, x + tw, y + tileH);
+            boolean aimed = allFoes || (targetBi >= 0 && e.optInt("bi", -2) == targetBi);
+            drawFoeTile(c, r, e, aimed, u);
+            hits.add(new Hit(r, H_FOE, i));
+        }
+        // whose turn
+        float turnTop = area.top + stripH + (rows > 0 ? gap : 0), turnH = nar ? 200 * u : 176 * u;
+        RectF turn = new RectF(area.left, turnTop, area.right, turnTop + turnH);
+        drawTurn(c, turn, bm, nar, u);
+        // the menu
+        RectF menu = new RectF(area.left, turn.bottom + gap, area.right, area.bottom);
+        window(c, menu, u);
+        RectF in = new RectF(menu.left + 18 * u, menu.top + 16 * u, menu.right - 18 * u, menu.bottom - 16 * u);
+        if (!g.equals(bmLastG)) { scroll = 0; bmLastG = g; bmLastCur = -2; }
+        panelBox.setEmpty();
+        switch (g) {
+            case "cmd": drawCommands(c, in, bm, cur, nar, u); break;
+            case "abil": case "item": drawBmList(c, in, bm, g, cur, nar, u); break;
+            case "tgt": drawTargets(c, in, bm, cur, nar, u); break;
+            default:
+                text.setTypeface(sansBold);
+                text.setTextSize(52 * u);
+                float wx = in.centerX() - text.measureText("Waiting...") / 2;   // the dots grow without moving the word
+                String dots = "...".substring(0, (int) (SystemClock.uptimeMillis() / 400 % 4));
+                label(c, "Waiting" + dots, wx, in.centerY() + 18 * u, 52 * u, LABEL, Paint.Align.LEFT);
+        }
+        if (foeOpen >= 0 && en != null && foeOpen < n) drawFoeDetail(c, area, en.optJSONObject(foeOpen), u);
+    }
+
+    private void drawFoeTile(Canvas c, RectF r, JSONObject e, boolean aimed, float u) {
+        window(c, r, u);
+        boolean hot = pressed != null && pressed.kind == H_FOE && pressed.box.equals(r);
+        if (hot) { fill.setShader(null); fill.setColor(0x30FFFFFF); c.drawRoundRect(r, 12 * u, 12 * u, fill); }
+        long hp = e.optLong("hp"), mhp = Math.max(1, e.optLong("mhp"));
+        float x = r.left + 18 * u, xr = r.right - 18 * u, big = r.height() >= 140 * u ? 1f : 0.85f;
+        text.setTypeface(sansBold);
+        label(c, ellipsize(clean(e.optString("name")), (xr - x) * 0.62f, 28 * big * u), x, r.top + 40 * big * u, 28 * big * u, hp > 0 ? TEXT : LABEL, Paint.Align.LEFT);
+        text.setTypeface(sans);
+        label(c, String.format(Locale.US, "%,d", hp), xr, r.top + 40 * big * u, 24 * big * u, TEXT, Paint.Align.RIGHT);
+        bar(c, x, r.top + 54 * big * u, xr - x, 12 * u, hp / (double) mhp, hp * 4 < mhp ? LOW : HP);
+        JSONArray weak = e.optJSONArray("weak");
+        if (weak != null && weak.length() > 0 && r.height() >= 100 * u) {
+            float cx = x;
+            for (int i = 0; i < weak.length() && cx < xr - 70 * u; i++) cx = smallChip(c, cx, r.top + 76 * big * u, weak.optString(i), 0, u) + 6 * u;
+        }
+        if (aimed) cursorBox(c, r, u);
+    }
+
+    /** A small element chip (the tiles and target rows); returns its right edge. */
+    private float smallChip(Canvas c, float x, float y, String s, int kind, float u) {
+        text.setTypeface(sans);
+        text.setTextSize(20 * u);
+        float cw = text.measureText(s) + 20 * u, chh = 30 * u;
+        RectF r = new RectF(x, y, x + cw, y + chh);
+        int[] col = CHIP[kind];
+        fill.setShader(null);
+        fill.setColor(col[0]);
+        c.drawRoundRect(r, chh / 2, chh / 2, fill);
+        line.setColor(col[2]); line.setStrokeWidth(1.5f * u);
+        c.drawRoundRect(r, chh / 2, chh / 2, line);
+        label(c, s, r.centerX(), r.centerY() + 7 * u, 20 * u, col[1], Paint.Align.CENTER);
+        return r.right;
+    }
+
+    /** The game's cursor: a gold outline and a pointer bobbing at the left. */
+    private void cursorBox(Canvas c, RectF r, float u) {
+        line.setColor(GOLD);
+        line.setStrokeWidth(4 * u);
+        c.drawRoundRect(new RectF(r.left - 3 * u, r.top - 3 * u, r.right + 3 * u, r.bottom + 3 * u), 14 * u, 14 * u, line);
+        float bob = (float) Math.sin(SystemClock.uptimeMillis() / 140.0) * 6 * u;
+        float px = r.left + 4 * u + bob, py = r.centerY(), s = Math.min(18 * u, r.height() * 0.3f);
+        Path p = new Path();
+        p.moveTo(px, py); p.lineTo(px - s * 1.3f, py - s * 0.8f); p.lineTo(px - s * 1.3f, py + s * 0.8f); p.close();
+        fill.setShader(null);
+        fill.setColor(0xFFFFFFFF);
+        c.drawPath(p, fill);
+        line.setColor(0xFF201810); line.setStrokeWidth(2 * u);
+        c.drawPath(p, line);
+    }
+
+    private void portrait(Canvas c, JSONObject m, RectF box, boolean trance, float u) {
+        String name = m == null ? "" : clean(m.optString("name"));
+        Bitmap fb = m == null ? null : image(m.optString("face"));
+        RectF face = new RectF(box);
+        if (fb != null && fb.getWidth() > 0 && fb.getHeight() > 0) {
+            float ar = fb.getWidth() / (float) fb.getHeight(), fw = box.width(), fh = box.height();
+            if (ar >= fw / fh) fh = fw / ar; else fw = fh * ar;
+            face.set(box.centerX() - fw / 2, box.centerY() - fh / 2, box.centerX() + fw / 2, box.centerY() + fh / 2);
+            c.drawBitmap(fb, null, face, bmpPaint);
+        } else {
+            fill.setShader(null);
+            fill.setColor(FACE_TINT[Math.abs(name.hashCode()) % FACE_TINT.length]);
+            c.drawRoundRect(face, 10 * u, 10 * u, fill);
+            text.setTypeface(sansBold);
+            label(c, name.isEmpty() ? "?" : name.substring(0, 1), face.centerX(), face.centerY() + face.height() * 0.17f, face.height() * 0.48f, TEXT, Paint.Align.CENTER);
+        }
+        line.setColor(trance ? tranceColour(0) : BORDER);
+        line.setStrokeWidth((trance ? 5 : 2) * u);
+        c.drawRoundRect(face, 10 * u, 10 * u, line);
+    }
+
+    private void drawTurn(Canvas c, RectF r, JSONObject bm, boolean nar, float u) {
+        window(c, r, u);
+        int who = bm.optInt("who", -1);
+        JSONObject me = who >= 0 && !bm.optString("g").isEmpty() ? member(who, -1) : null;
+        JSONArray party = state.optJSONArray("party");
+        float x = r.left + 18 * u;
+        if (me != null) {
+            boolean trance = bm.optInt("trance") == 1, full = me.optInt("trance", -1) >= 255;
+            float fs = r.height() - 36 * u;
+            portrait(c, me, new RectF(x, r.top + 18 * u, x + fs, r.bottom - 18 * u), trance || full, u);
+            float tx = x + fs + 20 * u, txr = nar ? r.right - 18 * u : r.left + r.width() * 0.62f;
+            text.setTypeface(sansBold);
+            String t = clean(me.optString("name")) + "'s turn";
+            label(c, ellipsize(t, txr - tx, 34 * u), tx, r.top + 50 * u, 34 * u, trance ? tranceColour(0) : TEXT, Paint.Align.LEFT);
+            float k = 1f, y = r.top + 50 * u + (r.height() - 70 * u) / 3.2f;
+            long hp = me.optLong("hp"), mhp = Math.max(1, me.optLong("mhp"));
+            statBar(c, "HP", tx, y, txr, hp / (double) mhp, hp * 4 < mhp ? LOW : HP, String.valueOf(hp), k, u);
+            y += (r.height() - 70 * u) / 3.2f;
+            statBar(c, "MP", tx, y, txr, me.optLong("mp") / (double) Math.max(1, me.optLong("mmp")), MP, String.valueOf(me.optLong("mp")), k, u);
+            int tr = me.optInt("trance", -1);
+            if (tr >= 0) {
+                y += (r.height() - 70 * u) / 3.2f;
+                int[] col = trance || full ? new int[] { tranceColour(0), tranceColour(0.3f) } : TRANCE;
+                statBar(c, "TRN", tx, y, txr, trance ? 1 : tr / 255.0, col, trance ? "TRANCE" : full ? "!!" : "", k, u);
+            }
+            x = nar ? r.right : txr + 24 * u;   // the others beside, wide only
+        }
+        // the others (everyone while nobody's turn): small portraits with their ATB
+        if (party == null || (nar && me != null)) return;
+        int others = 0;
+        for (int i = 0; i < party.length(); i++) if (party.optJSONObject(i) != me) others++;
+        if (others == 0) return;
+        float room = r.right - 18 * u - x, cw = Math.min(me == null ? 300 * u : 160 * u, (room - (others - 1) * 12 * u) / others);
+        for (int i = 0, k = 0; i < party.length(); i++) {
+            JSONObject m = party.optJSONObject(i);
+            if (m == null || m == me) continue;
+            float cx = x + k++ * (cw + 12 * u);
+            float ps = Math.min(cw * (me == null ? 0.4f : 0.62f), r.height() - 64 * u);
+            boolean full = m.optInt("trance", -1) >= 255;
+            portrait(c, m, new RectF(cx, r.top + 16 * u, cx + ps, r.top + 16 * u + ps), full, u);
+            if (me == null) {   // nobody's turn: names and HP beside each
+                text.setTypeface(sans);
+                label(c, ellipsize(clean(m.optString("name")), cw - ps - 14 * u, 24 * u), cx + ps + 12 * u, r.top + 44 * u, 24 * u, TEXT, Paint.Align.LEFT);
+                label(c, m.optLong("hp") + " HP", cx + ps + 12 * u, r.top + 78 * u, 22 * u, LABEL, Paint.Align.LEFT);
+            }
+            double atb = m.optDouble("atb", 0) / Math.max(1, m.optDouble("matb", 1));
+            bar(c, cx, r.bottom - 34 * u, cw, 12 * u, atb, atb >= 1 ? new int[] { GOLD, 0xFFFFF4C0 } : ATB);
+        }
+    }
+
+    /** A big command button in its colour; a Trance command flashes. */
+    private void bigButton(Canvas c, RectF r, String label, int kind, boolean on, boolean trance, boolean hot, boolean atCursor, float size, float u) {
+        float rad = 16 * u;
+        int[] col = CMD_COL[kind];
+        int a = col[0], b = col[1];
+        if (trance) { a = tranceColour(0); b = tranceColour(0.25f); }
+        fill.setShader(new LinearGradient(0, r.top, 0, r.bottom, a, b, Shader.TileMode.CLAMP));
+        fill.setAlpha(on ? 255 : 90);
+        c.drawRoundRect(r, rad, rad, fill);
+        fill.setShader(null);
+        fill.setAlpha(255);
+        if (hot) { fill.setColor(0x40FFFFFF); c.drawRoundRect(r, rad, rad, fill); }
+        line.setColor(on ? 0xC0FFFFFF : 0x50FFFFFF);
+        line.setStrokeWidth(2 * u);
+        c.drawRoundRect(new RectF(r.left + 2 * u, r.top + 2 * u, r.right - 2 * u, r.bottom - 2 * u), rad, rad, line);
+        text.setTypeface(sansBold);
+        label(c, label, r.centerX(), r.centerY() + size * 0.36f, fit(label, r.width() - 40 * u, size), on ? Color.WHITE : 0xA0FFFFFF, Paint.Align.CENTER);
+        if (atCursor) cursorBox(c, r, u);
+    }
+
+    private void drawCommands(Canvas c, RectF in, JSONObject bm, int cur, boolean nar, float u) {
+        JSONArray cmds = bm.optJSONArray("cmds");
+        if (cmds == null || cmds.length() == 0) return;
+        JSONObject attack = null;
+        List<JSONObject> rest = new ArrayList<>();
+        for (int i = 0; i < cmds.length(); i++) {
+            JSONObject o = cmds.optJSONObject(i);
+            if (o == null || "None".equals(o.optString("id"))) continue;   // an empty slot (no second ability)
+            if (attack == null && "Attack".equals(o.optString("id"))) attack = o; else rest.add(o);
+        }
+        float gap = 14 * u, top = in.top;
+        if (attack != null) {
+            RectF r = new RectF(in.left, top, in.right, top + Math.min(170 * u, in.height() * 0.32f));
+            cmdButton(c, r, attack, cur, 46 * u, u);
+            top = r.bottom + gap;
+        }
+        int cols = nar ? 2 : rest.size() <= 4 ? 2 : 3, rows = (rest.size() + cols - 1) / cols;
+        if (rows == 0) return;
+        float bw = (in.width() - (cols - 1) * gap) / cols, bh = (in.bottom - top - (rows - 1) * gap) / rows;
+        for (int i = 0; i < rest.size(); i++) {
+            float x = in.left + (i % cols) * (bw + gap), y = top + (i / cols) * (bh + gap);
+            cmdButton(c, new RectF(x, y, x + bw, y + bh), rest.get(i), cur, 36 * u, u);
+        }
+    }
+
+    private void cmdButton(Canvas c, RectF r, JSONObject o, int cur, float size, float u) {
+        int m = o.optInt("m");
+        boolean on = o.optInt("on") == 1;
+        int code = BM_CMD * 10000 + m;
+        boolean hot = pressed != null && pressed.kind == H_BM && pressed.arg == code;
+        String l = clean(o.optString("n"));
+        bigButton(c, r, l.isEmpty() ? " " : l, cmdKind(o.optString("id")), on, o.optInt("tr") == 1, hot, cur == m, size, u);
+        if (on) hits.add(new Hit(r, H_BM, code));
+    }
+
+    /** The title row of a list (the command's name) with Back at its right; returns its bottom. */
+    private float bmTitle(Canvas c, RectF in, String title, float u) {
+        RectF back = new RectF(in.right - 180 * u, in.top, in.right, in.top + 70 * u);
+        boolean hot = pressed != null && pressed.kind == H_BM && pressed.arg == BM_BACK * 10000;
+        bigButton(c, back, "‹ Back", 5, true, false, hot, false, 30 * u, u);
+        hits.add(new Hit(back, H_BM, BM_BACK * 10000));
+        text.setTypeface(sansBold);
+        label(c, ellipsize(title, back.left - in.left - 20 * u, 36 * u), in.left + 4 * u, in.top + 48 * u, 36 * u, GOLD, Paint.Align.LEFT);
+        return back.bottom + 14 * u;
+    }
+
+    private void drawBmList(Canvas c, RectF in, JSONObject bm, String g, int cur, boolean nar, float u) {
+        boolean abil = "abil".equals(g);
+        float top = bmTitle(c, in, clean(bm.optString("title")), u);
+        JSONArray list = bm.optJSONArray("list");
+        RectF box = new RectF(in.left, top, in.right, in.bottom);
+        panelBox.set(box);
+        if (list == null || list.length() == 0) { empty(c, box, abil ? "Nothing to use" : "No items", u); return; }
+        int cols = nar ? 1 : 2;
+        float gap = 12 * u, rh = 84 * u, cw = (box.width() - (cols - 1) * gap) / cols;
+        int rowsN = (list.length() + cols - 1) / cols;
+        contentH = rowsN * (rh + gap) - gap;
+        float max = Math.max(0, contentH - box.height());
+        if (cur != bmLastCur && cur >= 0) {   // the game's cursor moved: keep it in view
+            bmLastCur = cur;
+            float cy = (cur / cols) * (rh + gap);
+            if (cy < scroll) scroll = cy; else if (cy + rh > scroll + box.height()) scroll = cy + rh - box.height();
+        }
+        scroll = Math.max(0, Math.min(max, scroll));
+        c.save();
+        c.clipRect(box.left - 8 * u, box.top - 4 * u, box.right + 8 * u, box.bottom + 4 * u);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject o = list.optJSONObject(i);
+            float x = box.left + (i % cols) * (cw + gap), y = box.top + (i / cols) * (rh + gap) - scroll;
+            if (y + rh < box.top || y > box.bottom) continue;
+            RectF r = new RectF(x, y, x + cw, y + rh);
+            String n = clean(o.optString("n"));
+            boolean on = o.optInt("on") == 1 && !n.isEmpty();
+            int code = (abil ? BM_ABIL : BM_ITEM) * 10000 + i;
+            boolean hot = pressed != null && pressed.kind == H_BM && pressed.arg == code;
+            int[] col = CMD_COL[abil ? 1 : 3];
+            fill.setShader(new LinearGradient(0, r.top, 0, r.bottom, col[0], col[1], Shader.TileMode.CLAMP));
+            fill.setAlpha(on ? 255 : 70);
+            c.drawRoundRect(r, 12 * u, 12 * u, fill);
+            fill.setShader(null);
+            fill.setAlpha(255);
+            if (hot) { fill.setColor(0x40FFFFFF); c.drawRoundRect(r, 12 * u, 12 * u, fill); }
+            float tx = r.left + 20 * u;
+            Bitmap ic = abil ? null : image(o.optString("icon"));
+            if (ic != null) { float is = 40 * u; c.drawBitmap(ic, null, new RectF(tx, r.centerY() - is / 2, tx + is, r.centerY() + is / 2), bmpPaint); tx += is + 12 * u; }
+            String right = abil ? (o.optInt("mp") > 0 && !n.isEmpty() ? o.optInt("mp") + " MP" : "") : "×" + o.optInt("c");
+            text.setTypeface(sans);
+            text.setTextSize(28 * u);
+            float rw = text.measureText(right) + 20 * u;
+            text.setTypeface(sansBold);
+            label(c, ellipsize(n, r.right - tx - rw - 10 * u, 32 * u), tx, r.centerY() + 11 * u, 32 * u, on ? Color.WHITE : 0x90FFFFFF, Paint.Align.LEFT);
+            text.setTypeface(sans);
+            label(c, right, r.right - 20 * u, r.centerY() + 10 * u, 28 * u, on ? 0xFFF4F0E4 : 0x90FFFFFF, Paint.Align.RIGHT);
+            if (on) hits.add(new Hit(r, H_BM, code));
+            if (i == cur) cursorBox(c, r, u);
+        }
+        c.restore();
+    }
+
+    /** How a target takes the chosen spell's element: Weak ×2, Half, Immune or Absorbs (null: as usual). */
+    private static String elementOn(JSONObject foe, JSONArray el) {
+        if (foe == null || el == null || el.length() == 0) return null;
+        String[] keys = { "absorb", "immune", "half", "weak" }, says = { "Absorbs", "Immune", "Half", "Weak ×2" };
+        for (int k = 0; k < keys.length; k++) {
+            JSONArray a = foe.optJSONArray(keys[k]);
+            if (a == null) continue;
+            for (int i = 0; i < a.length(); i++) for (int j = 0; j < el.length(); j++) if (a.optString(i).equals(el.optString(j))) return says[k];
+        }
+        return null;
+    }
+
+    private void drawTargets(Canvas c, RectF in, JSONObject bm, int cur, boolean nar, float u) {
+        float top = bmTitle(c, in, clean(bm.optString("spell", bm.optString("title"))), u);
+        JSONArray en = bm.optJSONArray("en"), pl = bm.optJSONArray("pl"), el = bm.optJSONArray("el");
+        boolean all = bm.optInt("all") == 1;
+        int cols = nar ? 1 : 2;
+        float gap = 12 * u;
+        int ne = en == null ? 0 : en.length(), np = pl == null ? 0 : pl.length();
+        int rowsE = (ne + cols - 1) / cols, rowsP = (np + cols - 1) / cols, rowsAll = rowsE + rowsP;
+        if (rowsAll == 0) return;
+        float head = 40 * u, rh = Math.min(84 * u, (in.bottom - top - (rowsE > 0 ? head : 0) - (rowsP > 0 ? head : 0) - rowsAll * gap) / rowsAll);
+        float cw = (in.width() - (cols - 1) * gap) / cols, y = top;
+        for (int side = 0; side < 2; side++) {
+            JSONArray a = side == 0 ? en : pl;
+            int count = side == 0 ? ne : np;
+            if (count == 0) continue;
+            text.setTypeface(sans);
+            label(c, side == 0 ? "Enemies" : "Party", in.left + 4 * u, y + 28 * u, 24 * u, LABEL, Paint.Align.LEFT);
+            y += head;
+            for (int i = 0; i < count; i++) {
+                JSONObject t = a.optJSONObject(i);
+                int idx = t.optInt("i");
+                float x = in.left + (i % cols) * (cw + gap), ry = y + (i / cols) * (rh + gap);
+                RectF r = new RectF(x, ry, x + cw, ry + rh);
+                boolean on = t.optInt("on") == 1;
+                int code = (side == 0 ? BM_ENEMY : BM_PLAYER) * 10000 + idx;
+                boolean hot = pressed != null && pressed.kind == H_BM && pressed.arg == code;
+                int[] col = side == 0 ? new int[] { 0xFFB8423A, 0xFF5E1612 } : new int[] { 0xFF4EAE62, 0xFF1C5E2C };
+                fill.setShader(new LinearGradient(0, r.top, 0, r.bottom, col[0], col[1], Shader.TileMode.CLAMP));
+                fill.setAlpha(on ? 255 : 70);
+                c.drawRoundRect(r, 12 * u, 12 * u, fill);
+                fill.setShader(null);
+                fill.setAlpha(255);
+                if (hot) { fill.setColor(0x40FFFFFF); c.drawRoundRect(r, 12 * u, 12 * u, fill); }
+                float tx = r.left + 20 * u;
+                JSONObject unit = side == 0 ? enemyAt(t.optInt("bi")) : member(t.optInt("bi"), -1);
+                if (side == 1) {
+                    float ps = rh - 16 * u;
+                    portrait(c, unit, new RectF(tx, r.top + 8 * u, tx + ps, r.bottom - 8 * u), false, u);
+                    tx += ps + 14 * u;
+                }
+                String hp = unit == null ? "" : String.format(Locale.US, "%,d HP", unit.optLong("hp"));
+                String chip = side == 0 ? elementOn(unit, el) : null;
+                text.setTypeface(sans);
+                text.setTextSize(24 * u);
+                float rw = text.measureText(hp) + 24 * u;
+                if (chip != null) { text.setTextSize(20 * u); rw += text.measureText(chip) + 34 * u; }
+                text.setTypeface(sansBold);
+                label(c, ellipsize(clean(t.optString("n")), r.right - tx - rw, 30 * u), tx, r.centerY() + 10 * u, 30 * u, on ? Color.WHITE : 0x90FFFFFF, Paint.Align.LEFT);
+                text.setTypeface(sans);
+                label(c, hp, r.right - 20 * u, r.centerY() + 9 * u, 24 * u, 0xFFF4F0E4, Paint.Align.RIGHT);
+                if (chip != null) {
+                    text.setTextSize(24 * u);
+                    float hx = r.right - 20 * u - text.measureText(hp) - 14 * u;
+                    text.setTextSize(20 * u);
+                    float cwid = text.measureText(chip) + 20 * u;
+                    int kind = chip.startsWith("Weak") ? 0 : chip.equals("Absorbs") ? 1 : chip.equals("Immune") ? 2 : 3;
+                    smallChip(c, hx - cwid, r.centerY() - 15 * u, chip, kind, u);
+                }
+                if (on) hits.add(new Hit(r, H_BM, code));
+                boolean here = side == 0 ? (cur >= 0 && cur < 1000 && (all || cur == idx)) : (cur >= 1000 && (all || cur - 1000 == idx));
+                if (here) cursorBox(c, r, u);
+            }
+            y += ((count + cols - 1) / cols) * (rh + gap);
+        }
+    }
+
+    /** An enemy's whole Scan: a window over the menu; a tap closes it. */
+    private void drawFoeDetail(Canvas c, RectF area, JSONObject e, float u) {
+        if (e == null) { foeOpen = -1; return; }
+        fill.setShader(null);
+        fill.setColor(0xA0000000);
+        c.drawRect(0, 0, getWidth(), getHeight(), fill);
+        RectF r = new RectF(area.left + 20 * u, area.top + 20 * u, area.right - 20 * u, area.bottom - 20 * u);
+        fill.setColor(0xFF1E2028);   // opaque under the window's texture
+        c.drawRoundRect(r, 14 * u, 14 * u, fill);
+        window(c, r, u);
+        hits.add(new Hit(new RectF(0, 0, getWidth(), getHeight()), H_FOE_CLOSE, 0));
+        RectF in = new RectF(r.left + 28 * u, r.top + 20 * u, r.right - 28 * u, r.bottom - 20 * u);
+        float y = in.top;
+        text.setTypeface(sansBold);
+        label(c, clean(e.optString("name")), in.left, y + 40 * u, 38 * u, TEXT, Paint.Align.LEFT);
+        text.setTypeface(sans);
+        label(c, "Lv " + e.optInt("lv") + "   ✕", in.right, y + 40 * u, 28 * u, LABEL, Paint.Align.RIGHT);
+        y += 60 * u;
+        y = textRow(c, in, y, "HP", String.format(Locale.US, "%,d / %,d", e.optLong("hp"), e.optLong("mhp")), TEXT, u);
+        y = textRow(c, in, y, "MP", String.format(Locale.US, "%,d / %,d", e.optLong("mp"), e.optLong("mmp")), TEXT, u);
+        y = chipRow(c, in, y, "Weak", e.optJSONArray("weak"), 0, u);
+        y = chipRow(c, in, y, "Halves", e.optJSONArray("half"), 3, u);
+        y = chipRow(c, in, y, "Immune", e.optJSONArray("immune"), 2, u);
+        y = chipRow(c, in, y, "Absorbs", e.optJSONArray("absorb"), 1, u);
+        {   // the immunities can be many: wrapped under their label
+            rowLine(c, in, y + 52 * u, u);
+            text.setTypeface(sans);
+            label(c, "Status immunities", in.left, y + 34 * u, 28 * u, LABEL, Paint.Align.LEFT);
+            List<String> lines = wrap(join(e.optJSONArray("resist"), "none"), in.width() * 0.62f, 26 * u);
+            for (int i = 0; i < lines.size(); i++) label(c, lines.get(i), in.right, y + 34 * u + i * 34 * u, 26 * u, TEXT, Paint.Align.RIGHT);
+            y += 54 * u + Math.max(0, lines.size() - 1) * 34 * u;
+        }
+        y = textRow(c, in, y, "Left to steal", join(e.optJSONArray("steal"), "nothing left"), GOLD, u);
+        y = textRow(c, in, y, "Drops", join(e.optJSONArray("drop"), "-"), TEXT, u);
+        textRow(c, in, y, "EXP · Gil", String.format(Locale.US, "%,d · %,d", e.optLong("exp"), e.optLong("gilw")), TEXT, u);
     }
 
     private boolean isOn(int cmd) {
@@ -1134,6 +1597,17 @@ public class CompanionView extends View {
             case H_MISS:
                 missOpen = !missOpen;
                 invalidate();
+                return;
+            case H_FOE:
+                foeOpen = h.arg;
+                invalidate();
+                return;
+            case H_FOE_CLOSE:
+                foeOpen = -1;
+                invalidate();
+                return;
+            case H_BM:
+                GameActivity.commandFromPanel(h.arg);
                 return;
             case H_BOOK:
                 if (GameActivity.hasGuide()) { GameActivity.toggleGuideFromPanel(); return; }   // the player's own page

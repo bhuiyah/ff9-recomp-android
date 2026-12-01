@@ -27,8 +27,10 @@ public static class Companion {
     static readonly int[] BoosterOf = { -1, 1, -1, -1, 4, 0, 3 };
 
     static void RunCommands() {
+        BattlePending();
         for (int cmd; (cmd = ff9_companion_take()) != 0; ) {
             try {
+                if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
                 if (cmd == CMD_LOAD) { TestLoad.LoadAutosaveNow(); continue; }
                 if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
                 if (cmd < 0 || cmd >= BoosterOf.Length || BoosterOf[cmd] < 0) continue;
@@ -46,6 +48,218 @@ public static class Companion {
                 Log.Info($"panel: booster {boosterValue} {(on ? "on" : "off")}");
             } catch (Exception e) { Log.Warn("panel command " + cmd + ": " + e.Message); }
         }
+    }
+
+    // ---- the touch battle menu (as FF7Recomp): the panels mirror the game's own battle menu (its
+    // command buttons, ability and item lists and targets, read from Memoria's BattleHUD) and a tap
+    // works it as the buttons do: the game's cursor moves to what was tapped and OK is pressed
+    // (BattleHUD.OnKeyConfirm with that button). One cursor, the game's: the panels show where it is.
+    // Commands: 10000 * group + index (BM_*).
+    const int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6;
+    static int bmGroup, bmIndex, bmFrames;     // an ability or item row being scrolled into view
+    // each member's command per menu slot outside Trance: the slots Trance changes flash
+    static readonly Dictionary<(int, int), string> baseCommand = new();
+
+    static Type? BGS => T("ButtonGroupState");
+    static object? Hud() => Get(T("UIManager"), "Battle");
+
+    static void Confirm(object hud, UnityEngine.GameObject go) {
+        BGS!.GetProperty("ActiveButton")!.SetValue(null, go);
+        CallOn(hud, "OnKeyConfirm", go);
+    }
+
+    static bool Usable(UnityEngine.GameObject? go) {
+        if (go == null || !go.activeInHierarchy) return false;
+        var bg = go.GetComponent(BGS!) as UnityEngine.Behaviour;
+        return bg == null || bg.enabled;
+    }
+
+    static UnityEngine.GameObject? GoOf(object? goBase) => Get(goBase, "GameObject") as UnityEngine.GameObject;
+
+    static void BattleTap(int grp, int idx) {
+        var hud = Hud();
+        if (hud == null || L(Get(Get(typeof(PersistenSingleton<>).MakeGenericType(typeof(FF9StateSystem)), "Instance"), "mode")) != 2) return;
+        string g = S(Get(BGS, "ActiveGroup"));
+        Log.Info($"panel: battle tap {grp}:{idx} in {g}");
+        if (grp == BM_BACK) {
+            if (g.StartsWith("Battle.")) CallOn(hud, "OnKeyCancel", Get(BGS, "ActiveButton"));
+            return;
+        }
+        if (grp == BM_CMD && g == "Battle.Command") {
+            if (CallOn(Get(hud, "_commandPanel"), "EnumerateButtons", true) is IEnumerable buttons)
+                foreach (var b in buttons) {
+                    var go = GoOf(b);
+                    if (go != null && go.transform.GetSiblingIndex() == idx) { if (Usable(go)) Confirm(hud, go); return; }
+                }
+        } else if ((grp == BM_ABIL && g == "Battle.Ability") || (grp == BM_ITEM && g == "Battle.Item")) {
+            bmGroup = grp; bmIndex = idx; bmFrames = 0;
+            BattlePending();
+        } else if ((grp == BM_ENEMY || grp == BM_PLAYER) && g == "Battle.Target") {
+            var table = Get(Get(hud, "_targetPanel"), grp == BM_ENEMY ? "Enemies" : "Players");
+            if (Get(table, "Entries") is Array a && idx < a.Length) {
+                var go = GoOf(a.GetValue(idx));
+                if (Usable(go)) Confirm(hud, go!);
+            }
+        }
+    }
+
+    /// An ability or item row: scrolled into the list's view first (only the visible rows exist), then confirmed.
+    static void BattlePending() {
+        if (bmGroup == 0) return;
+        try {
+            var hud = Hud();
+            string want = bmGroup == BM_ABIL ? "Battle.Ability" : "Battle.Item";
+            if (hud == null || S(Get(BGS, "ActiveGroup")) != want || bmFrames > 20) { bmGroup = 0; return; }
+            var pop = Get(hud, bmGroup == BM_ABIL ? "_abilityScrollList" : "_itemScrollList");
+            if (CallOn(pop, "GetItem", bmIndex) is UnityEngine.Transform row && row.gameObject.activeInHierarchy) {
+                bmGroup = 0;
+                Confirm(hud, row.gameObject);
+                return;
+            }
+            if (bmFrames == 0) CallOn(pop, "JumpToIndex", bmIndex, false, false);
+            bmFrames++;
+        } catch (Exception e) { bmGroup = 0; Log.Warn("panel battle row: " + e.Message); }
+    }
+
+    static string Label(object? navButton) => Clean(S(Get(Get(Get(navButton, "Name"), "Label"), "text")));
+
+    static void ElementNamesOf(StringBuilder b, string key, object? elementSet) {
+        object? flags = null;
+        try { flags = elementSet == null ? null : CallOn(elementSet, "ToEffectElement"); } catch { }
+        Elements(b, key, flags);
+    }
+
+    /// The battle menu as the game shows it now: "bm" (see CompanionView's battle menu).
+    static void BattleMenu(StringBuilder outer, object? battle) {
+        var hud = Hud();
+        if (hud == null) return;
+        var b = new StringBuilder(512);   // appended whole, so a failure halfway leaves the JSON sound
+        try {
+            string g = S(Get(BGS, "ActiveGroup"));
+            string kind = g switch { "Battle.Command" => "cmd", "Battle.Ability" => "abil", "Battle.Item" => "item", "Battle.Target" => "tgt", _ => "" };
+            int who = (int)L(Get(hud, "CurrentPlayerIndex"));
+            if (who < 0) kind = "";
+            var active = Get(BGS, "ActiveButton") as UnityEngine.GameObject;
+            b.Append(",\"bm\":{\"g\":\"").Append(kind).Append("\",\"who\":").Append(who);
+            if (kind == "") { outer.Append(b).Append('}'); return; }
+            var unit = CallOn(battle, "GetUnit", who);
+            bool trance = Get(unit, "InTrance") is true;
+            b.Append(",\"trance\":").Append(trance ? 1 : 0);
+            // the command buttons, as the game labels them (mods' commands and Trance's included)
+            b.Append(",\"cmds\":[");
+            bool first = true;
+            int cur = -1;
+            if (CallOn(Get(hud, "_commandPanel"), "EnumerateButtons", true) is IEnumerable buttons)
+                foreach (var nb in buttons) {
+                    var go = GoOf(nb);
+                    if (go == null || !go.activeInHierarchy) continue;
+                    int menu = go.transform.GetSiblingIndex();
+                    if (go == active && kind == "cmd") cur = menu;
+                    string id = "";
+                    try { id = Call(T("BattleHUD"), "GetCommandFromCommandIndex", Enum.ToObject(T("Memoria.Data.BattleCommandMenu")!, menu), who)?.ToString() ?? ""; } catch { }
+                    bool changed = false;
+                    if (!trance) baseCommand[(who, menu)] = id;
+                    else changed = baseCommand.TryGetValue((who, menu), out var was) && was != id;
+                    if (!first) b.Append(',');
+                    first = false;
+                    // the button's own label, else the command's name in the game's text (mods' and Trance's included)
+                    string label = Label(nb);
+                    if (label.Length == 0) try { label = Clean(S(Call(TextTool, "CommandName", Enum.Parse(T("Memoria.Data.BattleCommandId")!, id)))); } catch { }
+                    if (label.Length == 0) Log.Once("bmlabel" + id, $"companion: no label for {id}");
+                    b.Append("{\"m\":").Append(menu).Append(",\"n\":"); Str(b, label);
+                    b.Append(",\"id\":"); Str(b, id);
+                    b.Append(",\"on\":").Append(Usable(go) ? 1 : 0).Append(",\"tr\":").Append(changed ? 1 : 0).Append('}');
+                }
+            b.Append(']');
+            var cmdId = Get(hud, "_currentCommandId");
+            if (kind != "cmd") { b.Append(",\"title\":"); Str(b, Clean(S(Call(TextTool, "CommandName", cmdId)))); }
+            if (kind == "abil" || kind == "item") {
+                var pop = Get(hud, kind == "abil" ? "_abilityScrollList" : "_itemScrollList");
+                if (active != null && active.GetComponent(T("RecycleListItem")!) is object rli) cur = (int)L(Get(rli, "ItemDataIndex"));
+                b.Append(",\"list\":[");
+                if (Get(pop, "dataList") is IList data) for (int i = 0; i < data.Count; i++) {
+                    if (i > 0) b.Append(',');
+                    if (kind == "abil") AbilityRow(b, hud, unit, who, cmdId, i);
+                    else {
+                        var id = Get(data[i], "Id")!;
+                        b.Append("{\"n\":"); Str(b, ItemName(id));
+                        b.Append(",\"c\":").Append(L(Get(data[i], "Count"))).Append(",\"on\":1");
+                        var items = Get(T("ff9item"), "_FF9Item_Data") as IDictionary;
+                        if (items != null && items.Contains(id)) {
+                            var d = items[id];
+                            b.Append(",\"icon\":"); Str(b, WantSprite("Icon", $"item{L(Get(d, "shape")):00}_{L(Get(d, "color")):00}"));
+                        }
+                        b.Append('}');
+                    }
+                }
+                b.Append(']');
+            }
+            if (kind == "tgt") {
+                var panel = Get(hud, "_targetPanel");
+                b.Append(",\"all\":").Append(Get(BGS, "AllTargetEnabled") is true ? 1 : 0);
+                foreach (var (key, field, ids) in new[] { ("en", "Enemies", "_matchBattleIdEnemyList"), ("pl", "Players", "_matchBattleIdPlayerList") }) {
+                    b.Append(",\"").Append(key).Append("\":[");
+                    var idList = Get(hud, ids) as IList;
+                    bool f2 = true;
+                    if (Get(Get(panel, field), "Entries") is Array a) for (int i = 0; i < a.Length; i++) {
+                        var nb = a.GetValue(i);
+                        var go = GoOf(nb);
+                        if (go == null || !go.activeInHierarchy) continue;
+                        if (go == active) cur = (key == "en" ? 0 : 1000) + i;
+                        if (!f2) b.Append(',');
+                        f2 = false;
+                        // the lists hold battle indexes (FF9StateBattleSystem.GetUnit); the name is the unit's
+                        int bi = idList != null && i < idList.Count ? Convert.ToInt32(idList[i]) : -1;
+                        string name = Label(nb);
+                        if (name.Length == 0 && bi >= 0) try { name = Clean(S(Get(CallOn(battle, "GetUnit", bi), "Name"))); } catch { }
+                        b.Append("{\"i\":").Append(i).Append(",\"n\":"); Str(b, name);
+                        b.Append(",\"bi\":").Append(bi);
+                        b.Append(",\"on\":").Append(Usable(go) ? 1 : 0).Append('}');
+                    }
+                    b.Append(']');
+                }
+                // the chosen ability's elements, for the targets' Weak / Half / Immune / Absorbs chips
+                try {
+                    if (Get(hud, "_subMenuType")?.ToString() != "Ability") b.Append(",\"el\":[]");
+                    else {
+                        selAbility ??= Array.Find(T("BattleHUD")!.GetMethods(F), x => x.Name == "GetSelectedActiveAbility");
+                        object?[] args = { who, cmdId, (int)L(Get(hud, "_currentSubMenuIndex")), 0, Enum.ToObject(selAbility!.GetParameters()[4].ParameterType.GetElementType()!, 0) };
+                        var aa = selAbility.Invoke(hud, args);
+                        ElementNamesOf(b, "el", Get(Get(aa, "Ref"), "Elements"));
+                        string spell = Clean(S(Call(TextTool, "ActionAbilityName", args[4])));
+                        if (spell.Length > 0) { b.Append(",\"spell\":"); Str(b, spell); }
+                    }
+                } catch { b.Append(",\"el\":[]"); }
+            }
+            b.Append(",\"cur\":").Append(cur).Append('}');
+            outer.Append(b);
+        } catch (Exception e) {
+            Log.Once("companionbm", "companion battle menu: " + e);
+            outer.Append(",\"bm\":{\"g\":\"\",\"who\":-1}");
+        }
+    }
+
+    static MethodInfo? selAbility, mpCost;
+
+    static void AbilityRow(StringBuilder b, object hud, object? unit, int who, object? cmdId, int i) {
+        string name = ""; long mp = 0; bool on = true;
+        var tmp = new StringBuilder();
+        try {
+            selAbility ??= Array.Find(T("BattleHUD")!.GetMethods(F), x => x.Name == "GetSelectedActiveAbility");
+            mpCost ??= Array.Find(T("BattleHUD")!.GetMethods(F), x => x.Name == "GetActionMpCost");
+            object?[] args = { who, cmdId, i, 0, Enum.ToObject(selAbility!.GetParameters()[4].ParameterType.GetElementType()!, 0) };
+            var aa = selAbility.Invoke(hud, args);
+            var abilId = args[4];
+            name = Clean(S(Call(TextTool, "ActionAbilityName", abilId)));
+            if (name.Length == 0) name = Clean(S(Get(aa, "Name")));
+            mp = Convert.ToInt64(mpCost!.Invoke(hud, new[] { aa, unit, abilId, (object)true }));
+            ElementNamesOf(tmp, "el", Get(Get(aa, "Ref"), "Elements"));
+            string st = CallOn(hud, "CheckAbilityStatus", i)?.ToString() ?? "Enable";
+            if (st == "None") name = "";
+            on = st == "Enable";
+        } catch (Exception e) { Log.Once("companionabil", "companion ability row: " + e.Message); }
+        b.Append("{\"n\":"); Str(b, name);
+        b.Append(",\"mp\":").Append(mp).Append(",\"on\":").Append(on ? 1 : 0).Append(tmp).Append('}');
     }
 
     // ---- the Speed button's steps (as FF8Recomp 0.2.12): FF9_SPEED_STEPS 0 = on / off at the
@@ -390,6 +604,17 @@ public static class Companion {
             var enemy = Get(u, "Enemy");
             ItemList(b, "steal", Get(enemy, "StealableItems"));
             ItemList(b, "drop", Get(enemy, "DroppableItems"));
+            b.Append(",\"exp\":").Append(L(Get(enemy, "BonusExperience"))).Append(",\"gilw\":").Append(L(Get(enemy, "BonusGil")));
+            // the statuses it is immune to (the game's names, its own custom ones left out)
+            b.Append(",\"resist\":[");
+            bool first = true;
+            foreach (var s in (Get(u, "ResistStatus")?.ToString() ?? "").Split(','))
+                if (s.Trim() is string t && t.Length > 0 && !t.StartsWith("Custom") && t != "0" && t != "None" && t != "ChangeStat") {
+                    if (!first) b.Append(',');
+                    first = false;
+                    Str(b, t);
+                }
+            b.Append(']');
         } catch (Exception e) { Log.Once("companionenemy", "companion enemy: " + e.Message); }
     }
 
@@ -571,11 +796,17 @@ public static class Companion {
                     if (p != null) sb.Append(Gear(p, slow));
                 } else {
                     sb.Append(",\"target\":1");
+                    sb.Append(",\"mp\":").Append(L(Get(u, "CurrentMp"))).Append(",\"mmp\":").Append(L(Get(u, "MaximumMp")));
                     EnemyInfo(sb, u);
                 }
+                // the battle menu's links: the unit's battle id and its index (BattleHUD.CurrentPlayerIndex)
+                long uid = L(Get(u, "Id"));
+                sb.Append(",\"id\":").Append(uid);
+                { int bi = 0; while (uid > 1) { uid >>= 1; bi++; } sb.Append(",\"bi\":").Append(bi); }
                 sb.Append('}');
             }
             b.Append(",\"party\":[").Append(pl).Append("],\"enemies\":[").Append(em).Append(']');
+            BattleMenu(b, battle);
         } else if (party != null && Get(party, "member") is Array members) {
             b.Append(",\"party\":[");
             bool first = true;

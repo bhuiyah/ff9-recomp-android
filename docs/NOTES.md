@@ -1126,3 +1126,29 @@ The swirl stayed black. Three things, all needed:
   in Power saving); System checks Settings.System.HAPTIC_FEEDBACK_ENABLED first. Thor: dumpsys vibrator_manager lists
   com.ff9recomp's clicks under PHYSICAL_EMULATION (battery saver itself not switched on for the test).
 - Floating areas 50-400%; the snap grid has Extra fine (64 cells), its options in a HorizontalScrollView, single line.
+
+## Touch battle menu (after 1.0, FF7Recomp parity)
+
+- Settings > Screens > "Touch battle menu" (`battle_menu`, on). In battle the second screen (and the
+  panels beside the game) show the game's battle menu: enemy tiles (name, HP, weaknesses; a tap opens
+  the whole Scan: level, HP/MP, Weak/Halves/Immune/Absorbs, status immunities, steal, drops, EXP and
+  Gil; no AP, which FF9 gives per battle), whose turn (portrait, HP, MP, Trance; the others' ATB), and
+  the menu the game shows: commands as big coloured buttons (Attack red on top), ability and item
+  lists in two columns with MP cost / count, targets (enemies red, party green with portraits; an
+  elemental spell's Weak ×2 / Half / Immune / Absorbs per enemy). "Waiting..." while nobody's turn.
+- Core/Companion.cs "bm": ButtonGroupState.ActiveGroup (Battle.Command / Ability / Item / Target)
+  and ActiveButton give the menu and the game's cursor; BattleHUD's _commandPanel buttons (sibling
+  index = BattleCommandMenu, what OnKeyConfirm uses), _abilityScrollList / _itemScrollList dataList
+  (index = RecycleListItem.ItemDataIndex), _targetPanel Enemies/Players with _matchBattleId*List
+  (battle indexes for GetUnit, not unit ids).
+- The game's UI labels read back empty here (UILabel.text); names come from FF9TextTool.CommandName /
+  ActionAbilityName and the units.
+- A tap: 10000 * group + index through the panels' command ring. The engine sets
+  ButtonGroupState.ActiveButton and calls BattleHUD.OnKeyConfirm with that button, so the game's own
+  rules, sounds and cursor memory apply; a list row is first scrolled into the list
+  (RecycleListPopulator.JumpToIndex, only visible rows exist), then confirmed. Back = OnKeyCancel.
+- Trance: a command whose id differs from the member's outside Trance flashes in cycling colours, as
+  do the portrait's frame and the Trance bar.
+- Thor, battle 336 (default party and `-memoria-party 1,2,3,0`): Item > Hi-Potion > Zidane, Blk Mag
+  > Fire > Masked Man and Steal > Masked Man by touch; Back; D-pad up moved the highlight; the
+  enemy detail. Not seen yet: Trance, an elemental chip on a weak enemy, the side-by-side layout.

@@ -60,6 +60,7 @@ final class Settings {
         new Option("bottom_screen", "Second screen panels", "On two-screen devices: party HP/MP, ATB, enemies and gil on the second screen. Off leaves it to other apps.", 1),
         new Option("bottom_buttons", "Second screen buttons", "The command deck under the panels, also where they are on the only screen: Menu, Save, Load, Speed, Battles, Battle+.", 1),
         new Option("panel_dim", "Dim the panels in cutscenes", "The second screen darkens while a scene plays and you have no control, and brightens when you have it again.", 1),
+        new Option("battle_menu", "Touch battle menu", "In battle the second screen shows the game's battle menu with big buttons: the enemies, whose turn it is, the commands, spells, items and targets. A tap works it like the buttons do, and the buttons still work. Off: the enemy panel, as before.", 1),
         new Option("missables", "Missable warnings", "On the panels' Auto tab: what can only be done in the stretch of the story you're in, before you move on for good. Only where you are now, so nothing ahead is spoiled.", 1),
         new Option("swap_screens", "Swap screens", "The game on the second screen and the panels on the main one (for devices whose main screen is the small one).", 0),
         new Option("touch_controls", "Touch controls", "Auto: on screen only when no controller is connected.", 0,

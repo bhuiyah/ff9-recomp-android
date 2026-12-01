@@ -163,7 +163,10 @@ public class CompanionView extends View {
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
         missOn = prefs.getBoolean("missables", true);   // Settings > Screens
-        bmOn = prefs.getBoolean("battle_menu", true);   // Settings > Screens: the touch battle menu
+        // Settings > Screens > Battle menu: 0 second screen only (the game's windows hidden while this
+        // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
+        battleUi = Settings.get(c, Settings.find("battle_ui"));
+        bmOn = battleUi != 2;
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
@@ -289,6 +292,7 @@ public class CompanionView extends View {
 
         if (battle && bmOn && state.optJSONObject("bm") != null) {   // the touch battle menu in place of the tabs
             drawBattleMenu(c, new RectF(pad, head.bottom + gap, w - pad, h - pad), nar, u);
+            if (battleUi == 0) GameActivity.battleMenuShown();   // the game hides its own battle windows while these come
             drawFlashAndDim(c, new RectF(pad, head.bottom + gap, w - pad, h - pad), w, h, u);
             postInvalidateDelayed(33);   // the cursor's bob and Trance's colours
             return;
@@ -423,6 +427,7 @@ public class CompanionView extends View {
     private static final int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6;
     private static final int H_BM = 6, H_FOE = 7, H_FOE_CLOSE = 8;
     private boolean bmOn = true;
+    private int battleUi;
     private int foeOpen = -1;           // an enemy's detail, open from its tile
     private int bmLastCur = -2;
     private String bmLastG = "";
@@ -622,10 +627,18 @@ public class CompanionView extends View {
             float ps = Math.min(cw * (me == null ? 0.4f : 0.62f), r.height() - 64 * u);
             boolean full = m.optInt("trance", -1) >= 255;
             portrait(c, m, new RectF(cx, r.top + 16 * u, cx + ps, r.top + 16 * u + ps), full, u);
+            // their HP too: the game's own HP window is hidden with Battle menu: second screen only
+            long ohp = m.optLong("hp"), omhp = Math.max(1, m.optLong("mhp"));
+            int hpCol = ohp == 0 ? 0xFFE06050 : ohp * 4 < omhp ? LOW[1] : TEXT;
+            text.setTypeface(sans);
             if (me == null) {   // nobody's turn: names and HP beside each
-                text.setTypeface(sans);
                 label(c, ellipsize(clean(m.optString("name")), cw - ps - 14 * u, 24 * u), cx + ps + 12 * u, r.top + 44 * u, 24 * u, TEXT, Paint.Align.LEFT);
-                label(c, m.optLong("hp") + " HP", cx + ps + 12 * u, r.top + 78 * u, 22 * u, LABEL, Paint.Align.LEFT);
+                label(c, ohp + " HP", cx + ps + 12 * u, r.top + 78 * u, 22 * u, hpCol, Paint.Align.LEFT);
+            } else {            // a turn: the number beside the portrait
+                label(c, "HP", cx + ps + 6 * u, r.top + 16 * u + ps * 0.5f - 6 * u, 18 * u, LABEL, Paint.Align.LEFT);
+                text.setTypeface(sansBold);
+                String hs = String.valueOf(ohp);
+                label(c, hs, cx + ps + 6 * u, r.top + 16 * u + ps * 0.5f + 22 * u, fit(hs, cw - ps - 8 * u, 24 * u), hpCol, Paint.Align.LEFT);
             }
             double atb = m.optDouble("atb", 0) / Math.max(1, m.optDouble("matb", 1));
             bar(c, cx, r.bottom - 34 * u, cw, 12 * u, atb, atb >= 1 ? new int[] { GOLD, 0xFFFFF4C0 } : ATB);

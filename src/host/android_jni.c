@@ -108,6 +108,8 @@ JNIEXPORT jint JNICALL Java_com_ff9recomp_GameActivity_nativeFrames(JNIEnv *env,
 
 void ff9_companion_command(int cmd);
 JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeCommand(JNIEnv *env, jclass cls, jint cmd) { ff9_companion_command(cmd); }
+void ff9_companion_bm_shown(void);
+JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeBattleMenuShown(JNIEnv *env, jclass cls) { ff9_companion_bm_shown(); }
 
 char *ff9_companion_get(void);
 JNIEXPORT jstring JNICALL Java_com_ff9recomp_GameActivity_nativeCompanion(JNIEnv *env, jclass cls) {

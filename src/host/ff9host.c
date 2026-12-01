@@ -405,6 +405,18 @@ __attribute__((visibility("default"))) void ff9_companion_command(int cmd) {
     if (companion_head - companion_tail < 16) companion_cmds[companion_head++ % 16] = cmd;
     pthread_mutex_unlock(&companion_lock);
 }
+/* the panels draw the touch battle menu (CompanionView, Battle menu: second screen only): when,
+   so the engine hides the game's own battle windows only while they do (Core/Companion.cs) */
+static volatile long long companion_bm_ms = -1000000;
+static long long companion_now_ms(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+__attribute__((visibility("default"))) void ff9_companion_bm_shown(void) { companion_bm_ms = companion_now_ms(); }
+__attribute__((visibility("default"))) int ff9_companion_bm_age(void) {
+    long long a = companion_now_ms() - companion_bm_ms;
+    return a > 1000000 ? 1000000 : (int)a;
+}
 __attribute__((visibility("default"))) int ff9_companion_take(void) {
     int c = 0;
     pthread_mutex_lock(&companion_lock);

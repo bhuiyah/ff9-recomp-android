@@ -60,6 +60,56 @@ public static class Companion {
     // each member's command per menu slot outside Trance: the slots Trance changes flash
     static readonly Dictionary<(int, int), string> baseCommand = new();
 
+    // Settings > Screens > Battle menu, second screen only: while the panels draw the touch menu
+    // (CompanionView pings the host every frame it does) the game's own battle windows (the menu,
+    // the party's HP window, the hand pointer) are made transparent: NGUI's panel alpha, so they
+    // stay where they are and the buttons, the cursor and the game's rules keep working. Half a
+    // second without a ping (the panels hidden, another app on that screen) and they come back.
+    [DllImport("__Internal")] static extern int ff9_companion_bm_age();
+    static readonly Dictionary<object, float> hiddenAlpha = new(ReferenceEqualityComparer.Instance);
+    static bool bmAgeMissing;
+
+    static void BattleWindows() {
+        bool want = false;
+        if (!bmAgeMissing && Player.LastSceneLoaded == "BattleMap")
+            try { want = ff9_companion_bm_age() < 500; } catch (EntryPointNotFoundException) { bmAgeMissing = true; }
+        try {
+            if (want && Hud() is object hud) {
+                // each window on its own: a panel's alpha doesn't reach the panels under it here
+                foreach (var name in new[] { "AllMenuPanel", "CommandPanel", "AbilityPanel", "ItemPanel", "TargetPanel", "PartyDetailPanel" })
+                    HideRect(Get(hud, name) as UnityEngine.GameObject);
+                // the hand pointer: its own panel, found from a pointer in use
+                var pm = Get(typeof(Singleton<>).MakeGenericType(T("PointerManager")!), "Instance");
+                if (Get(pm, "activePointerList") is IList ptrs)
+                    foreach (var ptr in ptrs)
+                        if (ptr is UnityEngine.Component pc)
+                            for (var t = pc.transform; t != null; t = t.parent)
+                                if (t.gameObject.GetComponent(T("UIPanel")!) is object panel) { HideComponent(panel); break; }
+            } else if (hiddenAlpha.Count > 0) {
+                foreach (var kv in hiddenAlpha) try { SetAlpha(kv.Key, kv.Value); } catch { }
+                hiddenAlpha.Clear();
+                Log.Info("battle windows: shown");
+            }
+        } catch (Exception e) { Log.Once("bmhide", "battle windows: " + e.Message); }
+    }
+
+    static void HideRect(UnityEngine.GameObject? go) {
+        if (go == null) return;
+        object? r = go.GetComponent(T("UIPanel")!);
+        if (r == null || (r is UnityEngine.Object o && o == null)) r = go.GetComponent(T("UIWidget")!);
+        if (r != null && !(r is UnityEngine.Object o2 && o2 == null)) HideComponent(r);
+    }
+
+    static void HideComponent(object r) {
+        if (!hiddenAlpha.ContainsKey(r)) {
+            hiddenAlpha[r] = Convert.ToSingle(r.GetType().GetProperty("alpha")!.GetValue(r));
+            if (hiddenAlpha.Count == 1) Log.Info("battle windows: hidden (the touch menu shows them)");
+        }
+        SetAlpha(r, 0f);
+    }
+
+    static void SetAlpha(object r, float a) => r.GetType().GetProperty("alpha")!.SetValue(r, a);
+
     static Type? BGS => T("ButtonGroupState");
     static object? Hud() => Get(T("UIManager"), "Battle");
 
@@ -361,6 +411,7 @@ public static class Companion {
     public static void Tick() {
         if (!enabled) return;
         RunCommands();
+        BattleWindows();
         if (Clock.Unscaled < next) return;
         next = Clock.Unscaled + 0.1f;
         bool slow = Clock.Unscaled >= nextSlow;

@@ -530,7 +530,7 @@ public class LauncherActivity extends Activity {
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps" },
         { "Game", "start", "boosters", "speed", "speed_steps", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
-        { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_menu", "missables", "swap_screens" },
+        { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
 

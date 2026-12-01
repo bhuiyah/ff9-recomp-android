@@ -26,6 +26,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static native String nativeCompanion();
     static native int nativeRumble();
     static native void nativeCommand(int cmd);
+    static native void nativeBattleMenuShown();
     static native int nativeFrames();
     static native void nativePad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
 
@@ -1103,6 +1104,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static boolean hasGuide() { GameActivity g = current; return g != null && g.guide != null; }
     static void toggleGuideFromPanel() { GameActivity g = current; if (g != null) g.toggleGuide(); }
     static void commandFromPanel(int cmd) { try { nativeCommand(cmd); } catch (UnsatisfiedLinkError ignored) { } }
+    /** The second screen is drawing the touch battle menu (Settings > Screens > Battle menu: second
+     *  screen only): the game hides its own battle windows until these stop for half a second. */
+    static void battleMenuShown() { try { nativeBattleMenuShown(); } catch (UnsatisfiedLinkError ignored) { } }
 
     /** The game's own button, pressed for a moment (Menu: Y, the game's menu button). */
     static void tapFromPanel(int bits) {

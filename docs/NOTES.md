@@ -1129,7 +1129,8 @@ The swirl stayed black. Three things, all needed:
 
 ## Touch battle menu (after 1.0, FF7Recomp parity)
 
-- Settings > Screens > "Touch battle menu" (`battle_menu`, on). In battle the second screen (and the
+- Settings > Screens > "Battle menu" (`battle_ui`, FF7Recomp 2.0.2): Second screen only (default),
+  Both screens, Main screen only (the game's own menu and the enemy panel, as before). In battle the second screen (and the
   panels beside the game) show the game's battle menu: enemy tiles (name, HP, weaknesses; a tap opens
   the whole Scan: level, HP/MP, Weak/Halves/Immune/Absorbs, status immunities, steal, drops, EXP and
   Gil; no AP, which FF9 gives per battle), whose turn (portrait, HP, MP, Trance; the others' ATB), and
@@ -1152,3 +1153,12 @@ The swirl stayed black. Three things, all needed:
 - Thor, battle 336 (default party and `-memoria-party 1,2,3,0`): Item > Hi-Potion > Zidane, Blk Mag
   > Fire > Masked Man and Steal > Masked Man by touch; Back; D-pad up moved the highlight; the
   enemy detail. Not seen yet: Trance, an elemental chip on a weak enemy, the side-by-side layout.
+- Second screen only: CompanionView pings the host every frame it draws the touch menu
+  (GameActivity.battleMenuShown -> ff9_companion_bm_shown); while the last ping is under 500 ms old
+  Core/Companion.cs BattleWindows sets NGUI alpha 0 on BattleHUD's AllMenuPanel, CommandPanel,
+  AbilityPanel, ItemPanel, TargetPanel and PartyDetailPanel (each: a panel's alpha didn't reach the
+  command window under AllMenuPanel) and on the hand pointer's panel, and puts the alphas back when
+  the pings stop or the battle ends. Nothing is deactivated, so the buttons, navigation and the
+  game's rules work as before. The battle messages stay. The turn strip shows the others' HP.
+- Thor, battle 336: top screen without the command, item and HP windows; Item > Potion > Vivi by
+  touch with them hidden; Main screen only showed the game's windows and the enemy panel.

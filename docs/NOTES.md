@@ -1172,3 +1172,19 @@ The swirl stayed black. Three things, all needed:
   Vivi, each pressed once, no retries logged.
 - Save states (FF8 0.4.3's stable shim VAs, FF7's hook limit): n/a, FF9's slots are copies of Memoria's
   autosave loaded from the title screen; no memory or host addresses are saved.
+
+## Lossless.dll from Steam's other branches (1.0.3, as FF8Recomp 0.4.6 / its #26)
+
+- Lossless Scaling's beta and its Steam China copy ship a Lossless.dll without the Vulkan shaders
+  (RCDATA 353-400): they moved to lsfg-vk.dll (RCDATA 1-98, for lsfg-vk 2's engine). Get Lossless.dll
+  from Steam now tries the branches in FrameGen.BRANCHES (public, lsfg-vk, legacy_3.1) and keeps the
+  first whose Lossless.dll passes FrameGen.check; depots with config realm=steamchina are skipped.
+  FrameGen.check names a picked lsfg-vk.dll (90+ ids in 1-98, none in 101-400) and says what to do
+  with a shaderless Lossless.dll.
+- FF8's "executor rejected" (closing cdn.Client shuts a shared configuration's web client) doesn't
+  apply: SteamLink.Session makes its own SteamConfiguration.
+- Thor: Settings > Frame generation > Get Lossless.dll from Steam again: "from Steam's public: added",
+  the same file as before (md5 db2e5fd8...). The other branches weren't reached (public still has the shaders).
+- Issue 29 (second Blank, Prima Vista Steiner fight): battles 334, 335, 337 and 338 run without mods on
+  the Thor have no Pluto armour on Blank and no armour-breaking attack; both come from Alternate
+  Fantasy. Answered on the issue.

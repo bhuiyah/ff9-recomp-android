@@ -22,6 +22,14 @@ final class FrameGen {
     static File dir(File files) { return new File(files, "framegen"); }
     static File dll(File files) { return new File(dir(files), "Lossless.dll"); }
 
+    /**
+     * Lossless Scaling's branches on Steam, in the order tried (as FF8Recomp 0.4.6, its #26). Its
+     * newer releases (the beta in December 2026, and its Steam China copy) leave the Vulkan shaders
+     * out of Lossless.dll: they went to lsfg-vk.dll, made for lsfg-vk 2's new engine, which this one
+     * is not. The "lsfg-vk" and "legacy_3.1" branches still have a Lossless.dll with them.
+     */
+    static final String[] BRANCHES = { "public", "lsfg-vk", "legacy_3.1" };
+
     /** Copies a picked file in, if it is a Lossless.dll with the Vulkan shaders. Returns what is wrong, or null. */
     static String install(InputStream in, File files) throws IOException {
         dir(files).mkdirs();
@@ -57,6 +65,7 @@ final class FrameGen {
             }
             if (rva == 0 || root < 0) return "that is not Lossless.dll (it has no resources)";
             boolean[] have = new boolean[48];
+            int low = 0, old = 0;   // lsfg-vk.dll's shaders are numbered 1-98; Lossless.dll's resources start at 101
             int n = u16(r, root + 12) + u16(r, root + 14);
             for (int i = 0; i < n; i++) {
                 long off = u32(r, root + 20 + 8L * i);
@@ -66,10 +75,17 @@ final class FrameGen {
                 for (int k = 0; k < m; k++) {
                     long id = u32(r, d + 16 + 8L * k);
                     if (id >= 353 && id <= 400) have[(int) id - 353] = true;
+                    if (id >= 1 && id <= 98) low++;
+                    if (id >= 101 && id <= 400) old++;
                 }
             }
+            if (low >= 90 && old == 0)
+                return "that is lsfg-vk.dll. FF9Recomp needs Lossless.dll, from the same Lossless Scaling folder";
             for (boolean h : have)
-                if (!h) return "this Lossless.dll has no Vulkan shaders. Update Lossless Scaling in Steam (its normal version) and import its Lossless.dll again";
+                if (!h) return "this Lossless.dll is from a Lossless Scaling version without the Vulkan shaders FF9Recomp uses "
+                        + "(they moved to lsfg-vk.dll, which FF9Recomp cannot use yet). Get Lossless.dll from your Steam here, "
+                        + "which picks a version that has them, or in Steam on a PC set Lossless Scaling's Properties > Betas "
+                        + "to \"lsfg-vk\" and import that Lossless.dll";
             return null;
         } catch (IOException e) {
             return "that is not Lossless.dll (" + e.getMessage() + ")";

@@ -91,7 +91,13 @@ final class SteamFiles {
     String downloadGame(GameInstall install, File game, Progress p, AtomicBoolean cancel) throws Exception { return download(install, game, p, cancel, false); }
 
     /** Lossless Scaling's Lossless.dll alone (FrameGen) into dir, from the account that owns it. */
-    String downloadLossless(GameInstall install, File dir, Progress p, AtomicBoolean cancel) throws Exception { return download(install, dir, p, cancel, true); }
+    String downloadLossless(GameInstall install, File dir, Progress p, AtomicBoolean cancel, String branch) throws Exception {
+        losslessBranch = branch;
+        return download(install, dir, p, cancel, true);
+    }
+
+    /** Lossless Scaling's branch to download from (FrameGen.BRANCHES); the game's files always come from public. */
+    private String losslessBranch = "public";
 
     private String download(GameInstall install, File game, Progress p, AtomicBoolean cancel, boolean lossless) throws Exception {
         MemoriaInstall memoria = new MemoriaInstall(install);
@@ -124,7 +130,9 @@ final class SteamFiles {
                     int id;
                     try { id = Integer.parseInt(d.getName()); } catch (NumberFormatException e) { continue; }
                     String os = d.get("config").get("oslist").getValue(), lang = d.get("config").get("language").getValue();
-                    KeyValue pub = d.get("manifests").get("public");
+                    if ("steamchina".equals(d.get("config").get("realm").getValue())) continue;   // Lossless Scaling's copy for Steam China
+                    final String br = lossless ? losslessBranch : "public";
+                    KeyValue pub = d.get("manifests").get(br);
                     String gid = pub.get("gid").getValue() != null ? pub.get("gid").getValue() : pub.getValue();
                     Log.i(TAG, "depot " + id + " os=" + os + " lang=" + lang + " manifest=" + gid);
                     if (os != null && !os.isEmpty() && !os.contains("windows")) continue;
@@ -133,7 +141,7 @@ final class SteamFiles {
                     long manifestId = Long.parseUnsignedLong(gid);
                     DepotKeyCallback k = apps.getDepotDecryptionKey(id, app).toFuture().get(30, TimeUnit.SECONDS);
                     if (k.getResult() != EResult.OK) { Log.w(TAG, "depot " + id + " key: " + k.getResult()); continue; }
-                    long code = FutureKt.asCompletableFuture(content.getManifestRequestCode(id, app, manifestId, "public", null, GlobalScope.INSTANCE))
+                    long code = FutureKt.asCompletableFuture(content.getManifestRequestCode(id, app, manifestId, br, null, GlobalScope.INSTANCE))
                             .get(30, TimeUnit.SECONDS);
                     DepotManifest m = null;
                     Exception last = null;
@@ -173,7 +181,7 @@ final class SteamFiles {
                     }
                     Log.i(TAG, "depot " + id + ": " + m.getFiles().size() + " entries, root '" + root + "', " + taken + " taken");
                 }
-                if (lossless && wants.isEmpty()) throw new IOException("Steam's copy of Lossless Scaling has no Lossless.dll");
+                if (lossless && wants.isEmpty()) throw new IOException("Steam's copy of Lossless Scaling (" + losslessBranch + ") has no Lossless.dll");
                 if (!lossless && !wants.containsKey("x64/ff9_data/maindata")) throw new IOException("Steam's copy of the game has no x64/FF9_Data/mainData");
 
                 // what is already here and intact stays

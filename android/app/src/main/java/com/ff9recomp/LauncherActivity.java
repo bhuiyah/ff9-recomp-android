@@ -716,13 +716,21 @@ public class LauncherActivity extends Activity {
         status.setText("Getting Lossless.dll from Steam");
         new Thread(() -> {
             File tmp = new File(FrameGen.dir(install.files), "steam"), f = new File(tmp, "Lossless.dll");
-            String err;
-            try {
-                err = new SteamFiles(new SteamLink(this)).downloadLossless(install, tmp, w -> runOnUiThread(() -> status.setText(w)), new java.util.concurrent.atomic.AtomicBoolean());
-                if (err == null) try (java.io.InputStream in = new java.io.FileInputStream(f)) { err = FrameGen.install(in, install.files); }
-            } catch (Exception e) { err = SteamLink.message(e); }
-            f.delete();
-            new File(tmp, "Lossless.dll.part").delete();
+            String err = null, first = null;
+            // the first of Lossless Scaling's branches whose Lossless.dll has the Vulkan shaders (FrameGen.BRANCHES)
+            for (String b : FrameGen.BRANCHES) {
+                try {
+                    err = new SteamFiles(new SteamLink(this)).downloadLossless(install, tmp, w -> runOnUiThread(() -> status.setText(w)), new java.util.concurrent.atomic.AtomicBoolean(), b);
+                    if (err == null) try (java.io.InputStream in = new java.io.FileInputStream(f)) { err = FrameGen.install(in, install.files); }
+                } catch (Exception e) { err = SteamLink.message(e); }
+                f.delete();
+                new File(tmp, "Lossless.dll.part").delete();
+                android.util.Log.i("FF9FrameGen", "Lossless.dll from Steam's " + b + ": " + (err == null ? "added" : err));
+                if (err == null) break;
+                if (first == null) first = err;
+                if (err.startsWith("this Steam account")) break;
+            }
+            if (err != null && first != null) err = first;
             tmp.delete();
             losslessBusy = false;
             losslessAdded(err);

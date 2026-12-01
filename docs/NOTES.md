@@ -1162,3 +1162,13 @@ The swirl stayed black. Three things, all needed:
   game's rules work as before. The battle messages stay. The turn strip shows the others' HP.
 - Thor, battle 336: top screen without the command, item and HP windows; Item > Potion > Vivi by
   touch with them hidden; Main screen only showed the game's windows and the enemy panel.
+- A tap's OK the game ignores is pressed again (Companion.BattleRetry, as FF7Recomp 2.0.7): 20 frames
+  after it, if the member, window (ActiveGroup) and ActiveButton are all unchanged, the tap is redone,
+  for up to 4 s, never into another member's turn; a new tap replaces it, and disabled abilities
+  (which only buzz) aren't pressed again. FF9 itself closes the command window while paused (the panel
+  shows Waiting), so a paused battle takes no taps at all. FF7's other two points don't apply: taps set
+  ButtonGroupState.ActiveButton directly (no steering with directions, so back attacks and side options
+  like Defend/Change need nothing). Tested on the Thor (battle 336): Attack > Masked Man, Item > Potion >
+  Vivi, each pressed once, no retries logged.
+- Save states (FF8 0.4.3's stable shim VAs, FF7's hook limit): n/a, FF9's slots are copies of Memoria's
+  autosave loaded from the title screen; no memory or host addresses are saved.

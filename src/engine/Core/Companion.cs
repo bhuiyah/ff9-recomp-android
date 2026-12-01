@@ -28,6 +28,7 @@ public static class Companion {
 
     static void RunCommands() {
         BattlePending();
+        BattleRetry();
         for (int cmd; (cmd = ff9_companion_take()) != 0; ) {
             try {
                 if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
@@ -57,6 +58,13 @@ public static class Companion {
     // Commands: 10000 * group + index (BM_*).
     const int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6;
     static int bmGroup, bmIndex, bmFrames;     // an ability or item row being scrolled into view
+    // a tap's OK the game may have ignored (an attack playing, the battle paused): pressed again
+    // until the menu moves on, for up to 4 s, never into another member's turn (as FF7Recomp 2.0.7)
+    static int rtGrp, rtIdx, rtWho, rtFrames;
+    static string rtGroup = "";
+    static UnityEngine.GameObject? rtButton;
+    static float rtUntil;
+    static bool retrying, bmRetry;
     // each member's command per menu slot outside Trance: the slots Trance changes flash
     static readonly Dictionary<(int, int), string> baseCommand = new();
 
@@ -113,9 +121,34 @@ public static class Companion {
     static Type? BGS => T("ButtonGroupState");
     static object? Hud() => Get(T("UIManager"), "Battle");
 
-    static void Confirm(object hud, UnityEngine.GameObject go) {
+    static void Confirm(object hud, UnityEngine.GameObject go, int grp, int idx) {
         BGS!.GetProperty("ActiveButton")!.SetValue(null, go);
+        if (!retrying) {
+            rtGrp = grp; rtIdx = idx; rtFrames = 0; rtUntil = Clock.Unscaled + 4f;
+            rtWho = (int)L(Get(hud, "CurrentPlayerIndex"));
+            rtGroup = S(Get(BGS, "ActiveGroup"));
+            rtButton = go;
+        }
         CallOn(hud, "OnKeyConfirm", go);
+    }
+
+    /// 20 frames after a tap's OK: if the menu is still where it was (same member, window and
+    /// button), the game ignored the press, so it is pressed again.
+    static void BattleRetry() {
+        if (rtGrp == 0 || ++rtFrames < 20) return;
+        rtFrames = 0;
+        try {
+            var hud = Hud();
+            bool same = hud != null && Clock.Unscaled < rtUntil
+                && (int)L(Get(hud, "CurrentPlayerIndex")) == rtWho
+                && S(Get(BGS, "ActiveGroup")) == rtGroup
+                && Get(BGS, "ActiveButton") as UnityEngine.GameObject == rtButton;
+            if (!same) { rtGrp = 0; return; }
+            Log.Info($"panel: battle tap {rtGrp}:{rtIdx} not taken, pressing again");
+            retrying = true;
+            BattleTap(rtGrp, rtIdx);
+        } catch (Exception e) { rtGrp = 0; Log.Warn("panel battle retry: " + e.Message); }
+        finally { retrying = false; }
     }
 
     static bool Usable(UnityEngine.GameObject? go) {
@@ -131,6 +164,7 @@ public static class Companion {
         if (hud == null || L(Get(Get(typeof(PersistenSingleton<>).MakeGenericType(typeof(FF9StateSystem)), "Instance"), "mode")) != 2) return;
         string g = S(Get(BGS, "ActiveGroup"));
         Log.Info($"panel: battle tap {grp}:{idx} in {g}");
+        if (!retrying) rtGrp = 0;   // a new tap replaces one waiting to be pressed again
         if (grp == BM_BACK) {
             if (g.StartsWith("Battle.")) CallOn(hud, "OnKeyCancel", Get(BGS, "ActiveButton"));
             return;
@@ -139,16 +173,17 @@ public static class Companion {
             if (CallOn(Get(hud, "_commandPanel"), "EnumerateButtons", true) is IEnumerable buttons)
                 foreach (var b in buttons) {
                     var go = GoOf(b);
-                    if (go != null && go.transform.GetSiblingIndex() == idx) { if (Usable(go)) Confirm(hud, go); return; }
+                    if (go != null && go.transform.GetSiblingIndex() == idx) { if (Usable(go)) Confirm(hud, go, grp, idx); return; }
                 }
         } else if ((grp == BM_ABIL && g == "Battle.Ability") || (grp == BM_ITEM && g == "Battle.Item")) {
             bmGroup = grp; bmIndex = idx; bmFrames = 0;
+            bmRetry = retrying;
             BattlePending();
         } else if ((grp == BM_ENEMY || grp == BM_PLAYER) && g == "Battle.Target") {
             var table = Get(Get(hud, "_targetPanel"), grp == BM_ENEMY ? "Enemies" : "Players");
             if (Get(table, "Entries") is Array a && idx < a.Length) {
                 var go = GoOf(a.GetValue(idx));
-                if (Usable(go)) Confirm(hud, go!);
+                if (Usable(go)) Confirm(hud, go!, grp, idx);
             }
         }
     }
@@ -162,8 +197,15 @@ public static class Companion {
             if (hud == null || S(Get(BGS, "ActiveGroup")) != want || bmFrames > 20) { bmGroup = 0; return; }
             var pop = Get(hud, bmGroup == BM_ABIL ? "_abilityScrollList" : "_itemScrollList");
             if (CallOn(pop, "GetItem", bmIndex) is UnityEngine.Transform row && row.gameObject.activeInHierarchy) {
+                int grp = bmGroup;
                 bmGroup = 0;
-                Confirm(hud, row.gameObject);
+                // a disabled ability (too little MP) only buzzes: not pressed again
+                bool on = grp != BM_ABIL || (CallOn(hud, "CheckAbilityStatus", bmIndex)?.ToString() ?? "Enable") == "Enable";
+                bool was = retrying;
+                retrying = bmRetry || !on;
+                bmRetry = false;
+                Confirm(hud, row.gameObject, grp, bmIndex);
+                retrying = was;
                 return;
             }
             if (bmFrames == 0) CallOn(pop, "JumpToIndex", bmIndex, false, false);

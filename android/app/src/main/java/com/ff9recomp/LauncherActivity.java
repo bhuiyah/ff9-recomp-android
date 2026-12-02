@@ -107,6 +107,7 @@ public class LauncherActivity extends Activity {
         install = new GameInstall(this);
         setups = new Setups(this, install.files);
         community = new Community(getSharedPreferences("launcher", MODE_PRIVATE), install.files);
+        catByName = getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("catalog_by_name", false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
@@ -248,9 +249,10 @@ public class LauncherActivity extends Activity {
     private void show(String which) {
         boolean entering = "settings".equals(which) && !"settings".equals(page);
         if (entering && !"memoria".equals(page)) pageBeforeSettings = page;   // Memoria's page is Settings' own
+        boolean backToRow = "catalog".equals(which) && "mod".equals(page) && catReturnFocus != null;
         page = which;
         refresh();
-        if (entering && settingsBack != null) settingsBack.requestFocus(); else focusContent();
+        if (entering && settingsBack != null) settingsBack.requestFocus(); else if (!backToRow) focusContent();
     }
 
     /** Back from the Settings page to the menu and the page before it. */
@@ -320,9 +322,13 @@ public class LauncherActivity extends Activity {
         // (a mod switched on, a download finished): FF7Recomp #32/#47
         boolean same = page.equals(shownPage);
         String keepFocus = same ? focusKey() : null;
+        // back from a mod's page to Get mods: as it was when the mod was opened (GitHub issue 67)
+        boolean back = !same && page.equals("catalog") && "mod".equals(shownPage) && catReturnFocus != null;
         int keepY = same && content.getChildCount() > 0 && content.getChildAt(0) instanceof ScrollView ? content.getChildAt(0).getScrollY() : 0;
         // Get mods scrolls its list and its categories on their own (the page itself doesn't)
         int keepList = same && catScroll != null ? catScroll.getScrollY() : 0, keepCats = same && catsScroll != null ? catsScroll.getScrollY() : 0;
+        if (back) { keepList = catReturnList; keepCats = catReturnCats; }
+        if (!page.equals("mod") && !back) catReturnFocus = null;
         catScroll = catsScroll = null;
         builtPage = shownPage;
         shownPage = page;
@@ -353,7 +359,7 @@ public class LauncherActivity extends Activity {
             content.addView(v, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             sv = catScroll;
             keepY = keepList;
-            if (same && catsScroll != null) { final ScrollView cs = catsScroll; final int cy = keepCats; cs.post(() -> cs.scrollTo(0, cy)); }
+            if ((same || back) && catsScroll != null) { final ScrollView cs = catsScroll; final int cy = keepCats; cs.post(() -> cs.scrollTo(0, cy)); }
         } else {
             sv.addView(v);
             content.addView(sv);
@@ -374,7 +380,8 @@ public class LauncherActivity extends Activity {
         if (wasToc != toc && sideScroll != null) sideScroll.post(() -> sideScroll.scrollTo(0, 0));
         String sel = page.equals("mod") ? modBack : page;
         for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(sel));
-        if (same && sv != null) {
+        if (back) { keepFocus = catReturnFocus; catReturnFocus = null; }
+        if ((same || back) && sv != null) {
             View f = keepFocus == null ? null : restoreFocus(keepFocus);
             final int y = keepY;
             final ScrollView sv2 = sv;
@@ -958,6 +965,7 @@ public class LauncherActivity extends Activity {
 
     private String catQuery = "", catCategory;
     private boolean catInstalledOnly;
+    private boolean catByName;                             // Get mods sorted by name (GitHub issue 67)
     private boolean catLatest, catUpdates;                 // Get mods > Latest / Updates (as FF7Recomp's GitHub #94)
     private boolean catSetups, catCommunity, communityNewest;   // Get mods > Setups / Community (as FF7Recomp 2.0)
     private Setups setups;
@@ -1077,6 +1085,8 @@ public class LauncherActivity extends Activity {
 
     /** Get mods' list and categories, each in its own scroll view (refresh keeps where they were). */
     private ScrollView catScroll, catsScroll;
+    private String catReturnFocus;           // the mod row opened from Get mods, and where its lists were
+    private int catReturnList, catReturnCats;
 
     private View catalogPage() {
         LinearLayout pageCol = column();
@@ -1091,6 +1101,16 @@ public class LauncherActivity extends Activity {
         head.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
         List<ModCatalog.Mod> ups = ModCatalog.updates(this);
         if (!ups.isEmpty()) head.addView(small("Update all (" + ups.size() + ")", v -> queueMods(ups)));
+        // the catalog's own order, or by name (GitHub issue 67); Latest stays newest first
+        if (!catSetups && !catCommunity && !catLatest) {
+            Button so = small(catByName ? "Sort: A–Z" : "Sort: catalog", v -> {
+                catByName = !catByName;
+                getSharedPreferences("launcher", MODE_PRIVATE).edit().putBoolean("catalog_by_name", catByName).apply();
+                refresh();
+            });
+            so.setTag("focus:sort");
+            head.addView(so);
+        }
         Button rf = small("⟳ Refresh", v -> refreshCatalog(true));
         rf.setTag("focus:refresh");
         head.addView(rf);
@@ -1166,7 +1186,8 @@ public class LauncherActivity extends Activity {
         vlp.setMargins(dp(smallScreen ? 4 : 8), 0, dp(smallScreen ? 6 : 12), 0);
         split.addView(vline, vlp);
         catList = column();
-        fillCatalogList(!"catalog".equals(builtPage));
+        // back from a mod's page: every row at once, so the list can scroll back to the one opened
+        fillCatalogList(!"catalog".equals(builtPage) && !("mod".equals(builtPage) && catReturnFocus != null));
         catScroll = new ScrollView(this);
         catScroll.addView(catList);
         split.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
@@ -1195,6 +1216,7 @@ public class LauncherActivity extends Activity {
         List<ModCatalog.Mod> found = ModCatalog.search(this, all, catQuery, catCategory, catInstalledOnly);
         if (catUpdates) { java.util.Set<ModCatalog.Mod> ups = new java.util.HashSet<>(ModCatalog.updates(this)); found.removeIf(m -> !ups.contains(m)); }
         if (catLatest) ModCatalog.newestFirst(found);
+        else if (catByName) ModCatalog.byName(found);
         if (found.isEmpty()) list.addView(text("Nothing matches.", 16, DIM));
         addCatalogRows(list, found, 0, later ? CATALOG_ROWS : found.size(), build);
     }
@@ -1268,7 +1290,13 @@ public class LauncherActivity extends Activity {
         info.setFocusable(true);
         info.setClickable(true);
         info.setTag("focus:mod:" + m.folder);
-        info.setOnClickListener(v -> { modShown = m; modBack = "catalog"; show("mod"); });
+        info.setOnClickListener(v -> {
+            // Back comes to this row, the list and the categories scrolled as they were (GitHub issue 67)
+            catReturnFocus = "focus:mod:" + m.folder;
+            catReturnList = catScroll != null ? catScroll.getScrollY() : 0;
+            catReturnCats = catsScroll != null ? catsScroll.getScrollY() : 0;
+            modShown = m; modBack = "catalog"; show("mod");
+        });
         GradientDrawable lit = new GradientDrawable();
         lit.setColor(0x33FFFFFF);
         lit.setCornerRadius(dp(6));
@@ -2856,6 +2884,13 @@ public class LauncherActivity extends Activity {
         if (down && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             View before = f;
             boolean r = super.dispatchKeyEvent(e);
+            // up/down at the end of a page (a long mod description scrolled to its bottom) stays in the
+            // page: the cursor used to jump to a command beside it and open that page (GitHub issue 67)
+            if (!r && f != null && inContent(f) && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
+                View next = android.view.FocusFinder.getInstance().findNextFocus((ViewGroup) getWindow().getDecorView(), f,
+                        code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
+                if (next == null || !inContent(next)) return true;
+            }
             if (getCurrentFocus() != before) Sfx.play(this, Sfx.CURSOR);
             return r;
         }

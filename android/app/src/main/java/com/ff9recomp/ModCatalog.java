@@ -233,6 +233,15 @@ final class ModCatalog {
         return d.matches("\\d{4}-\\d{2}-\\d{2}.*") ? d.substring(0, Math.min(19, d.length())) : "";
     }
 
+    /** By name, A to Z, ignoring case and leading marks (quotes, brackets, dashes) (GitHub issue 67). */
+    static void byName(List<Mod> list) {
+        java.text.Collator c = java.text.Collator.getInstance(java.util.Locale.ROOT);
+        c.setStrength(java.text.Collator.SECONDARY);
+        list.sort((a, b) -> c.compare(sortName(a), sortName(b)));
+    }
+
+    private static String sortName(Mod m) { return m.name.replaceFirst("^[^\\p{L}\\p{N}]+", ""); }
+
     /** Newest release first (Get mods > Latest, as FF7Recomp's GitHub #94); undated ones last. */
     static void newestFirst(List<Mod> list) {
         list.sort((a, b) -> dateKey(b).compareTo(dateKey(a)));

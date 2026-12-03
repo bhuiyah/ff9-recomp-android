@@ -183,6 +183,7 @@ public static class Player {
         Native.Compat.FieldTick();
         RunStarts();
         foreach (var b in Snapshot()) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.Update);
+        DebugDump.TraceChoco("update");
         Prof.Part(2, ref ps);
         // Behaviours enabled during Update get Start this frame, before yield-null coroutines and
         // LateUpdate, and in call order with the invokes: RecycleListPopulator's
@@ -193,14 +194,23 @@ public static class Player {
         Coroutines.RunInvokes(RunStarts);
         RunStarts();
         Coroutines.Run(Coroutines.Phase.Update);
+        DebugDump.TraceChoco("starts+co");
         Prof.Part(3, ref ps);
         AsyncOps.Tick();
         AnimationTick?.Invoke(Clock.Delta);
         Prof.Part(4, ref ps);
         foreach (var b in Snapshot()) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate);
+        DebugDump.TraceChoco("late");
         Prof.Part(5, ref ps);
         Render?.Invoke();
         Prof.Part(6, ref ps);
+        // Behaviours enabled during LateUpdate (or by the yield-null coroutines) get Start before the
+        // end-of-frame coroutines, as in Unity, not at the top of the next frame. Memoria's
+        // GOSubPanel.RepositionStaticList waits for the end of the frame to lay out the resized
+        // Chocograph rows after the list's UITable.Start; opened from the world map's choice window
+        // (its callback runs in a coroutine, after the Starts), the table started a frame later and put the rows back
+        // 86 apart instead of 61 (GitHub #69).
+        RunStarts();
         Coroutines.Run(Coroutines.Phase.EndOfFrame);
         Prof.Part(7, ref ps);
         Present?.Invoke();
@@ -379,10 +389,23 @@ public static class Destroyer {
         foreach (var (o, _) in now) DestroyNow(o);
     }
 
+    /// List rows Object.Destroy switched off at once (ObjectIcalls.Destroy, GitHub #61). In Unity they stay
+    /// on until the end of the frame and get OnDisable then. The game may still put the menu hand on
+    /// such a row after it was switched off (Equip's item list keeps the discarded row as the cursor's
+    /// row), and ButtonGroupState.OnDisable is what takes the hand off a row. Without a second call at
+    /// destroy time PointerManager kept the destroyed row's entry, the hand's own Update gave it back to
+    /// the pool while it was still listed, the pool handed the same hand out twice, and a hand stayed
+    /// on screen outside its lists, even on the field (GitHub #68).
+    public static readonly HashSet<NGameObject> DeactivatedEarly = new();
+
     public static void DestroyNow(NObject o) {
         if (Registry.ById(o.Id) != o) return;
         switch (o) {
             case NGameObject go:
+                if (DeactivatedEarly.Remove(go))
+                    foreach (var c in go.Components.ToArray())
+                        if (c is NMonoBehaviour bgs && bgs.Managed is ButtonGroupState && bgs.Awoken && !bgs.EnabledCalled)
+                            ScriptMethods.Call(bgs, bgs.Methods.OnDisable);
                 foreach (var ch in go.Transform.Children.ToArray()) DestroyNow(ch.GameObject);
                 foreach (var c in go.Components.ToArray().Reverse()) {
                     if (c is NMonoBehaviour b) {

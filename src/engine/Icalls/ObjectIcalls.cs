@@ -71,7 +71,10 @@ static class ObjectIcalls {
         // A list's rows (RecycleListPopulator.RefreshPool) leave at once: until the end of the frame the
         // discarded ones still answered as the cursor's row, and their Start scrolled the new list to
         // where they were (a blank Summon list; a cursor part way down: GitHub #61).
-        if (t <= 0 && !keepOldRows && n is NGameObject go && go.Managed is GameObject m && go.Components.Any(c => c.Managed is RecycleListItem)) GameObjectIcalls.SetActive(m, false);
+        if (t <= 0 && !keepOldRows && n is NGameObject go && go.Managed is GameObject m && go.Components.Any(c => c.Managed is RecycleListItem)) {
+            if (go.ActiveInHierarchy) Destroyer.DeactivatedEarly.Add(go);
+            GameObjectIcalls.SetActive(m, false);
+        }
     }
     static readonly bool keepOldRows = Environment.GetEnvironmentVariable("FF9_TEST_KEEPROWS") != null;   // tests: as before
 

@@ -1188,3 +1188,26 @@ The swirl stayed black. Three things, all needed:
 - Issue 29 (second Blank, Prima Vista Steiner fight): battles 334, 335, 337 and 338 run without mods on
   the Thor have no Pluto armour on Blank and no armour-breaking attack; both come from Alternate
   Fantasy. Answered on the issue.
+
+## Stuck menu hands; Chocograph rows 86 apart (1.0.5, GitHub #68, #69)
+
+- #68: after changing equipment, a menu hand stayed on screen (Equip, then the field). Since 0.1.54
+  Object.Destroy switches a list row off at once (#61); Unity keeps it on until the end of the frame and
+  calls OnDisable then. Equip's item list keeps the discarded row as the cursor's row, so the game put the
+  hand back on it after its OnDisable, and nothing took it off: PointerManager kept the dead row's
+  attachList entry, UIPointer.Update (target null) gave the hand back to the pool while it was still
+  listed (twice, so the pool held it twice), and one hand was then shown for two buttons or outside
+  activePointerList, which RemoveAllPointer doesn't hide.
+- Destroyer.DeactivatedEarly: rows switched off by Destroy get ButtonGroupState.OnDisable again when they
+  are destroyed (RemovePointerFromGameObject and ButtonGroupList.Remove, both no-ops when done already).
+- #69: opened from the world map's choice window (its callback runs in a coroutine, after the frame's
+  Starts), the Chocograph list's UITable.Start came at the top of the next frame, after Memoria's
+  end-of-frame GOSubPanel.RepositionStaticList, and put the resized rows (61 high, MenuChocographRowCount 7)
+  back 86 apart. Player.Frame now runs pending Starts before the end-of-frame coroutines.
+- FF9_TRACE_POINTER=1: the hands shown, their targets, and A/K/P (activePointerList, attachList, pool),
+  with the attachList entries when it and activePointerList differ. FF9_TRACE_CHOCO=1: the Chocograph
+  list's first rows per frame phase.
+- Thor, the reporter's save (Salvage Archipelago, on Choco): Chocograph first open 86 apart before, 61
+  after. Equip loop by pad (slots, item list, equip, L1/R1, A/B mid-tween): before, three dead-row entries
+  and a hand in the pool on screen within 4 rounds; after, 8 rounds with no dead entries (attach at most
+  2) and no hand on the world map. Battle 336 ability lists: no exceptions, no dead entries.

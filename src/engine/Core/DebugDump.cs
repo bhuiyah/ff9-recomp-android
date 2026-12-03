@@ -145,6 +145,68 @@ public static class DebugDump {
         }
     }
 
+    static readonly bool tracePointer = Environment.GetEnvironmentVariable("FF9_TRACE_POINTER") != null;
+    static string lastPointers = "";
+    /// FF9_TRACE_POINTER: the menu hands shown (active, sprite alpha > 0), what each points at, and
+    /// whether PointerManager still has it in use (A: activePointerList, K: an attachList value, P: pool).
+    static void TracePointers() {
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        try {
+            var pm = Singleton<PointerManager>.Instance;
+            if (pm == null) return;
+            var act = (System.Collections.IList)typeof(PointerManager).GetField("activePointerList", F)!.GetValue(pm)!;
+            var pool = (System.Collections.IList)typeof(PointerManager).GetField("pointerPool", F)!.GetValue(pm)!;
+            var att = (System.Collections.IDictionary)typeof(PointerManager).GetField("attachList", F)!.GetValue(pm)!;
+            var vals = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var v in att.Values) vals.Add(v!);
+            var sb = new StringBuilder();
+            foreach (var b in Player.Behaviours.ToList()) {
+                if (b.Managed is not UIPointer up || !b.GameObject.ActiveInHierarchy) continue;
+                var spr = (UISprite?)typeof(UIPointer).GetField("pointerSprite", F)!.GetValue(up);
+                var tgt = typeof(UIPointer).GetField("target", F)!.GetValue(up);
+                var panel = up.transform.parent;
+                int inPool = 0; foreach (var q in pool) if (ReferenceEquals(q, up)) inPool++;
+                sb.Append($" [{GoName(up.gameObject)} a={(spr == null ? "?" : spr.alpha > 0 ? "on" : "0")} tgt={GoName(tgt)} {(act.Contains(up) ? "A" : "-")}{(vals.Contains(up) ? "K" : "-")}{(inPool > 0 ? "P" + inPool : "")} panel={GoName(panel?.gameObject)}]");
+            }
+            if (att.Count != act.Count)
+                foreach (System.Collections.DictionaryEntry kv in att) {
+                    var key = kv.Key as UnityEngine.GameObject;
+                    string ks = GoName(kv.Key);
+                    if (key != null) { ks += $"{(key.activeInHierarchy ? "" : "(off)")}"; }
+                    sb.Append($" {{{ks} -> {GoName(kv.Value)}{(act.Contains(kv.Value) ? "" : " NOT-ACTIVE")}}}");
+                }
+            string s = $"group={ButtonGroupState.ActiveGroup} act={act.Count} pool={pool.Count} attach={att.Count}" + sb;
+            if (s == lastPointers) return;
+            lastPointers = s;
+            Console.WriteLine($"trace ptr f{Clock.Frame} {s}");
+        } catch (Exception e) { Log.Once("traceptr", "trace ptr: " + e.Message); }
+    }
+
+    static readonly bool traceChoco = Environment.GetEnvironmentVariable("FF9_TRACE_CHOCO") != null;
+    static string lastChoco = "";
+    /// FF9_TRACE_CHOCO: the Chocograph list's first rows (y and height) and its table, when they change.
+    public static void TraceChoco(string phase) {
+        if (!traceChoco) return;
+        try {
+            foreach (var b in Player.Behaviours.ToList()) {
+                if (b.Managed is not ChocographUI ui || !b.GameObject.ActiveInHierarchy) continue;
+                var table = ui.ChocographListPanel.GetComponentInChildren<UITable>();
+                if (table == null) return;
+                var sb = new StringBuilder($"table {GoName(table.gameObject)} en={table.enabled}");
+                for (int i = 0; i < Math.Min(3, table.transform.childCount); i++) {
+                    var c = table.transform.GetChild(i);
+                    var w = c.GetComponent<UIWidget>();
+                    sb.Append($" r{i} y={c.localPosition.y:F0} h={(w == null ? -1 : w.height)}");
+                }
+                string s = sb.ToString();
+                if (s == lastChoco) return;
+                lastChoco = s;
+                Console.WriteLine($"trace choco f{Clock.Frame} {phase} {s}");
+                return;
+            }
+        } catch (Exception e) { Log.Once("tracechoco", "trace choco: " + e.Message); }
+    }
+
     static readonly int nameTestAt = int.TryParse(Environment.GetEnvironmentVariable("FF9_NAMETEST"), out var nt) ? nt : -1;
 
     /// FF9_NAMETEST=frame: reads every live object's name through UnityEngine.Object.name and checks it.
@@ -289,6 +351,8 @@ public static class DebugDump {
             try { WarpWorld(); } catch (Exception e) { Console.WriteLine("warp failed: " + e); }
         if (Clock.Frame == nameTestAt) NameTest();
         if (traceList) TraceList();
+        if (tracePointer) TracePointers();
+        TraceChoco("end");
         if (probeBattle && Clock.Frame % 5 == 0) ProbeBattle();
         if (probe && (Clock.Frame % 500 == 250 || Clock.Frame == probeAt)) Probe();
         if (!frames.Contains(Clock.Frame)) return;

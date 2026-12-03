@@ -32,11 +32,41 @@ public class NTransform : NComponent {
                 cachedEpoch = CacheEpoch;
                 return w;
             }
-            var m = LocalMatrix;
-            for (var p = Parent; p != null; p = p.Parent) m = M.Mul(p.LocalMatrix, m);
-            return m;
+            return Kept();
         }
     }
+
+    // Outside that window a world matrix is kept with the local TRS and parent it was made from
+    // and the parent's version, and reused while all of them are unchanged. They are compared by
+    // value, so writes that skip MarkChanged are seen too. Without it every TransformPoint
+    // rebuilt the TRS of the whole parent chain: the world map's walk-mesh ray cast
+    // (WMPhysics.Raycast) does three per triangle, and a chocobo against a river or coast at
+    // Speed 3x ran up to ten such loops a frame (GitHub #70).
+    Vector3 keptPos, keptScale;
+    Quaternion keptRot;
+    NTransform? keptParent;
+    int keptParentVersion, keptVersion;
+    bool kept;
+    Matrix4x4 keptL2W;
+
+    Matrix4x4 Kept() {
+        var parent = Parent;
+        Matrix4x4 pm = default;
+        int pv = 0;
+        if (parent != null) { pm = parent.Kept(); pv = parent.keptVersion; }
+        if (kept && keptParent == parent && keptParentVersion == pv && Same(keptPos, LocalPosition)
+            && Same(keptScale, LocalScale) && keptRot.x == LocalRotation.x && keptRot.y == LocalRotation.y
+            && keptRot.z == LocalRotation.z && keptRot.w == LocalRotation.w)
+            return keptL2W;
+        keptPos = LocalPosition; keptRot = LocalRotation; keptScale = LocalScale;
+        keptParent = parent; keptParentVersion = pv;
+        keptL2W = parent == null ? M.TRS(keptPos, keptRot, keptScale) : M.Mul(pm, M.TRS(keptPos, keptRot, keptScale));
+        keptVersion++;
+        kept = true;
+        return keptL2W;
+    }
+
+    static bool Same(Vector3 a, Vector3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
     public Matrix4x4 WorldToLocal => M.Inverse(LocalToWorld);
 

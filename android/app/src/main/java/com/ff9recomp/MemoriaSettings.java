@@ -82,8 +82,10 @@ final class MemoriaSettings {
                 values("Interface.PSXBattleMenu", new String[] { "Steam", "PlayStation" }, new String[] { "0", "1" })),
         toggle(INTERFACE, "Scan panel", "Scan opens a panel with everything at once, instead of one message after another.", "Interface.ScanDisplay", "0", "1"),
         toggle(INTERFACE, "Thicker ATB bars", "Taller ATB and Trance bars in battle.", "Interface.ThickerATBBar", "0", "1"),
+        // At once is 1 ms, not 0 (GitHub issue 71): with 0 Memoria hides a button icon at the very
+        // end of a text ("Enter with" on the world map). Settings.apply turns an old 0 into 1.
         pick(INTERFACE, "Text appearing", "Each letter of a dialog fades in, or appears at once as in the original.",
-                values("Interface.TextFadeDuration", new String[] { "At once", "Fade in" }, new String[] { "0", "100" })),
+                values("Interface.TextFadeDuration", new String[] { "At once", "Fade in" }, new String[] { "1", "100" })),
         pick(INTERFACE, "Menu transitions", "The fade between menu screens.",
                 values("Interface.FadeDuration", new String[] { "Instant", "Quick", "Original" }, new String[] { "0", "40", "300" })),
         toggle(INTERFACE, "Disc change screens", "Show the PlayStation's \"insert disc\" screens.", "Interface.DisplayPSXDiscChanges", "0", "1"),

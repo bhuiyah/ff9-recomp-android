@@ -151,6 +151,12 @@ final class Settings {
         // issue 20) left Memoria on the PC's SdLib: SoundLib.Awake failed, and the title screen's
         // setup with it, so its menu never took input.
         put(lines, "Audio", "Backend", "2");
+        // TextFadeDuration 0 (Memoria settings' "Text appearing: At once" before 1.0.6): Memoria
+        // shows a text's icons while their step < progress + fade, so with 0 an icon that ends
+        // a text, as the A in the world map's "Enter with", never showed (GitHub issue 71).
+        // 1 ms looks the same and shows it.
+        String fade = MemoriaSettings.get(lines, "Interface", "TextFadeDuration");
+        if (fade != null && fade.trim().equals("0")) put(lines, "Interface", "TextFadeDuration", "1");
         tileSize(c, lines, game);
         writeIni(ini, lines);
     }

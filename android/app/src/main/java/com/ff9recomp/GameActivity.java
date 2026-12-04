@@ -68,6 +68,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             else v.getHolder().setFixedSize(Math.max(2, Math.round(bw * f) & ~1), Math.max(2, Math.round(h * f) & ~1));
         });
         root.addView(v);
+        // the battle's HP over the game while the touch battle menu has the game's windows (BattleHud)
+        root.addView(new BattleHud(this), new android.widget.FrameLayout.LayoutParams(-1, -1));
         // Settings > Portrait (GitHub issues 2 and 8): the game on top, the panels and pad under it
         portrait = prefs.getBoolean("portrait", false);
         // Settings > Side by side (FF7Recomp's 1.1.35/1.1.36): on a window wider than tall the game

@@ -56,7 +56,7 @@ public static class Companion {
     // works it as the buttons do: the game's cursor moves to what was tapped and OK is pressed
     // (BattleHUD.OnKeyConfirm with that button). One cursor, the game's: the panels show where it is.
     // Commands: 10000 * group + index (BM_*).
-    const int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6;
+    const int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6, BM_ALL = 7;
     static int bmGroup, bmIndex, bmFrames;     // an ability or item row being scrolled into view
     // a tap's OK the game may have ignored (an attack playing, the battle paused): pressed again
     // until the menu moves on, for up to 4 s, never into another member's turn (as FF7Recomp 2.0.7)
@@ -179,6 +179,16 @@ public static class Companion {
             bmGroup = grp; bmIndex = idx; bmFrames = 0;
             bmRetry = retrying;
             BattlePending();
+        } else if (grp == BM_ALL && g == "Battle.Target") {
+            // "All enemies" / "All allies": a spell that can switch to everyone (the game's L1 / R1,
+            // BattleHUD.OnKeyRightBumper) is switched over, then confirmed. A retry finds it switched
+            // already and only confirms.
+            if (!Many(hud)) return;
+            var go = Get(BGS, "ActiveButton") as UnityEngine.GameObject;
+            if (go == null) return;
+            if (CursorKind(hud) == 0) CallOn(hud, "OnKeyRightBumper", go);
+            if (CursorKind(hud) == 0) { Log.Warn("panel: all targets not switched on"); return; }
+            Confirm(hud, go, grp, idx);
         } else if ((grp == BM_ENEMY || grp == BM_PLAYER) && g == "Battle.Target") {
             var table = Get(Get(hud, "_targetPanel"), grp == BM_ENEMY ? "Enemies" : "Players");
             if (Get(table, "Entries") is Array a && idx < a.Length) {
@@ -187,6 +197,13 @@ public static class Companion {
             }
         }
     }
+
+    /// The target cursor: 0 one target, 1 all enemies, 2 the whole party, 3 everyone (BattleHUD._cursorType).
+    static int CursorKind(object hud) => (Get(hud, "_cursorType")?.ToString() ?? "") switch {
+        "AllEnemy" => 1, "AllPlayer" => 2, "All" => 3, _ => 0 };
+
+    /// The action can switch between one target and all of a side (TargetType ManyAny / ManyEnemy / ManyAlly).
+    static bool Many(object hud) => (Get(hud, "_targetCursor")?.ToString() ?? "").StartsWith("Many");
 
     /// An ability or item row: scrolled into the list's view first (only the visible rows exist), then confirmed.
     static void BattlePending() {
@@ -288,7 +305,9 @@ public static class Companion {
             }
             if (kind == "tgt") {
                 var panel = Get(hud, "_targetPanel");
-                b.Append(",\"all\":").Append(Get(BGS, "AllTargetEnabled") is true ? 1 : 0);
+                int ck = CursorKind(hud);
+                b.Append(",\"all\":").Append(ck != 0 || Get(BGS, "AllTargetEnabled") is true ? 1 : 0);
+                b.Append(",\"ct\":").Append(ck).Append(",\"many\":").Append(Many(hud) ? 1 : 0);
                 foreach (var (key, field, ids) in new[] { ("en", "Enemies", "_matchBattleIdEnemyList"), ("pl", "Players", "_matchBattleIdPlayerList") }) {
                     b.Append(",\"").Append(key).Append("\":[");
                     var idList = Get(hud, ids) as IList;

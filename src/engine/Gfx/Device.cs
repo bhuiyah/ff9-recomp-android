@@ -62,6 +62,7 @@ public static unsafe class Device {
 
     public static void Present() {
         if (!Ready) return;
+        Crt.Apply();     // the CRT filter (GitHub #74): over the frame as it will be shown, before frame generation gets it
         if (ff9_window_gen() != windowGen) ChangeWindow();
         int shown = FrameGen.Present();
         if (shown < 0) { EGL.eglSwapBuffers(Display, Surface); shown = 1; }

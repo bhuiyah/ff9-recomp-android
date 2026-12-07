@@ -1211,3 +1211,21 @@ The swirl stayed black. Three things, all needed:
   after. Equip loop by pad (slots, item list, equip, L1/R1, A/B mid-tween): before, three dead-row entries
   and a hand in the pool on screen within 4 rounds; after, 8 rounds with no dead entries (attach at most
   2) and no hand on the world map. Battle 336 ability lists: no exceptions, no dead entries.
+
+## Save states keep the whole autosave; movies (1.0.9, GitHub #76, #75, #73)
+- #76: Memoria's autosave has two parts (SharedDataBytesStorage): the game's data, an AES block of
+  18432 bytes at 320 + 150 * 1024 in SavedData_ww.dat, and Memoria's extras in
+  SavedData_ww_Memoria_Autosave.dat. Slots kept only the extras, so a slot loaded the newest autosave's
+  block; Memoria's JsonParser also drops extras whose 95000_Setting/00001_time differs from the block's
+  ("Ignoring the Memoria save ... differs from the base save time" in Memoria.log). Slots now keep
+  slotN.base too; restore writes it back in place (RandomAccessFile) before the extras. A slot from
+  before 1.0.9 (no .base) refuses to load with a message (keep a new one).
+- #75: OpenStream made the Y/Cb/Cr textures with no data; Y = U = V = 0 is green in the movie shader,
+  shown when the game drew the movie before its first SetTargetDisplayDecodeTime. The first decoded
+  frame now goes in at once.
+- #73: FieldMap.CenterCameraOnPlayer returns while !MBG.IsFinished(). After a field movie, fldfmv's
+  finish callback runs after MovieMaterial set its clock to GetDecodedFrameTime(), and IsFinished needs
+  Frame = round(fps * clock) >= TotalFrame = (int)(fps * duration). Our decoded time was the last
+  frame's start (FMV006B: 263/15 s, frame 263 of 264), so the camera never followed the player again in
+  that field (Vivi after his movie in Alexandria; leaving the area reloads the field). At the end of the
+  stream the decoded time is now the end of the last frame, at least the duration.

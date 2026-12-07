@@ -1274,3 +1274,21 @@ The swirl stayed black. Three things, all needed:
   the old overlay, curvature and vignette on each style, frame generation and Stretch on, a squarer screen
   (bars kept plain), the second screen's panels still with CrtOverlay, and librashader's GL runtime on
   GLES 3.2 (a preset's orientation, mipmapped inputs, CRT-Royale's frame rate).
+
+## Player Character Pack battle crash; help bubble after L1/R1; RetroArch presets off (1.0.9, GitHub #77, #72, #74)
+- #77: Mesh.GetTriangles/GetIndices/GetTopology added submeshes for an index past the end without
+  marking the mesh changed, so Upload returned early and Ibo stayed shorter than SubMeshes; NMesh.Draw
+  then indexed past Ibo (IndexOutOfRangeException, the game closed) as a battle with Playable Character
+  Pack's Mikoto or Gerome started. Getters no longer grow the list (Unity returns nothing), Upload
+  re-syncs when the counts differ, Draw skips a submesh with no index buffer. Thor: -memoria-battle 1
+  -memoria-party 22,0 and 23,22 with PCP 1.7.0, 60 FPS, no exception. (Their missing ANH_*_B
+  animation names were a red herring: Memoria skips them.)
+- #72: UIPanel.UpdateTransformMatrix keeps worldToLocal for the frame (Time.frameCount). Something read
+  it (IsVisible) before the menu moved the help panel in the same frame; LateUpdate then rebuilt the
+  moved widgets' geometry against the old place (FF9_TEST_HELP probe: Body/Border rtp off by exactly
+  the panel's move, -124/-61) and they stayed there, clipped. TransformIcalls now sets a UIPanel's
+  mMatrixFrame to -1 when a script moves its transform. Running Update/LateUpdate in script execution
+  order (UIPanel is 300) was tried and did not fix it. Thor with the reporter's save and FadeDuration 300.
+- #74: RetroArch presets drew a black picture on the Thor (GLES 3.2, librashader 0.12.1 GL runtime,
+  status "on", no error; crt-royale and crt-lottes). SlangShaders.ENABLED = false hides the section and
+  passes no preset until that is solved. The CRT styles and switches are on (54-58 FPS on the Thor).

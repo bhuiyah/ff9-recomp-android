@@ -74,7 +74,8 @@ final class Settings {
         new Option("touch_autohide", "Hide the touch controls after", "With no touch for that long they fade out (for movies or a clean screenshot); touch the screen to bring them back.", 0,
                 "Never", "3 seconds", "5 seconds", "10 seconds"),
         new Option("rumble", "Rumble", "The game's vibration on the controller, or on the device.", 1, "Off", "Light", "Strong"),
-        new Option("crt_filter", "CRT filter", "Scanlines and a soft vignette over the game and the panels.", 0),
+        // GitHub #74: drawn on the GPU (engine Gfx/Crt.cs), with FF7Recomp's styles and switches (crt_style, crt_curvature, crt_vignette)
+        new Option("crt_filter", "CRT filter", "An old TV's look over the game (scanlines on its 240 lines), and lines over the panels.", 0),
         new Option("show_fps", "Show FPS", "Frames per second in the top corner.", 0),
         new Option("menu_sounds", "Menu sounds", "The launcher's cursor sounds, FF9's own from your game files.", 1),
         new Option("music_volume", "Music volume", null, 4, "0%", "25%", "50%", "75%", "100%"),
@@ -120,6 +121,35 @@ final class Settings {
     static int voiceBoost(Context c) {
         int[] pct = { 100, 125, 150, 200, 300 };
         return pct[get(c, find("voice_boost"))];
+    }
+
+    /** The CRT filter's styles (GitHub #74, as FF7Recomp's #114): crt_style 0-3, Classic the old filter. */
+    static final String[][] CRT_STYLES = {
+        { "Classic", "Light scanlines and a stripe mask over the sharp picture" },
+        { "TV", "Soft beams on 240 lines and a shadow mask" },
+        { "Sharp monitor", "A studio monitor: crisp, dark scanlines and an aperture grille" },
+        { "Soft TV", "A blurrier home TV: wide beams and a gentle mask" },
+    };
+
+    static int crtStyle(SharedPreferences p) { return Math.max(0, Math.min(CRT_STYLES.length - 1, p.getInt("crt_style", 0))); }
+
+    /** CRT curvature switch; until it is set, what the style has in FF7Recomp (TV and Soft TV curved). */
+    static boolean crtCurvature(SharedPreferences p) {
+        if (p.contains("crt_curvature")) return p.getBoolean("crt_curvature", false);
+        int s = crtStyle(p);
+        return s == 1 || s == 3;
+    }
+
+    /** CRT vignette switch; until it is set, what the style has in FF7Recomp (Classic's soft vignette, as the old filter). */
+    static boolean crtVignette(SharedPreferences p) {
+        if (p.contains("crt_vignette")) return p.getBoolean("crt_vignette", false);
+        return crtStyle(p) == 0;
+    }
+
+    /** FF9_CRT for the engine (Gfx/Crt.cs): "style:curvature:vignette", style 0 off, 1 Classic ... 4 Soft TV. */
+    static String crtEnv(SharedPreferences p) {
+        if (!p.getBoolean("crt_filter", false)) return "0:0:0";
+        return (1 + crtStyle(p)) + ":" + (crtCurvature(p) ? 1 : 0) + ":" + (crtVignette(p) ? 1 : 0);
     }
 
     static Option find(String key) {

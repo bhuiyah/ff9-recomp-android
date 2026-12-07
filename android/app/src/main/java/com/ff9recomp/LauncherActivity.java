@@ -607,6 +607,7 @@ public class LauncherActivity extends Activity {
                     c.setChecked(Settings.get(this, o) != 0);
                     c.setOnCheckedChangeListener((x, on) -> { Settings.set(this, o, on ? 1 : 0); updateStatus(); });
                     col.addView(c);
+                    if (o.key.equals("crt_filter")) crtOptions(col, c);
                 } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
                     if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
@@ -684,6 +685,43 @@ public class LauncherActivity extends Activity {
         mr.addView(button("Edit Memoria.ini...", v -> editMemoriaIni()));
         col.addView(mr);
         return col;
+    }
+
+    /** Under Settings > Display > CRT filter: its style, Curvature and Vignette (GitHub #74, as FF7Recomp's #114). */
+    private void crtOptions(LinearLayout col, CheckBox crt) {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        LinearLayout opts = new LinearLayout(this);
+        opts.setOrientation(LinearLayout.VERTICAL);
+        opts.setPadding(dp(32), 0, 0, 0);
+        RadioGroup styles = new RadioGroup(this);
+        int cur = Settings.crtStyle(p);
+        for (int i = 0; i < Settings.CRT_STYLES.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setId(View.generateViewId());
+            r.setText(withNote(Settings.CRT_STYLES[i][0], Settings.CRT_STYLES[i][1]));
+            styles.addView(r);
+            if (i == cur) r.setChecked(true);
+            final int v = i;
+            r.setOnCheckedChangeListener((x, on) -> { if (on) { p.edit().putInt("crt_style", v).apply(); updateStatus(); } });
+        }
+        opts.addView(styles);
+        CheckBox curve = new CheckBox(this);
+        curve.setText(withNote("Curvature", "A rounded tube: the picture bulges towards its corners"));
+        curve.setChecked(Settings.crtCurvature(p));
+        curve.setOnCheckedChangeListener((x, on) -> p.edit().putBoolean("crt_curvature", on).apply());
+        opts.addView(curve);
+        CheckBox vignette = new CheckBox(this);
+        vignette.setText(withNote("Vignette", "Darker edges and corners"));
+        vignette.setChecked(Settings.crtVignette(p));
+        vignette.setOnCheckedChangeListener((x, on) -> p.edit().putBoolean("crt_vignette", on).apply());
+        opts.addView(vignette);
+        opts.setVisibility(crt.isChecked() ? View.VISIBLE : View.GONE);
+        crt.setOnCheckedChangeListener((x, on) -> {
+            Settings.set(this, Settings.find("crt_filter"), on ? 1 : 0);
+            updateStatus();
+            opts.setVisibility(on ? View.VISIBLE : View.GONE);
+        });
+        col.addView(opts);
     }
 
     /** Settings > Frame generation, with the player's own Lossless Scaling (FF8Recomp #8). */

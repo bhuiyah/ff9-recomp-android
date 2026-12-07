@@ -109,7 +109,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             root.addView(touch, new android.widget.FrameLayout.LayoutParams(-1, -1));
             ((android.hardware.input.InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(deviceListener, null);
         }
-        if (prefs.getBoolean("crt_filter", false)) root.addView(new CrtOverlay(this), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // the CRT filter over the game is the engine's (Gfx/Crt.cs, FF9_CRT; GitHub #74); CrtOverlay stays for the panels
         if (prefs.getBoolean("show_fps", false)) {
             fpsView = new android.widget.TextView(this);
             fpsView.setTextColor(android.graphics.Color.YELLOW);
@@ -953,6 +953,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Sound > Voice acting boost (engine Native/Compat.InstallVoiceBoost; GitHub issue 23)
                 Os.setenv("FF9_VOICE_BOOST", String.valueOf(Settings.voiceBoost(this)), true);
                 // Settings > Picture: narrow (4:3) areas stretched to the screen (engine Gfx/Pipeline.cs)
+                // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
+                Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
                 Os.setenv("FF9_STRETCH", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("stretch", 0)), true);
                 Os.setenv("FF9_ACHIEVEMENTS", Achievements.file(this).getPath(), true);   // src/host/win32.c     // the game's state for the panels and save-state names
                 // Steam Cloud saves. Turns on the title screen's Cloud menu (src/host/win32.c) and tells the engine which folder it should use (Native/Compat.cs).

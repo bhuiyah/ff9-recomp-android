@@ -43,6 +43,46 @@ final class Storage {
 
     static File internalRoot(Context c) { return c.getExternalFilesDir(null); }
 
+    /** Writes 4 MB in dir, reads it back, deletes it (as FF7Recomp 2.0.22): null when that worked, else what went wrong.
+     *  Some SD cards (fakes, worn out, a wrong format) take writes and give back something else, or fail part way. */
+    static String writeTest(File dir) {
+        if (dir == null) return "no folder";
+        File f = new File(dir, ".ff9recomp-write-test");
+        byte[] block = new byte[1 << 20];
+        try {
+            dir.mkdirs();
+            java.util.Random r = new java.util.Random(0xFF9);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                for (int i = 0; i < 4; i++) { r.nextBytes(block); o.write(block); }
+                o.getFD().sync();
+            }
+            r = new java.util.Random(0xFF9);
+            byte[] want = new byte[block.length];
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+                for (int i = 0; i < 4; i++) {
+                    r.nextBytes(want);
+                    in.readFully(block);
+                    if (!java.util.Arrays.equals(block, want)) return "what was read back differs from what was written (MB " + (i + 1) + ")";
+                }
+                if (in.read() != -1) return "the file came back longer than written";
+            }
+            return null;
+        } catch (Exception e) {
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
+        } finally {
+            if (f.exists() && !f.delete()) android.util.Log.w("FF9Recomp", "write test: couldn't delete " + f);
+        }
+    }
+
+    /** The last write test, for Report a problem: "ok on ...", "failed on ...: why", or null if none ran. */
+    static String lastWriteTest(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("write_test", null); }
+
+    static void noteWriteTest(Context c, File dir, String problem) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("write_test",
+                (problem == null ? "ok on " : "failed on ") + dir + (problem == null ? "" : ": " + problem)
+                + " (" + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(new java.util.Date()) + ")").apply();
+    }
+
     /** The custom folder the files are (to be) in, or null when they are in the app's own folder. */
     static File customRoot(Context c) {
         String p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CUSTOM, "");

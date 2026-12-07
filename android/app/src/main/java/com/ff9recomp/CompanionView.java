@@ -514,10 +514,76 @@ public class CompanionView extends View {
      *  strip; rowed: Back, Change row and More / Close along the bottom (not Side by side). */
     private boolean bmRowed;
 
+    // ---- the D-pad on the touch battle menu (as FF7Recomp 2.0.22). With the game's windows hidden
+    // (Battle menu: second screen only) the player reads this menu, so Up/Down/Left/Right move the
+    // game's cursor through the entries as drawn here, not as the hidden windows lie: the commands
+    // and targets by where their buttons are, the ability and item lists 1 or 2 to a row.
+    // GameActivity takes the directions off the game while nav() is set and sends the entry to go to.
+    static final class Nav {
+        String g = "";
+        boolean all;                      // a target cursor on all of a side: directions are the game's
+        final List<RectF> rects = new ArrayList<>();
+        final List<Integer> codes = new ArrayList<>();
+        RectF cur;                        // the entry the game's cursor is on (commands, targets)
+        int cols = 1, count, curIdx = -1, base;   // the ability and item lists
+    }
+    private static volatile Nav nav;
+    private static volatile long navAt, navSentAt;
+    private static volatile int navSent;
+    private Nav navBuild;
+
+    /** The menu's layout as last drawn, while the touch menu is the one shown and the directions are ours. */
+    static Nav nav() {
+        Nav n = nav;
+        if (n == null || !battleMenuActive() || SystemClock.uptimeMillis() - navAt > 500 || n.all) return null;
+        return "cmd".equals(n.g) || "abil".equals(n.g) || "item".equals(n.g) || "tgt".equals(n.g) ? n : null;
+    }
+
+    /** The entry a direction goes to from the game's cursor (dx/dy -1, 0 or 1), as a battle tap's code; -1: none that way. */
+    static int navMove(int dx, int dy) {
+        Nav n = nav();
+        if (n == null) return -1;
+        boolean recent = SystemClock.uptimeMillis() - navSentAt < 300;   // the cursor may not have reached the panels yet
+        int to = -1;
+        if ("abil".equals(n.g) || "item".equals(n.g)) {
+            int cur = recent && navSent / 10000 == n.base / 10000 ? navSent % 10000 : n.curIdx;
+            if (cur < 0 || cur >= n.count) to = n.count > 0 ? 0 : -1;
+            else if (dy != 0) { int t = cur + dy * n.cols; if (t >= 0 && t < n.count) to = t; }
+            else if (n.cols > 1) { int col = cur % n.cols + dx, t = cur + dx; if (col >= 0 && col < n.cols && t < n.count) to = t; }
+            return to < 0 ? -1 : n.base + to;
+        }
+        RectF cur = n.cur;
+        if (recent) { int k = n.codes.indexOf(navSent); if (k >= 0) cur = n.rects.get(k); }
+        if (cur == null) return n.codes.isEmpty() ? -1 : n.codes.get(0);
+        float best = Float.MAX_VALUE;
+        for (int i = 0; i < n.rects.size(); i++) {
+            RectF r = n.rects.get(i);
+            if (r.centerX() == cur.centerX() && r.centerY() == cur.centerY()) continue;
+            float ddx = r.centerX() - cur.centerX(), ddy = r.centerY() - cur.centerY(), score;
+            if (dy != 0) {                // up or down: the nearest row that way, then the nearest across
+                if (dy < 0 ? r.bottom > cur.top + 1 : r.top < cur.bottom - 1) continue;
+                score = Math.abs(ddy) * 4 + Math.abs(ddx);
+            } else {                      // left or right: in the same row only
+                if (r.bottom <= cur.top + 1 || r.top >= cur.bottom - 1) continue;
+                if (dx < 0 ? ddx >= 0 : ddx <= 0) continue;
+                score = Math.abs(ddx);
+            }
+            if (score < best) { best = score; to = n.codes.get(i); }
+        }
+        return to;
+    }
+
+    /** A direction's entry was sent: further presses go on from it until the game's cursor shows there. */
+    static void navSent(int code) { navSent = code; navSentAt = SystemClock.uptimeMillis(); }
+
     private void drawBattleMenu(Canvas c, RectF area, boolean nar, float u, boolean compact, boolean rowed) {
         JSONObject bm = state.optJSONObject("bm");
         String g = bm.optString("g");
         int cur = bm.optInt("cur", -1);
+        navBuild = new Nav();
+        navBuild.g = g;
+        navBuild.all = "tgt".equals(g) && bm.optInt("ct", 0) != 0;
+        int hitsBefore = hits.size();
         float gap = 12 * u;
         bmRowed = rowed;
         // enemies: one tile each (not compact)
@@ -563,6 +629,14 @@ public class CompanionView extends View {
                 String dots = "...".substring(0, (int) (SystemClock.uptimeMillis() / 400 % 4));
                 label(c, "Waiting" + dots, wx, in.centerY() + 18 * u, 52 * u, LABEL, Paint.Align.LEFT);
         }
+        for (int i = hitsBefore; i < hits.size(); i++) {
+            Hit h = hits.get(i);
+            int grp = h.arg / 10000;
+            if (h.kind == H_BM && (grp == BM_CMD || grp == BM_ENEMY || grp == BM_PLAYER)) { navBuild.rects.add(new RectF(h.box)); navBuild.codes.add(h.arg); }
+        }
+        nav = navBuild;
+        navAt = SystemClock.uptimeMillis();
+        navBuild = null;
         if (foeOpen >= 0 && en != null && foeOpen < n) drawFoeDetail(c, area, en.optJSONObject(foeOpen), u);
     }
 
@@ -735,7 +809,7 @@ public class CompanionView extends View {
         c.drawRoundRect(new RectF(r.left + 2 * u, r.top + 2 * u, r.right - 2 * u, r.bottom - 2 * u), rad, rad, line);
         text.setTypeface(sansBold);
         label(c, label, r.centerX(), r.centerY() + size * 0.36f, fit(label, r.width() - 40 * u, size), on ? Color.WHITE : 0xA0FFFFFF, Paint.Align.CENTER);
-        if (atCursor) cursorBox(c, r, u);
+        if (atCursor) { cursorBox(c, r, u); if (navBuild != null) navBuild.cur = new RectF(r); }
     }
 
     private void drawCommands(Canvas c, RectF in, JSONObject bm, int cur, boolean nar, float u) {
@@ -860,6 +934,7 @@ public class CompanionView extends View {
         panelBox.set(box);
         if (list == null || list.length() == 0) { empty(c, box, abil ? "Nothing to use" : "No items", u); return; }
         int cols = nar ? 1 : 2;
+        if (navBuild != null) { navBuild.cols = cols; navBuild.count = list.length(); navBuild.curIdx = cur; navBuild.base = (abil ? BM_ABIL : BM_ITEM) * 10000; }
         float gap = 12 * u, rh = 84 * u, cw = (box.width() - (cols - 1) * gap) / cols;
         int rowsN = (list.length() + cols - 1) / cols;
         contentH = rowsN * (rh + gap) - gap;
@@ -995,7 +1070,7 @@ public class CompanionView extends View {
                 }
                 if (on) hits.add(new Hit(r, H_BM, code));
                 boolean here = side == 0 ? (allEn || (ct == 0 && cur >= 0 && cur < 1000 && cur == idx)) : (allPl || (ct == 0 && cur >= 1000 && cur - 1000 == idx));
-                if (here) cursorBox(c, r, u);
+                if (here) { cursorBox(c, r, u); if (navBuild != null) navBuild.cur = new RectF(r); }
             }
             y += ((count + cols - 1) / cols) * (rh + gap);
         }

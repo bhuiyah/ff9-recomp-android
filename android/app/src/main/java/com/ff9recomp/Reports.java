@@ -179,6 +179,9 @@ final class Reports {
         GameInstall gi = new GameInstall(c);
         s.append("Files: ").append(gi.files.getAbsolutePath()).append(Storage.place(c) == Storage.CUSTOM ? " (own folder" + (Storage.customProblem(c) != null ? ", unusable: " + Storage.customProblem(c) : "") + ")" : Storage.onSd(c) ? " (SD card)" : "").append(", ")
          .append(gi.files.getUsableSpace() >> 20).append(" MB free\n");
+        String wt = Storage.lastWriteTest(c);
+        File sd = Storage.sdRoot(c);
+        s.append("Write test: ").append(wt != null ? wt : "none run").append(sd != null ? "; SD card " + sd + ", " + (sd.getUsableSpace() >> 20) + " MB free" : "; no SD card").append("\n");
         s.append("Game: ").append(gi.hasGame() ? "imported" : "not imported");
         String missing = gi.hasGame() ? gi.missingMessage() : null;
         if (missing != null) s.append(" (").append(missing).append(")");

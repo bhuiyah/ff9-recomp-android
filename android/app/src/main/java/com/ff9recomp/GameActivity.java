@@ -1080,6 +1080,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         // Select+Start together is ours (leave the game): the game sees neither while both are held
         int toGame = panelKey(all);
         if ((all & (START | BACK)) == (START | BACK)) toGame &= ~(START | BACK);
+        toGame = battleMenuDirections(all, toGame);
         // the on-screen sticks when the real ones are centred
         boolean realStick = rx != 0 || ry != 0, realLeft = lx != 0 || ly != 0;
         int ltAll = Math.max(pad[1], touchLt), rtAll = Math.max(pad[2], touchRt);
@@ -1107,6 +1108,44 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             else ui.removeCallbacks(askQuit);
         }
     }
+
+    // ---- the D-pad on the touch battle menu (as FF7Recomp 2.0.22): while the second screen shows it
+    // with the game's windows hidden, the directions move the game's cursor through the entries as the
+    // panels draw them (CompanionView.navMove), not as the hidden windows lie. Held, they repeat.
+    private static final int DIRS = UP | DOWN | LEFT | RIGHT;
+    private int navDirs, navHeld;
+    private final Runnable navRepeat = new Runnable() {
+        @Override public void run() {
+            if (navHeld == 0 || (navDirs & navHeld) == 0 || CompanionView.nav() == null) { navHeld = 0; return; }
+            navStep(navHeld);
+            ui.postDelayed(this, 130);
+        }
+    };
+
+    private int battleMenuDirections(int all, int toGame) {
+        int dirs = all & DIRS;
+        if (CompanionView.nav() == null) { navDirs = 0; navHeld = 0; return toGame; }
+        int down = dirs & ~navDirs;
+        navDirs = dirs;
+        for (int bit : new int[] { UP, DOWN, LEFT, RIGHT })
+            if ((down & bit) != 0) {
+                navStep(bit);
+                navHeld = bit;
+                ui.removeCallbacks(navRepeat);
+                ui.postDelayed(navRepeat, 400);
+            }
+        return toGame & ~DIRS;
+    }
+
+    private void navStep(int bit) {
+        int code = CompanionView.navMove(bit == LEFT ? -1 : bit == RIGHT ? 1 : 0, bit == UP ? -1 : bit == DOWN ? 1 : 0);
+        if (code <= 0) return;
+        CompanionView.navSent(code);
+        commandFromPanel(NAV_SELECT + code);
+    }
+
+    /** A battle menu entry for the game's cursor without pressing it (Core/Companion.cs BattleSelect). */
+    static final int NAV_SELECT = 100000;
 
     // ---- leaving the game: Select+Start held, then Leave. Ends the game's process (":game");
     // the launcher (its own process) is back. Unsaved progress is lost, as the dialog says.

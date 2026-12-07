@@ -45,7 +45,7 @@ import java.util.Map;
  * confirms, B goes back to the commands.
  */
 public class LauncherActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5;
+    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5, PICK_SHORTCUT_IMAGE = 6;
     private static final int BG = Color.rgb(8, 9, 14), TEXT = 0xFFF2EEE2, DIM = 0xFFAEB0BC, ACCENT = 0xFFE8C66A;
     private static final int WIN_TOP = 0xFF5E6478, WIN_BOTTOM = 0xFF22252F, HOT_TOP = 0xFF8A8466, HOT_BOTTOM = 0xFF3E3A2A,
             BTN_TOP = 0xFF4A4F60, BTN_BOTTOM = 0xFF262935, BORDER = 0xFFDCD6C4, INNER = 0xFF3A3F50;
@@ -60,7 +60,12 @@ public class LauncherActivity extends Activity {
      *  with Back and a table of contents, one entry per heading of the page; the section in view is
      *  lit as the page scrolls, a tap scrolls to its heading. */
     private LinearLayout settingsToc, settingsSide, mainMenu;
-    private ScrollView sideScroll;   // the left side; back to its top when Settings opens or closes
+    private android.widget.FrameLayout sideScroll;   // the left side (the top in portrait); back to its start when Settings opens or closes
+    /** Laid out upright: Launcher rotation is Follow the device and the device is upright. The menu goes across the top. */
+    private boolean portraitLayout, relayoutWaiting;
+    /** Quick Launch (or a profile's home shortcut) started the game in this process: once only. */
+    private static boolean quickLaunched;
+    private String shortcutProfile;   // the profile a home shortcut is being made for, while its image is picked
     private Button settingsBack;
     private String pageBeforeSettings = "mods";   // where Back from Settings goes
     private java.util.List<TextView> tocHeadings;  // heading() adds to it while settingsPage() runs
@@ -109,23 +114,27 @@ public class LauncherActivity extends Activity {
         community = new Community(getSharedPreferences("launcher", MODE_PRIVATE), install.files);
         catByName = getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("catalog_by_name", false);
 
+        applyRotation();
+        portraitLayout = wantPortrait(getResources().getConfiguration());
+        if (b != null) { String p = b.getString("page"); if (p != null && !p.equals("mod")) page = p; }
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setOrientation(portraitLayout ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         root.setBackgroundColor(BG);
         if (smallScreen) root.setPadding(dp(8), dp(6), dp(8), dp(6));
         else root.setPadding(dp(24), dp(20), dp(24), dp(20));
 
         // left: the title and the command window
         LinearLayout side = column();
-        side.setPadding(0, 0, dp(14), 0);
+        side.setPadding(0, 0, portraitLayout ? 0 : dp(14), portraitLayout ? dp(8) : 0);
         TextView title = text("FINAL FANTASY IX", smallScreen ? 13 : 17, TEXT);
         title.setTypeface(Typeface.create("serif", Typeface.BOLD));
         title.setLetterSpacing(0.04f);
         title.setSingleLine(true);
         side.addView(title);
         side.addView(text("native ARM64 · Memoria" + (install.hasMoguri() ? " · Moguri" : ""), 11, ACCENT));
-        side.addView(space(10));
+        side.addView(space(portraitLayout ? 4 : 10));
         LinearLayout menu = column();
+        if (portraitLayout) menu.setOrientation(LinearLayout.HORIZONTAL);
         menu.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         menu.setPadding(dp(8), dp(6), dp(8), dp(6));
         playButton = menuItem("Play", null);
@@ -143,10 +152,14 @@ public class LauncherActivity extends Activity {
         Button quit = menuItem("Quit", null);
         quit.setOnClickListener(v -> quit());
         menu.addView(quit);
-        side.addView(menu, new LinearLayout.LayoutParams(dp(smallScreen ? 150 : 200), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout bar = side;   // portrait: the menu and Settings' window side by side in a row that scrolls
+        if (portraitLayout) { bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL); }
+        int sideW = portraitLayout ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(smallScreen ? 150 : 200);
+        bar.addView(menu, new LinearLayout.LayoutParams(sideW, ViewGroup.LayoutParams.WRAP_CONTENT));
         mainMenu = menu;
         // Settings' own window, in the menu's place while it is open: Back (B too) and its sections
         settingsSide = column();
+        if (portraitLayout) { settingsSide.setOrientation(LinearLayout.HORIZONTAL); settingsSide.setGravity(Gravity.CENTER_VERTICAL); }
         settingsSide.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         settingsSide.setPadding(dp(smallScreen ? 4 : 8), dp(6), dp(smallScreen ? 4 : 8), dp(6));
         settingsBack = menuItem("\u2039  Back", null);
@@ -156,15 +169,26 @@ public class LauncherActivity extends Activity {
         settingsSide.addView(settingsBack);
         TextView sTitle = text("Settings", smallScreen ? 12 : 13, ACCENT);
         sTitle.setPadding(dp(8), dp(2), 0, dp(2));
-        settingsSide.addView(sTitle);
+        if (!portraitLayout) settingsSide.addView(sTitle);
         settingsToc = column();
+        if (portraitLayout) settingsToc.setOrientation(LinearLayout.HORIZONTAL);
         settingsSide.addView(settingsToc);
         settingsSide.setVisibility(View.GONE);
-        side.addView(settingsSide, new LinearLayout.LayoutParams(dp(smallScreen ? 150 : 200), ViewGroup.LayoutParams.WRAP_CONTENT));
-        sideScroll = new ScrollView(this);
-        sideScroll.setVerticalScrollBarEnabled(false);
-        sideScroll.addView(side);
-        root.addView(sideScroll, new LinearLayout.LayoutParams(dp(smallScreen ? 160 : 214), ViewGroup.LayoutParams.MATCH_PARENT));
+        bar.addView(settingsSide, new LinearLayout.LayoutParams(sideW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (portraitLayout) {
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(bar);
+            side.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            sideScroll = hs;
+            root.addView(side, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            ScrollView vs = new ScrollView(this);
+            vs.setVerticalScrollBarEnabled(false);
+            vs.addView(side);
+            sideScroll = vs;
+            root.addView(sideScroll, new LinearLayout.LayoutParams(dp(smallScreen ? 160 : 214), ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         // right: the help window over the page's window
         LinearLayout right = column();
@@ -180,7 +204,8 @@ public class LauncherActivity extends Activity {
         if (smallScreen) content.setPadding(dp(10), dp(8), dp(10), dp(8));
         else content.setPadding(dp(22), dp(16), dp(22), dp(16));
         right.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        root.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        root.addView(right, portraitLayout ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         if (testW > 0) {   // TestControl SCREEN: that screen's size, in the top-left corner
             FrameLayout outer = new FrameLayout(this);
             outer.setBackgroundColor(0xFF303030);
@@ -199,6 +224,11 @@ public class LauncherActivity extends Activity {
                 + "Game files > Storage > Choose another folder asks for the access again."));
         (ready() ? playButton : nav.get(page)).requestFocus();
         handleTestIntent(getIntent());
+        if (!handleShortcut(getIntent()) && b == null && !quickLaunched && Settings.get(this, Settings.find("quick_launch")) != 0
+                && ready() && TestControl.gamePid(this) <= 0 && !Storage.sdMissing(this) && customProblem == null) {
+            quickLaunched = true;     // Quick Launch: once per process, so leaving the game stays in the launcher
+            content.post(this::play);
+        }
         if (!Updater.busy && System.currentTimeMillis() - Updater.lastCheck > 3600_000L) checkUpdates(false);
         DownloadQueue.get(this).setListener(this::queueChanged);
         if (ModCatalog.age(this) > 24 * 3600_000L) refreshCatalog(false);     // quietly, once a day
@@ -215,13 +245,132 @@ public class LauncherActivity extends Activity {
         super.onDestroy();
     }
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleTestIntent(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleTestIntent(i); handleShortcut(i); }
+
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("page", page); }
+
+    // ------------------------------------------------------------------ launcher rotation
+
+    private boolean followDevice() { return Settings.get(this, Settings.find("launcher_rotation")) == 1; }
+
+    private void applyRotation() {
+        setRequestedOrientation(followDevice() ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    private boolean wantPortrait(android.content.res.Configuration c) {
+        return testW == 0 && followDevice() && c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+    }
+
+    /** Turned upright or back: built again for the other layout (the page is kept), once nothing is running. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        relayoutIfTurned();
+    }
+
+    private void relayoutIfTurned() {
+        if (wantPortrait(getResources().getConfiguration()) == portraitLayout) { relayoutWaiting = false; return; }
+        if (busy) { relayoutWaiting = true; return; }
+        relayoutWaiting = false;
+        recreate();
+    }
+
+    // ------------------------------------------------------------------ home shortcuts
+
+    /** A profile's home shortcut: that profile, then the game. False when the intent isn't one. */
+    private boolean handleShortcut(Intent i) {
+        String name = i == null ? null : i.getStringExtra(EXTRA_PROFILE);
+        if (name == null) return false;
+        i.removeExtra(EXTRA_PROFILE);
+        quickLaunched = true;
+        String found = null;
+        for (String n : ModProfiles.names(this)) if (n.equalsIgnoreCase(name)) found = n;
+        if (found == null) {
+            final String gone = name;
+            content.post(() -> message("Profile not found", "This shortcut is for the profile “" + gone + "”, which is no longer here (renamed or deleted). "
+                    + "Make a new one under Mods > Home shortcut, and remove this one from the home screen."));
+            return true;
+        }
+        if (!found.equalsIgnoreCase(ModProfiles.active(this))) {
+            if (TestControl.gamePid(this) > 0) {
+                final String f = found;
+                content.post(() -> message("The game is running", "Quit the game first, then the shortcut can switch to “" + f + "”."));
+                return true;
+            }
+            try { ModProfiles.switchTo(this, found); }
+            catch (Exception e) { final String m = e.getMessage(); content.post(() -> message("Could not switch the profile", m)); return true; }
+            refresh();
+        }
+        status.setText("Profile: " + found);
+        if (ready() && TestControl.gamePid(this) <= 0) content.post(this::play);
+        return true;
+    }
+
+    static final String EXTRA_PROFILE = "com.ff9recomp.PROFILE";
+
+    private void shortcutDialog() {
+        List<String> names = ModProfiles.names(this);
+        String[] items = names.toArray(new String[0]);
+        styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Home shortcut: which profile?")
+                .setItems(items, (d, w) -> shortcutIconDialog(names.get(w)))
+                .setNegativeButton("Cancel", null)
+                .show());
+    }
+
+    private void shortcutIconDialog(String profile) {
+        styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("“" + profile + "”: its icon")
+                .setMessage("The shortcut switches to this profile and starts the game.")
+                .setPositiveButton("The app's icon", (d, w) -> pinShortcut(profile, null))
+                .setNeutralButton("Choose an image...", (d, w) -> {
+                    shortcutProfile = profile;
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_SHORTCUT_IMAGE);
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+    }
+
+    /** The picked image, cut to a square from its middle and scaled for an icon; null if it can't be read. */
+    private android.graphics.Bitmap shortcutImage(Uri u) {
+        try {
+            android.graphics.Bitmap src = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getContentResolver(), u),
+                    (dec, info, s) -> {
+                        int big = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                        if (big > 1024) dec.setTargetSampleSize(big / 1024);
+                        dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                    });
+            int side = Math.min(src.getWidth(), src.getHeight());
+            android.graphics.Bitmap sq = android.graphics.Bitmap.createBitmap(src, (src.getWidth() - side) / 2, (src.getHeight() - side) / 2, side, side);
+            return android.graphics.Bitmap.createScaledBitmap(sq, 256, 256, true);
+        } catch (Exception e) { android.util.Log.w("FF9Recomp", "shortcut image: " + e); return null; }
+    }
+
+    private void pinShortcut(String profile, android.graphics.Bitmap image) {
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            message("Home shortcuts aren't available", "This device's home screen doesn't take shortcuts from apps.");
+            return;
+        }
+        Intent go = new Intent(this, LauncherActivity.class).setAction(Intent.ACTION_VIEW)
+                .putExtra(EXTRA_PROFILE, profile).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        android.graphics.drawable.Icon icon = image != null ? android.graphics.drawable.Icon.createWithBitmap(image)
+                : android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher);
+        String label = profile.length() > 25 ? profile.substring(0, 24) + "…" : profile;
+        android.content.pm.ShortcutInfo si = new android.content.pm.ShortcutInfo.Builder(this, "profile:" + profile.toLowerCase(java.util.Locale.ROOT) + ":" + System.currentTimeMillis())
+                .setShortLabel(label).setLongLabel("FF9 · " + profile).setIcon(icon).setIntent(go).build();
+        try {
+            if (sm.requestPinShortcut(si, null)) status.setText("Home shortcut for “" + profile + "”: confirm it on the home screen's prompt.");
+            else message("Could not add the shortcut", "The home screen didn't take it.");
+        } catch (Exception e) { message("Could not add the shortcut", String.valueOf(e.getMessage())); }
+    }
 
     @Override protected void onResume() {
         super.onResume();
         Sfx.load(this);
         hideSystemBars();
         if (wantStorageFolder) storageAccessBack();   // back from Android's All files access screen
+        if (relayoutWaiting && !busy) { relayoutIfTurned(); return; }
         if (!busy) { View f = getCurrentFocus(); refresh(); if (f != null && !inContent(f)) f.requestFocus(); }
         // Back from the game. Once it has closed (not just gone to the background), send what Upload wrote to Steam.
         if (cloudAfterGame && !busy && cloudSaves() && TestControl.gamePid(this) <= 0) {
@@ -534,8 +683,8 @@ public class LauncherActivity extends Activity {
 
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
-        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps" },
-        { "Game", "start", "boosters", "speed", "speed_steps", "turbo_dialog" },
+        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps", "launcher_rotation" },
+        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
@@ -620,7 +769,12 @@ public class LauncherActivity extends Activity {
                         rg.addView(r);
                         if (i == cur) r.setChecked(true);
                         int val = i;
-                        r.setOnCheckedChangeListener((x, on) -> { if (on) { Settings.set(this, o, val); updateStatus(); } });
+                        r.setOnCheckedChangeListener((x, on) -> {
+                            if (!on) return;
+                            Settings.set(this, o, val);
+                            updateStatus();
+                            if (o.key.equals("launcher_rotation")) { applyRotation(); content.post(this::relayoutIfTurned); }
+                        });
                     }
                     col.addView(rg);
                 } else {
@@ -1877,6 +2031,7 @@ public class LauncherActivity extends Activity {
         r.addView(small("Rename...", v -> renameProfileDialog(active)));
         if (names.size() > 1) r.addView(small("Delete...", v -> deleteProfileDialog()));
         r.addView(small("Share...", v -> shareProfileDialog()));
+        r.addView(small("Home shortcut...", v -> shortcutDialog()));
         r.addView(small("Ready-made setups...", v -> {
             catCategory = null;
             catInstalledOnly = catLatest = catUpdates = catCommunity = false;
@@ -2694,6 +2849,31 @@ public class LauncherActivity extends Activity {
     private void moveStorage(int place, File custom) {
         if (place == Storage.SD && Storage.sdRoot(this) == null) { status.setText("No SD card is inserted."); return; }
         if (!canMoveStorage()) return;
+        if (place != Storage.INTERNAL) {   // the card or folder must give back what is written before anything moves (as FF7Recomp 2.0.22)
+            File dir = place == Storage.CUSTOM ? custom : Storage.sdRoot(this);
+            busy = true;
+            status.setText("Checking " + (place == Storage.SD ? "the SD card" : "the folder") + ": writing 4 MB and reading it back...");
+            new Thread(() -> {
+                String problem = Storage.writeTest(dir);
+                Storage.noteWriteTest(this, dir, problem);
+                runOnUiThread(() -> {
+                    busy = false;
+                    if (problem != null) {
+                        status.setText("Nothing was moved.");
+                        message("Can't move your files there", "A 4 MB test file couldn't be written and read back in " + dir + ": " + problem
+                                + ". Nothing was moved, and your files stay where they are. "
+                                + (place == Storage.SD ? "The card may be full, failing, write-protected or formatted in a way Android can't fully use: try another card, or format it in Android's Settings > Storage." : "Pick another folder."));
+                        return;
+                    }
+                    startMove(place, custom);
+                });
+            }).start();
+            return;
+        }
+        startMove(place, custom);
+    }
+
+    private void startMove(int place, File custom) {
         startJob(place == Storage.CUSTOM ? JobService.TO_CUSTOM : place == Storage.SD ? JobService.TO_SD : JobService.TO_INTERNAL,
                 place == Storage.CUSTOM ? custom.getAbsolutePath() : null);
     }
@@ -2953,6 +3133,14 @@ public class LauncherActivity extends Activity {
             }).start();
             return;
         }
+        if (req == PICK_SHORTCUT_IMAGE) {
+            String prof = shortcutProfile;
+            shortcutProfile = null;
+            if (res != RESULT_OK || data == null || data.getData() == null || prof == null) return;
+            android.graphics.Bitmap bm = shortcutImage(data.getData());
+            if (bm == null) message("Could not read the image", "Pick a PNG or JPEG image."); else pinShortcut(prof, bm);
+            return;
+        }
         if (req == PICK_STORAGE) { if (res == RESULT_OK && data != null) pickedStorageFolder(data.getData()); return; }
         if (req != PICK_GAME || res != RESULT_OK || data == null) return;
         Uri tree = data.getData();
@@ -3204,7 +3392,7 @@ public class LauncherActivity extends Activity {
                 int y = topIn(h, sv);
                 if (y != Integer.MIN_VALUE) sv.smoothScrollTo(0, Math.max(0, y - dp(4)));
             });
-            b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(smallScreen ? 26 : 32)));
+            b.setLayoutParams(new LinearLayout.LayoutParams(portraitLayout ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, dp(smallScreen ? 26 : 32)));
             b.setTag(h);
             settingsToc.addView(b);
             tocEntries.add(b);
@@ -3299,7 +3487,8 @@ public class LauncherActivity extends Activity {
         if (smallScreen) b.setTextSize(which == null ? 16 : 13);
         b.setSingleLine(true);
         b.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(which == null ? (smallScreen ? 32 : 38) : (smallScreen ? 26 : 30))));
+        b.setLayoutParams(new LinearLayout.LayoutParams(portraitLayout ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(which == null ? (smallScreen ? 32 : 38) : (smallScreen ? 26 : 30))));
         if (which != null) nav.put(which, b);
         return b;
     }

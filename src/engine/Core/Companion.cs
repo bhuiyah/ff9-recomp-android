@@ -31,6 +31,7 @@ public static class Companion {
         BattleRetry();
         for (int cmd; (cmd = ff9_companion_take()) != 0; ) {
             try {
+                if (cmd >= NAV_SELECT) { BattleSelect((cmd - NAV_SELECT) / 10000, cmd % 10000); continue; }
                 if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
                 if (cmd == CMD_LOAD) { TestLoad.LoadAutosaveNow(); continue; }
                 if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
@@ -58,6 +59,11 @@ public static class Companion {
     // Commands: 10000 * group + index (BM_*).
     const int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6, BM_ALL = 7;
     static int bmGroup, bmIndex, bmFrames;     // an ability or item row being scrolled into view
+    static bool bmSelectOnly;                  // ...for the D-pad: the cursor goes there, no OK
+    // The D-pad on the touch menu (as FF7Recomp 2.0.22): 100000 + 10000 * group + index puts the
+    // game's cursor on that entry (ButtonGroupState.ActiveButton: its sound, the hand, the target
+    // highlight) without pressing it. The panels work out which entry, by their own layout.
+    const int NAV_SELECT = 100000;
     // a tap's OK the game may have ignored (an attack playing, the battle paused): pressed again
     // until the menu moves on, for up to 4 s, never into another member's turn (as FF7Recomp 2.0.7)
     static int rtGrp, rtIdx, rtWho, rtFrames;
@@ -176,7 +182,7 @@ public static class Companion {
                     if (go != null && go.transform.GetSiblingIndex() == idx) { if (Usable(go)) Confirm(hud, go, grp, idx); return; }
                 }
         } else if ((grp == BM_ABIL && g == "Battle.Ability") || (grp == BM_ITEM && g == "Battle.Item")) {
-            bmGroup = grp; bmIndex = idx; bmFrames = 0;
+            bmGroup = grp; bmIndex = idx; bmFrames = 0; bmSelectOnly = false;
             bmRetry = retrying;
             BattlePending();
         } else if (grp == BM_ALL && g == "Battle.Target") {
@@ -198,6 +204,25 @@ public static class Companion {
         }
     }
 
+    static void BattleSelect(int grp, int idx) {
+        var hud = Hud();
+        if (hud == null || L(Get(Get(typeof(PersistenSingleton<>).MakeGenericType(typeof(FF9StateSystem)), "Instance"), "mode")) != 2) return;
+        string g = S(Get(BGS, "ActiveGroup"));
+        UnityEngine.GameObject? go = null;
+        if (grp == BM_CMD && g == "Battle.Command") {
+            if (CallOn(Get(hud, "_commandPanel"), "EnumerateButtons", true) is IEnumerable buttons)
+                foreach (var b in buttons) { var x = GoOf(b); if (x != null && x.transform.GetSiblingIndex() == idx) { go = x; break; } }
+        } else if ((grp == BM_ABIL && g == "Battle.Ability") || (grp == BM_ITEM && g == "Battle.Item")) {
+            bmGroup = grp; bmIndex = idx; bmFrames = 0; bmSelectOnly = true;
+            BattlePending();
+            return;
+        } else if ((grp == BM_ENEMY || grp == BM_PLAYER) && g == "Battle.Target" && CursorKind(hud) == 0) {
+            if (Get(Get(Get(hud, "_targetPanel"), grp == BM_ENEMY ? "Enemies" : "Players"), "Entries") is Array a && idx < a.Length) go = GoOf(a.GetValue(idx));
+        }
+        if (!Usable(go)) { Log.Info($"panel: d-pad {grp}:{idx} in {g}: not there"); return; }
+        BGS!.GetProperty("ActiveButton")!.SetValue(null, go);
+    }
+
     /// The target cursor: 0 one target, 1 all enemies, 2 the whole party, 3 everyone (BattleHUD._cursorType).
     static int CursorKind(object hud) => (Get(hud, "_cursorType")?.ToString() ?? "") switch {
         "AllEnemy" => 1, "AllPlayer" => 2, "All" => 3, _ => 0 };
@@ -211,11 +236,12 @@ public static class Companion {
         try {
             var hud = Hud();
             string want = bmGroup == BM_ABIL ? "Battle.Ability" : "Battle.Item";
-            if (hud == null || S(Get(BGS, "ActiveGroup")) != want || bmFrames > 20) { bmGroup = 0; return; }
+            if (hud == null || S(Get(BGS, "ActiveGroup")) != want || bmFrames > 20) { bmGroup = 0; bmSelectOnly = false; return; }
             var pop = Get(hud, bmGroup == BM_ABIL ? "_abilityScrollList" : "_itemScrollList");
             if (CallOn(pop, "GetItem", bmIndex) is UnityEngine.Transform row && row.gameObject.activeInHierarchy) {
                 int grp = bmGroup;
                 bmGroup = 0;
+                if (bmSelectOnly) { bmSelectOnly = false; BGS!.GetProperty("ActiveButton")!.SetValue(null, row.gameObject); return; }
                 // a disabled ability (too little MP) only buzzes: not pressed again
                 bool on = grp != BM_ABIL || (CallOn(hud, "CheckAbilityStatus", bmIndex)?.ToString() ?? "Enable") == "Enable";
                 bool was = retrying;
@@ -227,7 +253,7 @@ public static class Companion {
             }
             if (bmFrames == 0) CallOn(pop, "JumpToIndex", bmIndex, false, false);
             bmFrames++;
-        } catch (Exception e) { bmGroup = 0; Log.Warn("panel battle row: " + e.Message); }
+        } catch (Exception e) { bmGroup = 0; bmSelectOnly = false; Log.Warn("panel battle row: " + e.Message); }
     }
 
     static string Label(object? navButton) => Clean(S(Get(Get(Get(navButton, "Name"), "Label"), "text")));

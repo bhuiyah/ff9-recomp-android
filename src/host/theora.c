@@ -129,7 +129,12 @@ EXPORT BOOL OpenStream(Movie *m, const char *path, int offset, int size, BOOL po
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         int w = i == 0 ? m->ystride : m->uvstride, h = i == 0 ? m->yheight : m->uvheight;
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, w, h, 0, GL_ALPHA, GL_UNSIGNED_BYTE, NULL);
+        /* the first frame right away: a texture made without data holds zeros, which the YUV
+           shader shows as green (GitHub #75: a green flash when a movie started, when the game drew
+           the movie before its first SetTargetDisplayDecodeTime) */
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, w, h, 0, GL_ALPHA, GL_UNSIGNED_BYTE,
+                     m->frame->linesize[i] == w ? m->frame->data[i] : NULL);
     }
     return 1;
 }

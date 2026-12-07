@@ -13,8 +13,11 @@ import java.nio.file.Files;
 
 /**
  * Save states for FF9 (FF7Recomp's idea, a different mechanism): Memoria saves the game each
- * time the party enters a new place (its autosave). A slot keeps a copy of that autosave and the
- * place's name; resuming a slot puts the copy back and starts the game with Memoria's
+ * time the party enters a new place (its autosave). Memoria's autosave has two parts: the game's
+ * own save in SavedData_ww.dat (an 18 KB block, encrypted on its own, right after the slots'
+ * previews) and Memoria's extra data in SavedData_ww_Memoria_Autosave.dat. Memoria ignores the
+ * extra data when its save time differs from the block's (GitHub #76: a slot kept only the extra
+ * file, so every slot loaded the newest autosave). A slot keeps both parts and the place's name; resuming a slot puts the copy back and starts the game with Memoria's
  * FF9_AUTOLOAD, which loads it from the title screen. So a slot resumes at the start of the place
  * the party was in, not at the exact moment (Mono's memory cannot be snapshotted the way FF7's
  * can). In game: Select+R1 keeps the current place in the next slot.
@@ -22,12 +25,17 @@ import java.nio.file.Files;
 final class SaveStates {
     static final int SLOTS = 10;
     static final String AUTOSAVE = "SavedData_ww_Memoria_Autosave.dat";
+    static final String SAVES = "SavedData_ww.dat";
+    /** Memoria's SharedDataBytesStorage.MetaData: 320 + 150 previews of 1024; the autosave block is 18432. */
+    static final int BLOCK_AT = 320 + 150 * 1024, BLOCK_SIZE = 18432;
 
     private SaveStates() {}
 
     static File dir(Context c) { return new File(new GameInstall(c).files, "savestates"); }
     static File autosave(Context c) { return new File(Reports.savesDir(c), AUTOSAVE); }
     static File data(Context c, int slot) { return new File(dir(c), "slot" + slot + ".dat"); }
+    static File base(Context c, int slot) { return new File(dir(c), "slot" + slot + ".base"); }
+    static File saves(Context c) { return new File(Reports.savesDir(c), SAVES); }
     private static File info(Context c, int slot) { return new File(dir(c), "slot" + slot + ".txt"); }
 
     static boolean used(Context c, int slot) { return data(c, slot).isFile(); }
@@ -52,7 +60,9 @@ final class SaveStates {
             long t = data(c, i).lastModified();
             if (t < oldest) { oldest = t; slot = i; }
         }
+        byte[] block = readBlock(saves(c));
         dir(c).mkdirs();
+        writeAtomic(base(c, slot), block);
         copy(src, data(c, slot));
         Files.write(info(c, slot).toPath(), (place == null ? "" : place).getBytes(StandardCharsets.UTF_8));
         return slot;
@@ -60,12 +70,42 @@ final class SaveStates {
 
     /** Puts a slot back as Memoria's autosave (the game then loads it from the title: FF9_AUTOLOAD). */
     static void restore(Context c, int slot) throws IOException {
+        File b = base(c, slot);
+        if (!b.isFile())   // kept before 1.0.9: only Memoria's part, which Memoria would ignore
+            throw new IOException("slot " + slot + " was kept by an older version and holds only part of the save; keep a new one");
+        byte[] block = Files.readAllBytes(b.toPath());
+        if (block.length != BLOCK_SIZE) throw new IOException("slot " + slot + " is damaged");
+        File s = saves(c);
+        if (!s.isFile() || s.length() < BLOCK_AT + BLOCK_SIZE) throw new IOException("no game save file to put it in");
         File to = autosave(c);
         to.getParentFile().mkdirs();
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(s, "rw")) {
+            f.seek(BLOCK_AT);
+            f.write(block);
+            f.getFD().sync();
+        }
         copy(data(c, slot), to);
     }
 
+    /** The autosave block of SavedData_ww.dat. */
+    static byte[] readBlock(File saves) throws IOException {
+        if (!saves.isFile() || saves.length() < BLOCK_AT + BLOCK_SIZE) throw new IOException("no game save file yet");
+        byte[] b = new byte[BLOCK_SIZE];
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(saves, "r")) {
+            f.seek(BLOCK_AT);
+            f.readFully(b);
+        }
+        return b;
+    }
+
+    private static void writeAtomic(File to, byte[] b) throws IOException {
+        File tmp = new File(to.getPath() + ".tmp");
+        try (OutputStream o = new FileOutputStream(tmp)) { o.write(b); }
+        if (!tmp.renameTo(to)) { to.delete(); if (!tmp.renameTo(to)) throw new IOException("cannot write " + to.getName()); }
+    }
+
     static void delete(Context c, int slot) {
+        base(c, slot).delete();
         data(c, slot).delete();
         info(c, slot).delete();
     }

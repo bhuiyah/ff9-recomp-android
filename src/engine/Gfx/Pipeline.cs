@@ -533,7 +533,28 @@ public static class Pipeline {
         if (traceFx && fxThisFrame) { if (fxShots) Device.Screenshot(System.IO.Path.Combine(Environment.GetEnvironmentVariable("FF9_WORLDMAP_DIR") ?? ".", "..", $"fx_{Core.Clock.Frame}.png")); else TraceScreen("after OnGUI"); }
         fxThisFrame = false;
         RenderTargets.Set(null);
+        if (Crt.On) Crt.FrameDrawn(PictureRect(cams));
     }
+
+    /// The game's picture on the screen (GitHub #74, for the CRT filter's lines and curve): the
+    /// smallest drawn rect, of the cameras drawing to the screen (or to a texture the size of the
+    /// screen, as the world map's), that covers at least half its width and height. The UI
+    /// camera's whole screen when there is none.
+    static Rect PictureRect(List<NCamera> cams) {
+        int w = Device.Width, h = Device.Height;
+        var best = new Rect(0, 0, w, h);
+        foreach (var c in cams) {
+            var target = c.Target != null ? Textures.Of(c.Target) as NRenderTexture : null;
+            if (c.Target != null && (target == null || target.Width != w || target.Height != h)) continue;
+            var r = DrawnRect(c, target);
+            if (r.width < w * 0.5f || r.height < h * 0.5f) continue;
+            if (r.width * r.height < best.width * best.height) best = r;
+        }
+        return best;
+    }
+
+    /// For passes outside the camera loop (the CRT filter): GL state changed behind the state cache.
+    public static void ResetState() => Shadow.Reset();
 
     static bool fxThisFrame;
     static unsafe void TraceScreen(string when) {

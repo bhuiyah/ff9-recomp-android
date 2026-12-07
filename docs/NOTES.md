@@ -1229,3 +1229,48 @@ The swirl stayed black. Three things, all needed:
   frame's start (FMV006B: 263/15 s, frame 263 of 264), so the camera never followed the player again in
   that field (Vivi after his movie in Alexandria; leaving the area reloads the field). At the end of the
   stream the decoded time is now the end of the last frame, at least the duration.
+
+## CRT filter on the GPU, its styles, RetroArch shader presets (GitHub #74, from FF7Recomp 2.0.16-2.0.18)
+- The CRT filter was a Java layer (CrtOverlay, a darkening bitmap) over the game's SurfaceView: it could
+  only darken, its lines followed the view and not the picture, and FF7Recomp's styles need the frame's
+  colours. It is now a pass of the engine (src/engine/Gfx/Crt.cs); CrtOverlay stays only over the second
+  screen's panels (Java views).
+- FF9_CRT=style:curvature:vignette (GameActivity, from Settings.crtEnv): style 0 off, 1 Classic, 2 TV,
+  3 Sharp monitor, 4 Soft TV (1 + the launcher's crt_style 0-3); curvature and vignette 0/1. Prefs:
+  crt_filter (on/off, as before), crt_style, crt_curvature, crt_vignette. Until a switch is touched it
+  follows the style as in FF7Recomp (TV and Soft TV curved, Classic with the vignette), so a player who had
+  the filter on gets Classic with its vignette: the old look.
+- Pipeline.RenderFrame notes the game's picture (PictureRect: the smallest drawn rect of the cameras drawing
+  to the screen, or to a screen-sized texture as the world map's, covering at least half the screen each
+  way; DrawnRect already has the Stretch modes in it). Device.Present then runs Crt.Apply before frame
+  generation takes the frame (FrameGen.Present reads FB 0 of the pbuffer, so generated frames are made from
+  filtered ones) and after the WaitForEndOfFrame coroutines (the battle swirl's ReadPixels capture stays
+  clean, no lines drawn twice). Only when a frame was drawn since the last pass.
+- The pass: FB 0 blitted into a screen-sized RGBA8 GL_LINEAR texture (its own FBO), then one fullscreen
+  triangle (gl_VertexID, an empty VAO) with FF7Recomp's CRT_FUNCS/CRT_BLOCK ported to GLSL 300 es,
+  precision highp. Uniforms: u_params (style, curvature, vignette), u_rect (the picture in GL pixels),
+  u_screen. The 240-line grid is vec2(round(240 w/h), 240) of the picture rect; fetches go through
+  picTex() into the screen texture. Outside the rect (bars, the UI on squarer screens) the pixel is passed
+  through. Classic is the old overlay's maths (0.76 + 0.24 scan, one column in three at 1.0 and the others
+  0.92, 1 - 0.3 r^2 vignette), now on the picture's 240 lines. Styles 2-4: 6 bilinear taps per pixel,
+  FF7Recomp measured 60 FPS on the Thor. Afterwards Pipeline.ResetState (the state cache) and the active
+  target are restored. Off (FF9_CRT 0 and no preset), Crt.On is false and nothing runs.
+- RetroArch presets: librashader 0.12.1's OpenGL runtime (tools/build_librashader.sh: FF7Recomp's
+  external/librashader copied into build/librashader-src, cargo --features runtime-opengl, NDK 28.2,
+  c++_static, paths under the user's folder remapped to "~" so build_apk's user-name check passes;
+  out/librashader/librashader.so, packaged by build_apk.sh). src/host/slang.c (in libff9.so): reads
+  $FF9_SLANG/settings.txt (preset= and param lines, written by SlangShaders.write in GameActivity), dlopens
+  $FF9_NATIVE/librashader.so, loads the preset at start; on the first frame makes the GL filter chain
+  (glsl_version 0: librashader picks 300/310/320 es from the context; no DSA, no cache; GL loader dlsym on
+  libGLESv3 then eglGetProcAddress). Each frame: the picture rect of FB 0 blitted into a picture-sized
+  texture, the chain draws it into a second one, that is blitted back over the rect; samplers, program,
+  VAO, buffers and the fixed state are reset after. Any failure writes $FF9_SLANG/status.txt (off / the
+  reason), drops the preset for the run, and Crt.Apply falls back to the built-in style (if the filter is
+  on). The launcher's Settings > RetroArch shaders is FF7Recomp's (download of libretro's slang pack into
+  files/shaders/slang, a word search over the .slangp list, a slider per #pragma parameter), with prefs
+  slang_preset and slang_params:<preset>; TestControl SET takes crt_style, crt_curvature, crt_vignette and
+  slang_preset.
+- Not yet tested on a device (written without one): the frame rate at 1920x1080 per style, Classic against
+  the old overlay, curvature and vignette on each style, frame generation and Stretch on, a squarer screen
+  (bars kept plain), the second screen's panels still with CrtOverlay, and librashader's GL runtime on
+  GLES 3.2 (a preset's orientation, mipmapped inputs, CRT-Royale's frame rate).

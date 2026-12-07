@@ -39,6 +39,11 @@ PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
 [ out/framegen/libff9fg.so -nt src/framegen/framegen.cpp ] || bash tools/build_framegen.sh
 cp out/framegen/libff9fg.so $OUT/jni/arm64-v8a/
 
+# librashader.so: RetroArch shader presets (GitHub #74; src/host/slang.c opens it when a preset is chosen)
+if [ ! -f out/librashader/librashader.so ] && command -v "$HOME/.cargo/bin/cargo" >/dev/null 2>&1; then bash tools/build_librashader.sh; fi
+if [ -f out/librashader/librashader.so ]; then cp out/librashader/librashader.so $OUT/jni/arm64-v8a/
+else echo "warning: no out/librashader/librashader.so (tools/build_librashader.sh needs rustup): RetroArch shaders will be off"; fi
+
 # Mono's native libraries (the runtime and its components)
 cp $N/*.so $OUT/jni/arm64-v8a/
 # class libraries and the engine, unpacked on first start

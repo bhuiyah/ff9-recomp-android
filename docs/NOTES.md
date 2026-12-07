@@ -1328,3 +1328,15 @@ The swirl stayed black. Three things, all needed:
   profile's shortcut intent started the game, an unknown one said so; the write test passed on the SD card
   (4 MB, about 5 s); SCREEN 540x960@240 showed the upright launcher. Not seen on the device: turning the Thor
   itself upright (it stays landscape), pinning a shortcut to the home screen (Android's own prompt).
+
+## FF7Recomp 2.0.24 / 2.0.25 parity (1.0.12)
+- Commands in fixed cells (CompanionView.drawCommands / drawCommandsRowed): by the game's slot
+  (BattleCommandMenu: Attack 0, Defend 1, Ability1 2, Ability2 3, Item 4, Change 5), Attack on top, then
+  Ability1 | Ability2 and Item | Defend; Change on the bottom row (or after them where there is none). A slot the
+  member hasn't got (button inactive, or id None) is a faint outline, not a button and not a D-pad stop. Other
+  commands (mods', AccessMenu 7) follow in rows sized for the most seen this battle (reset after 3 s without the
+  menu). Thor, battle 336: Blank (Steal, no second ability) kept Item | Defend where Zidane has them.
+- Target rows by the action's side (as FF7Recomp 2.0.25): Core/Companion.cs sends "ally" = BattleHUD._defaultTargetAlly
+  (the item's or ability's DefaultAlly, where the game's cursor starts). That side gets tall rows (up to 110) and
+  36-px names, the other side 52-64 px rows with 26-px names, still pickable. Thor: Attack made Masked Man big and
+  the party small; Potion the reverse.

@@ -334,6 +334,8 @@ public static class Companion {
                 int ck = CursorKind(hud);
                 b.Append(",\"all\":").Append(ck != 0 || Get(BGS, "AllTargetEnabled") is true ? 1 : 0);
                 b.Append(",\"ct\":").Append(ck).Append(",\"many\":").Append(Many(hud) ? 1 : 0);
+                // the side the action is meant for (the game's first cursor side: item / ability DefaultAlly), as FF7Recomp 2.0.25
+                b.Append(",\"ally\":").Append(Get(hud, "_defaultTargetAlly") is true ? 1 : 0);
                 foreach (var (key, field, ids) in new[] { ("en", "Enemies", "_matchBattleIdEnemyList"), ("pl", "Players", "_matchBattleIdPlayerList") }) {
                     b.Append(",\"").Append(key).Append("\":[");
                     var idList = Get(hud, ids) as IList;

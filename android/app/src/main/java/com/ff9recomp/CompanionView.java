@@ -1051,12 +1051,20 @@ public class CompanionView extends View {
         int ne = en == null ? 0 : en.length(), np = pl == null ? 0 : pl.length();
         int rowsE = (ne + cols - 1) / cols, rowsP = (np + cols - 1) / cols, rowsAll = rowsE + rowsP;
         if (rowsAll == 0) return;
-        float head = 40 * u, rh = Math.min(84 * u, (in.bottom - top - (rowsE > 0 ? head : 0) - (rowsP > 0 ? head : 0) - rowsAll * gap) / rowsAll);
+        // the side the action is meant for (the game's DefaultAlly: Cure, Potion on the party; attacks on
+        // the enemies) gets tall rows and bigger names, the other side small ones, still pickable (as FF7Recomp 2.0.25)
+        boolean forAllies = bm.optInt("ally") == 1;
+        float head = 40 * u, small = 0.62f;
+        float wE = forAllies ? small : 1f, wP = forAllies ? 1f : small;
+        float unitH = (in.bottom - top - (rowsE > 0 ? head : 0) - (rowsP > 0 ? head : 0) - rowsAll * gap) / (rowsE * wE + rowsP * wP);
+        float bigRh = Math.min(110 * u, unitH), smallRh = Math.max(52 * u, Math.min(64 * u, unitH * small));
         float cw = (in.width() - (cols - 1) * gap) / cols, y = top;
         for (int side = 0; side < 2; side++) {
             JSONArray a = side == 0 ? en : pl;
             int count = side == 0 ? ne : np;
             if (count == 0) continue;
+            boolean big = (side == 1) == forAllies;
+            float rh = big ? bigRh : smallRh, nameSize = big ? 36 * u : 26 * u;
             text.setTypeface(sans);
             label(c, side == 0 ? "Enemies" : "Party", in.left + 4 * u, y + 28 * u, 24 * u, LABEL, Paint.Align.LEFT);
             y += head;
@@ -1095,7 +1103,7 @@ public class CompanionView extends View {
                 text.setTypeface(sansBold);
                 String nm = side == 0 ? labels.get(t.optInt("bi", -1)) : null;
                 if (nm == null) nm = clean(t.optString("n"));
-                label(c, ellipsize(nm, r.right - tx - rw, 30 * u), tx, r.centerY() + 10 * u, 30 * u, on ? Color.WHITE : 0x90FFFFFF, Paint.Align.LEFT);
+                label(c, ellipsize(nm, r.right - tx - rw, nameSize), tx, r.centerY() + nameSize / 3, nameSize, on ? Color.WHITE : 0x90FFFFFF, Paint.Align.LEFT);
                 text.setTypeface(sans);
                 if (side == 0) {
                     if (unit != null) bar(c, r.right - 20 * u - barW, r.centerY() - 6 * u, barW, 12 * u, uhp / (double) umhp, uhp * 4 < umhp ? LOW : HP);

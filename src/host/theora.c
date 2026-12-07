@@ -79,7 +79,20 @@ static int decode_next(Movie *m) {
             m->uploadedFrame = 0;
             return 1;
         }
-        if (r == AVERROR_EOF) { m->finished = 1; return 0; }
+        if (r == AVERROR_EOF) {
+            /* the movie's end: its decoded time becomes the end of the last frame (at least the
+               duration), not that frame's start. MovieMaterial's OnFinished sets its clock to
+               GetDecodedFrameTime, and MBG.IsFinished needs Frame (fps x clock) >= TotalFrame
+               (fps x duration): with the last frame's start it stayed one frame short, so a
+               field's camera, which waits for its movie background to finish, never followed
+               the player again until the area was left (GitHub #73, Vivi in Alexandria) */
+            if (!m->finished) {
+                double end = m->decodedTime + (m->fps > 0 ? 1.0 / m->fps : 0);
+                m->decodedTime = end > m->duration ? end : m->duration;
+            }
+            m->finished = 1;
+            return 0;
+        }
         if (m->eof) { avcodec_send_packet(m->dec, NULL); continue; }
         r = av_read_frame(m->fmt, m->pkt);
         if (r < 0) { m->eof = 1; avcodec_send_packet(m->dec, NULL); continue; }

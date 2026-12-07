@@ -112,6 +112,8 @@ final class Reports {
                 putFile(z, "savestates/" + st.getName(), st, Long.MAX_VALUE);
                 File info = new File(st.getParentFile(), st.getName().replace(".dat", ".txt"));
                 if (info.isFile()) putFile(z, "savestates/" + info.getName(), info, MAX_LOG);
+                File base = new File(st.getParentFile(), st.getName().replace(".dat", ".base"));
+                if (base.isFile()) putFile(z, "savestates/" + base.getName(), base, Long.MAX_VALUE);
             }
         }
         return zip;

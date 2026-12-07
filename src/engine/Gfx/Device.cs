@@ -194,50 +194,71 @@ public static class Png {
             if (type == "IEND") break;
             p = d + len + 4;
         }
-        if (interlace != 0 || bitDepth != 8 && !(colorType == 3 && bitDepth < 8) && bitDepth != 16) return null;
+        if (interlace > 1 || bitDepth != 8 && !(colorType == 3 && bitDepth < 8) && bitDepth != 16) return null;
         int ch = colorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 0 };
-        if (ch == 0) return null;
+        if (ch == 0 || w <= 0 || h <= 0) return null;
+        if (colorType == 3 && palette == null) return null;
         int bpp = Math.Max(1, ch * bitDepth / 8);
-        int stride = (w * ch * bitDepth + 7) / 8;
+        // Adam7 (interlace 1): seven reduced images, each filtered on its own (mods ship such PNGs,
+        // e.g. Kupo Portraits' Opera Omnia faces and Kupo UI Suite's gem icons: issue 80)
+        ReadOnlySpan<int> x0s = interlace == 1 ? stackalloc int[] { 0, 4, 0, 2, 0, 1, 0 } : stackalloc int[] { 0 };
+        ReadOnlySpan<int> y0s = interlace == 1 ? stackalloc int[] { 0, 0, 4, 0, 2, 0, 1 } : stackalloc int[] { 0 };
+        ReadOnlySpan<int> dxs = interlace == 1 ? stackalloc int[] { 8, 8, 4, 4, 2, 2, 1 } : stackalloc int[] { 1 };
+        ReadOnlySpan<int> dys = interlace == 1 ? stackalloc int[] { 8, 8, 8, 4, 4, 2, 2 } : stackalloc int[] { 1 };
+        long total = 0;
+        for (int k = 0; k < x0s.Length; k++) {
+            int pw = (w - x0s[k] + dxs[k] - 1) / dxs[k], ph = (h - y0s[k] + dys[k] - 1) / dys[k];
+            if (pw > 0 && ph > 0) total += (long)((pw * ch * bitDepth + 7) / 8 + 1) * ph;
+        }
         idat.Position = 0;
-        var raw = new byte[(stride + 1) * h];
+        var raw = new byte[total];
         using (var z = new ZLibStream(idat, CompressionMode.Decompress)) {
             int got = 0;
             while (got < raw.Length) { int r = z.Read(raw, got, raw.Length - got); if (r <= 0) break; got += r; }
         }
-        var cur = new byte[stride];
-        var prev = new byte[stride];
         var outp = new byte[w * h * 4];
-        for (int y = 0; y < h; y++) {
-            int ft = raw[y * (stride + 1)];
-            Array.Copy(raw, y * (stride + 1) + 1, cur, 0, stride);
-            for (int i = 0; i < stride; i++) {
-                int a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-                int v = ft switch {
-                    1 => a, 2 => b, 3 => (a + b) >> 1,
-                    4 => Paeth(a, b, c), _ => 0,
-                };
-                cur[i] = (byte)(cur[i] + v);
-            }
-            for (int x = 0; x < w; x++) {
-                int o = (y * w + x) * 4;
-                byte r, g, bb, al = 255;
-                if (bitDepth == 16) {
-                    int s = x * ch * 2;
-                    r = cur[s]; g = ch >= 3 ? cur[s + 2] : r; bb = ch >= 3 ? cur[s + 4] : r;
-                    al = ch == 4 ? cur[s + 6] : ch == 2 ? cur[s + 2] : (byte)255;
-                } else if (colorType == 3) {
-                    int idx = bitDepth == 8 ? cur[x] : (cur[x * bitDepth / 8] >> (8 - bitDepth - (x * bitDepth % 8))) & ((1 << bitDepth) - 1);
-                    r = palette![idx * 3]; g = palette[idx * 3 + 1]; bb = palette[idx * 3 + 2];
-                    al = trns != null && idx < trns.Length ? trns[idx] : (byte)255;
-                } else {
-                    int s = x * ch;
-                    r = cur[s]; g = ch >= 3 ? cur[s + 1] : r; bb = ch >= 3 ? cur[s + 2] : r;
-                    al = ch == 4 ? cur[s + 3] : ch == 2 ? cur[s + 1] : (byte)255;
+        int rp = 0;
+        for (int k = 0; k < x0s.Length; k++) {
+            int dx = dxs[k], dy = dys[k], px0 = x0s[k], py0 = y0s[k];
+            int pw = (w - px0 + dx - 1) / dx, ph = (h - py0 + dy - 1) / dy;
+            if (pw <= 0 || ph <= 0) continue;
+            int stride = (pw * ch * bitDepth + 7) / 8;
+            var cur = new byte[stride];
+            var prev = new byte[stride];
+            for (int y = 0; y < ph; y++) {
+                int ft = raw[rp];
+                Array.Copy(raw, rp + 1, cur, 0, stride);
+                rp += stride + 1;
+                for (int i = 0; i < stride; i++) {
+                    int a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+                    int v = ft switch {
+                        1 => a, 2 => b, 3 => (a + b) >> 1,
+                        4 => Paeth(a, b, c), _ => 0,
+                    };
+                    cur[i] = (byte)(cur[i] + v);
                 }
-                outp[o] = r; outp[o + 1] = g; outp[o + 2] = bb; outp[o + 3] = al;
+                int oy = py0 + y * dy;
+                for (int x = 0; x < pw; x++) {
+                    int o = (oy * w + px0 + x * dx) * 4;
+                    byte r, g, bb, al = 255;
+                    if (bitDepth == 16) {
+                        int s = x * ch * 2;
+                        r = cur[s]; g = ch >= 3 ? cur[s + 2] : r; bb = ch >= 3 ? cur[s + 4] : r;
+                        al = ch == 4 ? cur[s + 6] : ch == 2 ? cur[s + 2] : (byte)255;
+                    } else if (colorType == 3) {
+                        int idx = bitDepth == 8 ? cur[x] : (cur[x * bitDepth / 8] >> (8 - bitDepth - (x * bitDepth % 8))) & ((1 << bitDepth) - 1);
+                        if (idx * 3 + 2 < palette!.Length) { r = palette[idx * 3]; g = palette[idx * 3 + 1]; bb = palette[idx * 3 + 2]; }
+                        else r = g = bb = 0;
+                        al = trns != null && idx < trns.Length ? trns[idx] : (byte)255;
+                    } else {
+                        int s = x * ch;
+                        r = cur[s]; g = ch >= 3 ? cur[s + 1] : r; bb = ch >= 3 ? cur[s + 2] : r;
+                        al = ch == 4 ? cur[s + 3] : ch == 2 ? cur[s + 1] : (byte)255;
+                    }
+                    outp[o] = r; outp[o + 1] = g; outp[o + 2] = bb; outp[o + 3] = al;
+                }
+                (cur, prev) = (prev, cur);
             }
-            (cur, prev) = (prev, cur);
         }
         return outp;
     }

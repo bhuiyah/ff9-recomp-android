@@ -62,6 +62,63 @@ final class Missables {
             "Past the Crystal World there's no way back: finish the side quests you want first."),
     };
 
+    // Spanish (GitHub issue 80), by stretch start: the heading, then the things in the same order
+    private static final String RIBBON_ES = "Comprar los ocho lotes de Stiltzkin a lo largo del juego te da una Cinta.";
+    private static final java.util.Map<Integer, String[]> ES = new java.util.HashMap<>();
+    private static void es(int from, String... t) { ES.put(from, t); }
+    static {
+        es(1000, "Antes de salir del Prima Vista y de Alexandria:",
+            "Los cofres a bordo del Prima Vista y en los tejados de Alexandria: no volverás a subir a bordo ni a esos tejados.",
+            "El duelo de espadas de la obra: cuanto más le guste al público, mejor será la recompensa de la reina. Una función perfecta da una Piedra lunar, y 80 o más, un logro.");
+        es(2020, "Antes de salir del Bosque Maldito:",
+            "Los cofres del Bosque Maldito: cuando salgas, ya no se podrá explorar.");
+        es(3000, "Antes de salir de Lindblum:",
+            "El Festival de la Caza solo se celebra una vez. Si gana Yitán, 5.000 guiles; si gana Freija, un Anillo de coral; si gana Vivi, la carta del barco teatro.",
+            "Para que gane Vivi (y su logro), deja que Yitán y Freija caigan en el combate contra el Zaghnol.");
+        es(3800, "Antes de salir de Burmecia:",
+            "Stiltzkin, al fondo de un patio de Burmecia: un lote por 333 guiles. " + RIBBON_ES);
+        es(4650, "Antes de salir de Cleyra:",
+            "Todo lo de Cleyra: sus cofres y los objetos que hay por ahí.",
+            "Stiltzkin, en el piso de arriba de la posada de Cleyra: un lote por 444 guiles. " + RIBBON_ES,
+            "Un logro por poner a salvo a la gente de Cleyra, cuando llegue el momento.");
+        es(5900, "Antes de salir de Fossil Roo:",
+            "Stiltzkin, por los caminos de Fossil Roo: un lote por 555 guiles. " + RIBBON_ES);
+        es(6300, "Antes de salir del camino de la montaña de Conde Petie:",
+            "Stiltzkin, en el camino de la montaña: un lote por 666 guiles. " + RIBBON_ES);
+        es(7010, "Antes de salir de Alexandria:",
+            "Stiltzkin, en el campanario de Alexandria: un lote por 777 guiles. " + RIBBON_ES);
+        es(7550, "Antes de salir de Treno:",
+            "El Active Time Event \"Hallucination\", que se ofrece en el estadio de cartas: si sales de la pantalla sin verlo, se pierde.");
+        es(9000, "Antes de salir de Lindblum:",
+            "El Active Time Event \"Give Me My Money\", uno de los más fáciles de perder.");
+        es(9605, "Antes de salir de Oeilvert:",
+            "Los cofres de Oeilvert: no podrás volver.",
+            "Stiltzkin, en una sala a mitad de camino: un lote por 888 guiles, con una Esmeralda. " + RIBBON_ES);
+        es(9990, "Antes de salir del Monte Gulug:",
+            "Los cofres del Monte Gulug: no podrás volver.");
+        es(10830, "Antes de salir de Terra y Bran Bal:",
+            "Los cofres de Terra y Bran Bal: no podrás volver.",
+            "Stiltzkin, en el almacén de Bran Bal (entra, sal y vuelve a entrar): un lote por 2.222 guiles. " + RIBBON_ES);
+        es(10930, "Antes de salir de Pandemónium:",
+            "Los cofres de Pandemónium: no podrás volver.");
+        es(11100, "Antes del final del juego:",
+            "El último lote de Stiltzkin, en Alexandria: 5.555 guiles, con una Piedra lunar. Con los ocho comprados, te da una Cinta.",
+            "Excalibur II: llega a la sala que hay pasada la Puerta al Espacio en Memoria en menos de 12 horas de juego (la cuenta atrás está en la pestaña Extras).",
+            "Pasado el Mundo de Cristal no hay vuelta atrás: termina antes las misiones secundarias que quieras.");
+    }
+
+    /** The heading in the game's language. */
+    static String heading(Stretch s) {
+        String[] t = PanelText.es() ? ES.get(s.from) : null;
+        return t != null && t.length == s.things.length + 1 ? t[0] : s.heading();
+    }
+
+    /** The things in the game's language. */
+    static String[] things(Stretch s) {
+        String[] t = PanelText.es() ? ES.get(s.from) : null;
+        return t != null && t.length == s.things.length + 1 ? java.util.Arrays.copyOfRange(t, 1, t.length) : s.things;
+    }
+
     /** The stretch the story is in, or null. */
     static Stretch at(int sc) {
         if (sc <= 0) return null;

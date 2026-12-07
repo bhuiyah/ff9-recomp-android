@@ -143,6 +143,7 @@ public class CompanionView extends View {
             if (s != null && !s.equals(last)) {
                 last = s;
                 try { state = new JSONObject(s); } catch (Exception ignored) { }
+                PanelText.lang = state.optString("lang", PanelText.lang);   // the panels' words follow the game's language (#80)
                 invalidate();
             }
             updateDim(dimOn && state.optInt("cine") == 1);
@@ -290,7 +291,7 @@ public class CompanionView extends View {
             float y = head.bottom - 24 * u;
             label(c, "Time", head.left + 22 * u, y, 22 * u, LABEL, Paint.Align.LEFT);
             text.setTextSize(22 * u);
-            label(c, time, head.left + 22 * u + text.measureText("Time ") + 6 * u, y, 32 * u, TEXT, Paint.Align.LEFT);
+            label(c, time, head.left + 22 * u + text.measureText(PanelText.t("Time") + " ") + 6 * u, y, 32 * u, TEXT, Paint.Align.LEFT);
             label(c, gil, head.right - 22 * u, y, 32 * u, GOLD, Paint.Align.RIGHT);
             text.setTextSize(32 * u);
             label(c, "Gil", head.right - 22 * u - text.measureText(gil) - 12 * u, y, 22 * u, LABEL, Paint.Align.RIGHT);
@@ -350,7 +351,7 @@ public class CompanionView extends View {
                 boolean hot = pressed != null && pressed.kind == H_CMD && pressed.arg == cmd && pressed.box.equals(r);
                 button(c, r, on, hot, u);
                 String l = DECK[i];
-                if (cmd == CMD_SPEED && on) l = "Speed " + speedText() + "×";
+                if (cmd == CMD_SPEED && on) l = PanelText.speed(speedText());
                 else if (cmd == CMD_BATTLES && on) l = "No battles";
                 text.setTypeface(sansBold);
                 deckIcon(c, cmd, r.centerX(), r.top + 36 * u, on ? GOLD : TEXT, u);
@@ -625,9 +626,9 @@ public class CompanionView extends View {
             default:
                 text.setTypeface(sansBold);
                 text.setTextSize(52 * u);
-                float wx = in.centerX() - text.measureText("Waiting...") / 2;   // the dots grow without moving the word
+                float wx = in.centerX() - text.measureText(PanelText.t("Waiting...")) / 2;   // the dots grow without moving the word
                 String dots = "...".substring(0, (int) (SystemClock.uptimeMillis() / 400 % 4));
-                label(c, "Waiting" + dots, wx, in.centerY() + 18 * u, 52 * u, LABEL, Paint.Align.LEFT);
+                label(c, PanelText.t("Waiting") + dots, wx, in.centerY() + 18 * u, 52 * u, LABEL, Paint.Align.LEFT);
         }
         for (int i = hitsBefore; i < hits.size(); i++) {
             Hit h = hits.get(i);
@@ -743,7 +744,7 @@ public class CompanionView extends View {
             portrait(c, me, new RectF(x, r.top + 18 * u, x + fs, r.bottom - 18 * u), trance || full, u);
             float tx = x + fs + 20 * u, txr = compact ? rr : nar ? r.right - 18 * u : r.left + r.width() * 0.62f;
             text.setTypeface(sansBold);
-            String t = clean(me.optString("name")) + "'s turn";
+            String t = PanelText.turn(clean(me.optString("name")));
             label(c, ellipsize(t, txr - tx, 34 * u), tx, r.top + 50 * u, 34 * u, trance ? tranceColour(0) : TEXT, Paint.Align.LEFT);
             float k = 1f, step = (r.height() - 70 * u) / (compact ? 2.2f : 3.2f), y = r.top + 50 * u + step;
             long hp = me.optLong("hp"), mhp = Math.max(1, me.optLong("mhp"));
@@ -780,7 +781,7 @@ public class CompanionView extends View {
             text.setTypeface(sans);
             if (me == null) {   // nobody's turn: names and HP beside each
                 label(c, ellipsize(clean(m.optString("name")), cw - ps - 14 * u, 24 * u), cx + ps + 12 * u, r.top + 44 * u, 24 * u, TEXT, Paint.Align.LEFT);
-                label(c, ohp + " HP", cx + ps + 12 * u, r.top + 78 * u, 22 * u, hpCol, Paint.Align.LEFT);
+                label(c, PanelText.hp(String.valueOf(ohp)), cx + ps + 12 * u, r.top + 78 * u, 22 * u, hpCol, Paint.Align.LEFT);
             } else {            // a turn: the number beside the portrait
                 label(c, "HP", cx + ps + 6 * u, r.top + 16 * u + ps * 0.5f - 6 * u, 18 * u, LABEL, Paint.Align.LEFT);
                 text.setTypeface(sansBold);
@@ -1045,7 +1046,7 @@ public class CompanionView extends View {
                 }
                 // the HP: a bar for an enemy (as on the top screen), the number for the party
                 long uhp = unit == null ? 0 : unit.optLong("hp"), umhp = unit == null ? 1 : Math.max(1, unit.optLong("mhp"));
-                String hp = side == 1 && unit != null ? String.format(Locale.US, "%,d HP", uhp) : "";
+                String hp = side == 1 && unit != null ? PanelText.hp(String.format(Locale.US, "%,d", uhp)) : "";
                 float barW = side == 0 && unit != null ? Math.min(200 * u, r.width() * 0.26f) : 0;
                 String chip = side == 0 ? elementOn(unit, el) : null;
                 text.setTypeface(sans);
@@ -1092,7 +1093,7 @@ public class CompanionView extends View {
         text.setTypeface(sansBold);
         label(c, clean(e.optString("name")), in.left, y + 40 * u, 38 * u, TEXT, Paint.Align.LEFT);
         text.setTypeface(sans);
-        label(c, "Lv " + e.optInt("lv") + "   ✕", in.right, y + 40 * u, 28 * u, LABEL, Paint.Align.RIGHT);
+        label(c, PanelText.lv(e.optInt("lv")) + "   ✕", in.right, y + 40 * u, 28 * u, LABEL, Paint.Align.RIGHT);
         y += 60 * u;
         y = textRow(c, in, y, "HP", String.format(Locale.US, "%,d / %,d", e.optLong("hp"), e.optLong("mhp")), TEXT, u);
         y = textRow(c, in, y, "MP", String.format(Locale.US, "%,d / %,d", e.optLong("mp"), e.optLong("mmp")), TEXT, u);
@@ -1104,7 +1105,7 @@ public class CompanionView extends View {
             rowLine(c, in, y + 52 * u, u);
             text.setTypeface(sans);
             label(c, "Status immunities", in.left, y + 34 * u, 28 * u, LABEL, Paint.Align.LEFT);
-            List<String> lines = wrap(join(e.optJSONArray("resist"), "none"), in.width() * 0.62f, 26 * u);
+            List<String> lines = wrap(joinT(e.optJSONArray("resist"), "none"), in.width() * 0.62f, 26 * u);
             for (int i = 0; i < lines.size(); i++) label(c, lines.get(i), in.right, y + 34 * u + i * 34 * u, 26 * u, TEXT, Paint.Align.RIGHT);
             y += 54 * u + Math.max(0, lines.size() - 1) * 34 * u;
         }
@@ -1134,11 +1135,11 @@ public class CompanionView extends View {
     /** What a Speed press leads to, as the engine steps it (Core/Companion.cs StepSpeed). */
     private String nextSpeedNote() {
         int mode = Settings.get(getContext(), Settings.find("speed_steps"));
-        if (mode == 0) return isOn(CMD_SPEED) ? "Normal speed" : "Speed " + speedFactor() + "×";
+        if (mode == 0) return isOn(CMD_SPEED) ? PanelText.t("Normal speed") : PanelText.speed(String.valueOf(speedFactor()));
         float cur = 1;
         try { cur = Float.parseFloat(state.optString("speedx", "1")); } catch (NumberFormatException ignored) { }
         float next = mode == 2 ? (cur == 1 ? 1.5f : 1) : cur < 1.5f ? 1.5f : cur < 2 ? 2 : cur < 3 ? 3 : 1;
-        return next == 1 ? "Normal speed" : "Speed " + (next == 1.5f ? "1.5" : String.valueOf((int) next)) + "×";
+        return next == 1 ? PanelText.t("Normal speed") : PanelText.speed(next == 1.5f ? "1.5" : String.valueOf((int) next));
     }
 
     // ---- party column
@@ -1226,7 +1227,7 @@ public class CompanionView extends View {
             text.setTextSize(30 * u);
             float nw = Math.min(text.measureText(name), in.width() * 0.5f);
             text.setTypeface(sans);
-            if (e.optInt("lv") > 0) label(c, "Lv " + e.optInt("lv"), in.left + nw + 14 * u, y + 34 * u, 26 * u, LABEL, Paint.Align.LEFT);
+            if (e.optInt("lv") > 0) label(c, PanelText.lv(e.optInt("lv")), in.left + nw + 14 * u, y + 34 * u, 26 * u, LABEL, Paint.Align.LEFT);
             text.setTypeface(sansBold);
             label(c, String.format(Locale.US, "%,d / %,d", hp, mhp), in.right, y + 34 * u, 28 * u, TEXT, Paint.Align.RIGHT);
             y += 50 * u;
@@ -1248,7 +1249,7 @@ public class CompanionView extends View {
                 y += (x > in.left ? 70 : 24) * u;   // the next baseline: clear of the 36-high chips
                 text.setTypeface(sans);
                 text.setTextSize(24 * u);
-                float lx = in.left + Math.max(text.measureText("Steal"), text.measureText("Drops")) + 14 * u;
+                float lx = in.left + Math.max(text.measureText(PanelText.t("Steal")), text.measureText(PanelText.t("Drops"))) + 14 * u;
                 label(c, "Steal", in.left, y, 24 * u, LABEL, Paint.Align.LEFT);
                 label(c, ellipsize(join(e.optJSONArray("steal"), "nothing left"), in.right - lx, 24 * u), lx, y, 24 * u, GOLD, Paint.Align.LEFT);
                 y += 36 * u;
@@ -1277,6 +1278,7 @@ public class CompanionView extends View {
     }
 
     private float textRow(Canvas c, RectF in, float y, String name, String value, int color, float u) {
+        name = PanelText.t(name);
         rowLine(c, in, y + 52 * u, u);
         text.setTypeface(sans);
         label(c, name, in.left, y + 34 * u, 28 * u, LABEL, Paint.Align.LEFT);
@@ -1300,6 +1302,7 @@ public class CompanionView extends View {
     private float chip(Canvas c, float x, float y, String s, int kind, boolean alignRight, float u) {
         text.setTypeface(sans);
         text.setTextSize(24 * u);
+        s = PanelText.t(s);
         float cw = text.measureText(s) + 28 * u, chh = 36 * u;
         RectF r = alignRight ? new RectF(x - cw, y, x, y + chh) : new RectF(x, y, x + cw, y + chh);
         int[] col = CHIP[kind];
@@ -1338,7 +1341,7 @@ public class CompanionView extends View {
                 int ap = a.optInt("ap"), max = Math.max(1, a.optInt("max"));
                 boolean done = a.optInt("done") == 1 || ap >= max;
                 label(c, clean(a.optString("n")), in.left, y + 28 * u, 28 * u, TEXT, Paint.Align.LEFT);
-                label(c, done ? "learnt" : ap + " / " + max + " AP", in.right, y + 28 * u, 28 * u, done ? OK : TEXT, Paint.Align.RIGHT);
+                label(c, done ? "learnt" : PanelText.ap(ap, max), in.right, y + 28 * u, 28 * u, done ? OK : TEXT, Paint.Align.RIGHT);
                 bar(c, in.left, y + 40 * u, in.width(), 10 * u, done ? 1 : ap / (double) max, done ? LEARNT : MP);
                 y += 62 * u;
             }
@@ -1357,7 +1360,7 @@ public class CompanionView extends View {
         line.setColor(0xFFD6B050); line.setStrokeWidth(2 * u);
         c.drawRoundRect(r, 10 * u, 10 * u, line);
         text.setTypeface(sansBold);
-        String t = "Can be missed here: " + m.things.length;
+        String t = PanelText.canMiss(Missables.things(m).length);
         label(c, ellipsize(t, r.width() - 90 * u, 27 * u), r.left + 18 * u, r.centerY() + 10 * u, 27 * u, GOLD, Paint.Align.LEFT);
         label(c, missOpen ? "▴" : "▾", r.right - 22 * u, r.centerY() + 11 * u, 32 * u, GOLD, Paint.Align.RIGHT);
     }
@@ -1367,9 +1370,9 @@ public class CompanionView extends View {
         if (m == null) return;
         float y = in.top - scroll, size = 26 * u, lh = 36 * u, bullet = 30 * u;
         text.setTypeface(sans);
-        label(c, m.heading(), in.left, y + 30 * u, 24 * u, LABEL, Paint.Align.LEFT);
+        label(c, Missables.heading(m), in.left, y + 30 * u, 24 * u, LABEL, Paint.Align.LEFT);
         y += 52 * u;
-        for (String s : m.things) {
+        for (String s : Missables.things(m)) {
             java.util.List<String> lines = wrap(s, in.width() - bullet, size);
             fill.setShader(null);
             fill.setColor(GOLD);
@@ -1454,7 +1457,7 @@ public class CompanionView extends View {
         c.drawRoundRect(banner, 10 * u, 10 * u, line);
         text.setTypeface(sans);
         label(c, "Excalibur II (12 h)", banner.left + 18 * u, banner.centerY() + 10 * u, 28 * u, GOLD, Paint.Align.LEFT);
-        label(c, left > 0 ? String.format(Locale.US, "%d:%02d:%02d left", left / 3600, left / 60 % 60, left % 60) : "time is up",
+        label(c, left > 0 ? PanelText.left(String.format(Locale.US, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60)) : "time is up",
                 banner.right - 18 * u, banner.centerY() + 10 * u, 28 * u, GOLD, Paint.Align.RIGHT);
         y = banner.bottom + 14 * u;
 
@@ -1470,7 +1473,7 @@ public class CompanionView extends View {
             boolean hot = pressed != null && pressed.kind == H_CMD && pressed.arg == cmds[i] && pressed.box.equals(r);
             button(c, r, on, hot, u);
             text.setTypeface(sans);
-            String l = names[i];
+            String l = PanelText.t(names[i]);
             text.setTextSize(27 * u);
             float lw = text.measureText(l), sw = 60 * u;
             float lx = r.centerX() - (lw + sw) / 2;
@@ -1536,7 +1539,7 @@ public class CompanionView extends View {
                 // the legend
                 boolean ch = state.has("chx"), as = state.has("asx");
                 if (ch || as) {
-                    String l = "▲ You" + (ch ? "   ● Chocobo" : "") + (as ? "   ● Airship" : "");
+                    String l = PanelText.map(ch, as);
                     text.setTypeface(sans);
                     text.setTextSize(22 * u);
                     float lw = text.measureText(l) + 24 * u;
@@ -1569,6 +1572,14 @@ public class CompanionView extends View {
     private void empty(Canvas c, RectF in, String s, float u) {
         text.setTypeface(sans);
         label(c, s, in.centerX(), in.centerY(), 28 * u, LABEL, Paint.Align.CENTER);
+    }
+
+    /** join, each word in the game's language (statuses). */
+    private static String joinT(JSONArray a, String none) {
+        if (a == null || a.length() == 0) return PanelText.t(none);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) { if (i > 0) b.append(" · "); b.append(PanelText.t(clean(a.optString(i)))); }
+        return b.toString();
     }
 
     private static String join(JSONArray a, String none) {
@@ -1763,6 +1774,7 @@ public class CompanionView extends View {
     }
 
     private void label(Canvas c, String s, float x, float y, float size, int color, Paint.Align a) {
+        s = PanelText.t(s);
         text.setTextSize(size);
         text.setColor(color);
         text.setTextAlign(a);
@@ -1771,12 +1783,14 @@ public class CompanionView extends View {
     }
 
     private float fit(String s, float maxW, float size) {
+        s = PanelText.t(s);
         text.setTextSize(size);
         float tw = text.measureText(s);
         return tw <= maxW ? size : size * maxW / tw;
     }
 
     private String ellipsize(String s, float maxW, float size) {
+        s = PanelText.t(s);
         text.setTextSize(size);
         if (text.measureText(s) <= maxW) return s;
         while (s.length() > 1 && text.measureText(s + "…") > maxW) s = s.substring(0, s.length() - 1);

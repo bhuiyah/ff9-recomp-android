@@ -853,6 +853,9 @@ public static class Companion {
         bool ready = inPlay && !opening && party != null && Get(party, "member") is Array mem && AnyMember(mem);
         string m = mode == 2 ? "battle" : mode == 3 ? "world" : mode == 1 || mode == 5 ? "field" : "other";
         b.Append("\"ready\":").Append(ready ? 1 : 0).Append(",\"mode\":"); Str(b, m);
+        // the game's language (US UK JP GR FR IT ES): the panels' own words follow it (GitHub #80)
+        try { if ((Get(T("Localization"), "CurrentSymbol") ?? Call(T("Localization"), "GetSymbol")) is string sym && sym.Length > 0) { b.Append(",\"lang\":"); Str(b, sym); } }
+        catch (Exception e) { Log.Once("companionlang", "companion lang: " + e.Message); }
         if (ff9 != null) {
             b.Append(",\"gil\":").Append(L(Get(party, "gil")));
             string loc = S(Get(ff9, "mapNameStr"));

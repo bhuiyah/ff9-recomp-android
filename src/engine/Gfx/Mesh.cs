@@ -80,7 +80,7 @@ public sealed class NMesh : NObject, ICloneable {
     static GpuVertex[] staging = new GpuVertex[1024];
 
     public unsafe void Upload(Vector3[]? skinnedPos = null, Vector3[]? skinnedNormals = null) {
-        if (!Dirty && skinnedPos == null && Vbo != 0) return;
+        if (!Dirty && skinnedPos == null && Vbo != 0 && Ibo.Length == SubMeshes.Count) return;
         if (Vao == 0 && traceVao) Log.Info($"new VAO f{Core.Clock.Frame}: {this} n={Vertices.Length} registered={Core.Registry.ById(Id) == this}");
         if (Vao == 0) Vao = GL.GenVertexArray();
         if (Vbo == 0) Vbo = GL.GenBuffer();
@@ -131,6 +131,9 @@ public sealed class NMesh : NObject, ICloneable {
         if (submesh < 0 || submesh >= SubMeshes.Count) return;
         var sm = SubMeshes[submesh];
         if (sm.Indices.Length == 0) return;
+        // a submesh added since the last upload has no index buffer yet: skipped this time (the next
+        // Upload makes it). Was an IndexOutOfRangeException that closed the game (GitHub #77)
+        if (submesh >= Ibo.Length) { Dirty = true; return; }
         GL.glBindVertexArray(Vao);
         GL.glBindBuffer(GL.ELEMENT_ARRAY_BUFFER, Ibo[submesh]);
         uint mode = sm.Topology switch {
@@ -380,15 +383,19 @@ public static class Meshes {
         return m.SubMeshes[i];
     }
 
-    [Icall("UnityEngine.Mesh::GetTriangles")] static int[] GetTrisSub(Mesh s, int sub) => (int[])Sub(M(s), sub).Indices.Clone();
+    // Getters don't add submeshes (Unity returns nothing for an index past the end): growing the list
+    // there, without marking the mesh changed, left a submesh with no index buffer on the GPU, and
+    // drawing it closed the game (GitHub #77, Playable Character Pack's Mikoto and Gerome in battle)
+    static SubMeshData? Peek(NMesh m, int i) => i >= 0 && i < m.SubMeshes.Count ? m.SubMeshes[i] : null;
+    [Icall("UnityEngine.Mesh::GetTriangles")] static int[] GetTrisSub(Mesh s, int sub) => (int[]?)Peek(M(s), sub)?.Indices.Clone() ?? Array.Empty<int>();
     [Icall("UnityEngine.Mesh::SetTriangles")]
     static void SetTrisSub(Mesh s, int[] t, int sub) { var m = M(s); var sm = Sub(m, sub); sm.Indices = t ?? Array.Empty<int>(); sm.Topology = MeshTopology.Triangles; Touch(m); }
     [Icall("UnityEngine.Mesh::SetTrianglesInternal")]
     static void SetTrisList(Mesh s, object t, int sub) { var m = M(s); var sm = Sub(m, sub); sm.Indices = ToArr<int>(t); sm.Topology = MeshTopology.Triangles; Touch(m); }
-    [Icall("UnityEngine.Mesh::GetIndices")] static int[] GetIndices(Mesh s, int sub) => (int[])Sub(M(s), sub).Indices.Clone();
+    [Icall("UnityEngine.Mesh::GetIndices")] static int[] GetIndices(Mesh s, int sub) => (int[]?)Peek(M(s), sub)?.Indices.Clone() ?? Array.Empty<int>();
     [Icall("UnityEngine.Mesh::SetIndices")]
     static void SetIndices(Mesh s, int[] idx, MeshTopology topo, int sub) { var m = M(s); var sm = Sub(m, sub); sm.Indices = idx ?? Array.Empty<int>(); sm.Topology = topo; Touch(m); }
-    [Icall("UnityEngine.Mesh::GetTopology")] static MeshTopology GetTopology(Mesh s, int sub) => Sub(M(s), sub).Topology;
+    [Icall("UnityEngine.Mesh::GetTopology")] static MeshTopology GetTopology(Mesh s, int sub) => Peek(M(s), sub)?.Topology ?? MeshTopology.Triangles;
     [Icall("UnityEngine.Mesh::get_vertexCount")] static int VertexCount(Mesh s) => M(s).Vertices.Length;
     [Icall("UnityEngine.Mesh::get_subMeshCount")] static int SubCount(Mesh s) => M(s).SubMeshes.Count;
     [Icall("UnityEngine.Mesh::set_subMeshCount")]

@@ -956,7 +956,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
                 {   // Settings > RetroArch shaders: the preset and its changed parameters (src/host/slang.c)
-                    String sp = getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_preset", "");
+                    String sp = SlangShaders.ENABLED ? getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_preset", "") : "";
                     SlangShaders.write(gi.files, sp, SlangShaders.decode(getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_params:" + sp, "")));
                     if (new File(SlangShaders.dir(gi.files), "settings.txt").isFile()) Os.setenv("FF9_SLANG", SlangShaders.dir(gi.files).getPath(), true);
                     else Os.unsetenv("FF9_SLANG");

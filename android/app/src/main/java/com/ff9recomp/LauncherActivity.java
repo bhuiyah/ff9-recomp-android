@@ -628,7 +628,7 @@ public class LauncherActivity extends Activity {
                 }
             }
         }
-        slangSection(col);
+        if (SlangShaders.ENABLED) slangSection(col);
         frameGenSection(col);
         TextView bh = heading("Buttons");
         bh.setPadding(0, dp(14), 0, dp(4));

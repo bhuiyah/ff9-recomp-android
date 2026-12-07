@@ -1292,3 +1292,29 @@ The swirl stayed black. Three things, all needed:
 - #74: RetroArch presets drew a black picture on the Thor (GLES 3.2, librashader 0.12.1 GL runtime,
   status "on", no error; crt-royale and crt-lottes). SlangShaders.ENABLED = false hides the section and
   passes no preset until that is solved. The CRT styles and switches are on (54-58 FPS on the Thor).
+
+## FF7Recomp 2.0.22 parity (1.0.10)
+- D-pad on the touch battle menu (Battle menu: second screen only): CompanionView.drawBattleMenu records what
+  it drew (Nav: the command and target buttons' rects and tap codes, the one the game's cursor is on; for the
+  ability and item lists the columns, count and cursor index). While nav() is fresh (< 500 ms) and the touch menu
+  is the one shown, GameActivity.send takes Up/Down/Left/Right (pad, hat, keyboard, touch d-pad) off the game
+  and sends 100000 + the entry's tap code; held, they repeat (400 ms, then 130 ms). Commands and targets go by
+  where the buttons are (Up/Down: the nearest row that way, then the nearest across; Left/Right: the same row);
+  lists by index (± the columns). Core/Companion.cs BattleSelect sets ButtonGroupState.ActiveButton (its sound,
+  the hand, OnItemSelect's target highlight) without OK; list rows are scrolled in first (BattlePending with
+  bmSelectOnly). A target cursor on a whole side (ct != 0) leaves the directions to the game. Further presses
+  within 300 ms go on from the entry sent, before the panels show the cursor there.
+- Settings > Game > Quick Launch: the launcher's onCreate presses Play once per process (static quickLaunched)
+  when the game is ready, not running, and the files are where they should be. Leaving the game stays in the launcher.
+- Settings > Display > Launcher rotation: Landscape (sensorLandscape, as before) or Follow the device
+  (FULL_USER, so Android's rotation lock applies). Upright, the layout is vertical: the title, then the menu
+  (or Settings' Back and sections) as one row in a HorizontalScrollView, the page under it. A turn rebuilds
+  the activity (recreate; the page is kept), after a running job. TestControl SCREEN with an upright size
+  (e.g. 540x960@240) shows the portrait layout.
+- Mods > Home shortcut...: a profile, then the app's icon or an image (cut square from its middle, 256 px);
+  ShortcutManager.requestPinShortcut with an intent extra com.ff9recomp.PROFILE. Opening it switches to that
+  profile (not while the game runs) and starts the game; a profile renamed or deleted since says so.
+- Moving files to the SD card or an own folder: Storage.writeTest writes 4 MB (seeded random), syncs, reads it back,
+  compares and deletes it first; any failure refuses the move with the reason. The last result is in problem
+  reports ("Write test:" with the SD card's free space). adb: --ez test_write true on the launcher runs it.
+- FF7's catch-up frame skip doesn't apply: FF9Recomp has no frame skipping.

@@ -209,7 +209,8 @@ public class LauncherActivity extends Activity {
         if (testW > 0) {   // TestControl SCREEN: that screen's size, in the top-left corner
             FrameLayout outer = new FrameLayout(this);
             outer.setBackgroundColor(0xFF303030);
-            outer.addView(root, new FrameLayout.LayoutParams(Math.max(testW, testH), Math.min(testW, testH)));
+            outer.addView(root, portraitLayout ? new FrameLayout.LayoutParams(testW, testH)
+                    : new FrameLayout.LayoutParams(Math.max(testW, testH), Math.min(testW, testH)));
             setContentView(outer);
         } else setContentView(root);
         hideSystemBars();
@@ -259,7 +260,8 @@ public class LauncherActivity extends Activity {
     }
 
     private boolean wantPortrait(android.content.res.Configuration c) {
-        return testW == 0 && followDevice() && c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        if (testW > 0) return testW < testH;   // TestControl SCREEN given upright (e.g. 1080x1920@420): the portrait layout
+        return followDevice() && c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
     }
 
     /** Turned upright or back: built again for the other layout (the page is kept), once nothing is running. */
@@ -381,6 +383,11 @@ public class LauncherActivity extends Activity {
 
     /** adb test API: am start ... --ez test_play true presses Play once the launcher is ready. */
     private void handleTestIntent(Intent i) {
+        if (i != null && i.getBooleanExtra("test_write", false)) {   // adb tests: the move's write test on the SD card (or the app's folder)
+            i.removeExtra("test_write");
+            File d = Storage.sdRoot(this) != null ? Storage.sdRoot(this) : Storage.internalRoot(this);
+            new Thread(() -> { String p = Storage.writeTest(d); Storage.noteWriteTest(this, d, p); android.util.Log.i("FF9Recomp", "write test " + d + ": " + (p == null ? "ok" : p)); }).start();
+        }
         if (i != null && i.getBooleanExtra(TestControl.EXTRA_PLAY, false)) {
             i.removeExtra(TestControl.EXTRA_PLAY);
             testArgs = i.getStringExtra("test_args");     // adb tests: Memoria's launch options (e.g. "-memoria-battle 336")

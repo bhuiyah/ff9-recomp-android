@@ -1318,3 +1318,13 @@ The swirl stayed black. Three things, all needed:
   compares and deletes it first; any failure refuses the move with the reason. The last result is in problem
   reports ("Write test:" with the SD card's free space). adb: --ez test_write true on the launcher runs it.
 - FF7's catch-up frame skip doesn't apply: FF9Recomp has no frame skipping.
+- Upright, the launcher's keys follow the row: Left/Right along the commands (or Settings' Back and sections), Down
+  into the page, Up from the page's top back to its command (dispatchKeyEvent; HorizontalScrollView's own arrow
+  handling sent the focus back to Play).
+- Thor (1.0.10): battle 336, Zidane's turn with the game's windows hidden: Attack > Down Steal > Right Skill > Down
+  Defend > Left Item > Up Steal; Item list Potion > Right Hi-Potion > Down Phoenix Down > Left Ether; Ether's targets
+  Zidane > Down Marcus > Right Blank > Up Zidane (Cinna at 0 HP isn't a target). Steal's target stayed on Masked
+  Man (the party can't be chosen). Quick Launch started the game, and the launcher stayed after STOP; the Default
+  profile's shortcut intent started the game, an unknown one said so; the write test passed on the SD card
+  (4 MB, about 5 s); SCREEN 540x960@240 showed the upright launcher. Not seen on the device: turning the Thor
+  itself upright (it stays landscape), pinning a shortcut to the home screen (Android's own prompt).

@@ -11,7 +11,29 @@ static class TransformIcalls {
 
     static void Changed(NTransform t) {
         t.MarkChanged();
+        PanelMoved(t);
         TransformEvents.Changed?.Invoke(t);
+    }
+
+    // An NGUI panel keeps its world-to-local matrix for the frame (UIPanel.UpdateTransformMatrix,
+    // gated on Time.frameCount). When something had read it earlier in the frame (IsVisible) and a
+    // script then moved the panel, its LateUpdate rebuilt the moved widgets against the old place,
+    // and they stayed there: the Ability menu's help bubble after an L1/R1 switch, shifted by the
+    // move, clipped and without its frame until the cursor moved again (GitHub #72). Moving a panel
+    // now makes it take its matrix again.
+    static Type? panelType;
+    static System.Reflection.FieldInfo? panelMatrixFrame;
+    static bool panelLooked;
+    static void PanelMoved(NTransform t) {
+        if (!panelLooked) {
+            panelLooked = true;
+            panelType = typeof(FF9StateSystem).Assembly.GetType("UIPanel");
+            panelMatrixFrame = panelType?.GetField("mMatrixFrame", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+        }
+        if (panelMatrixFrame == null) return;
+        var comps = t.GameObject.Components;
+        for (int i = 1; i < comps.Count; i++)
+            if (comps[i] is NMonoBehaviour { Managed: { } m } && m.GetType() == panelType) panelMatrixFrame.SetValue(m, -1);
     }
 
     [Icall("UnityEngine.Transform::INTERNAL_get_position")] static void GetPos(Transform s, ref Vector3 v) => v = T(s).Position;

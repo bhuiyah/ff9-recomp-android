@@ -3261,7 +3261,27 @@ public class LauncherActivity extends Activity {
         }
         if (down && (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK) && e.getRepeatCount() == 0 && inContent(f)) Sfx.play(this, Sfx.CANCEL);
         // right from the commands goes into the page
-        if (code == KeyEvent.KEYCODE_DPAD_RIGHT && f != null && !inContent(f)) { if (down) { flushPage(); Sfx.play(this, Sfx.CURSOR); focusContent(); } return true; }
+        // (upright, the commands are a row across the top: down goes into the page, left/right along the row)
+        int intoPage = portraitLayout ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (code == intoPage && f != null && !inContent(f)) { if (down) { flushPage(); Sfx.play(this, Sfx.CURSOR); focusContent(); } return true; }
+        if (portraitLayout && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) && f != null && !inContent(f)) {
+            java.util.List<View> row = new java.util.ArrayList<>();
+            if (settingsSide.getVisibility() == View.VISIBLE) {
+                row.add(settingsBack);
+                for (int i = 0; i < settingsToc.getChildCount(); i++) row.add(settingsToc.getChildAt(i));
+            } else for (int i = 0; i < mainMenu.getChildCount(); i++) row.add(mainMenu.getChildAt(i));
+            row.removeIf(v -> v.getVisibility() != View.VISIBLE || !v.isFocusable());
+            int at = row.indexOf(f), to = at + (code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            if (at >= 0) {
+                if (down && to >= 0 && to < row.size()) {
+                    View n = row.get(to);
+                    n.requestFocus();
+                    n.requestRectangleOnScreen(new android.graphics.Rect(-dp(24), 0, n.getWidth() + dp(24), n.getHeight()), false);
+                    Sfx.play(this, Sfx.CURSOR);
+                }
+                return true;
+            }
+        }
         if (down && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             View before = f;
             boolean r = super.dispatchKeyEvent(e);
@@ -3270,7 +3290,14 @@ public class LauncherActivity extends Activity {
             if (!r && f != null && inContent(f) && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
                 View next = android.view.FocusFinder.getInstance().findNextFocus((ViewGroup) getWindow().getDecorView(), f,
                         code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
-                if (next == null || !inContent(next)) return true;
+                if (next == null || !inContent(next)) {
+                    // upright, up from the page's top goes back to its own command in the row above
+                    if (portraitLayout && code == KeyEvent.KEYCODE_DPAD_UP) {
+                        Button n = page.equals("settings") ? settingsBack : nav.get(page.equals("mod") ? modBack : page);
+                        if (n != null) { n.requestFocus(); Sfx.play(this, Sfx.CURSOR); }
+                    }
+                    return true;
+                }
             }
             if (getCurrentFocus() != before) Sfx.play(this, Sfx.CURSOR);
             return r;

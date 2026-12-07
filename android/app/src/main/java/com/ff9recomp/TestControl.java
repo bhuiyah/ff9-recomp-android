@@ -61,6 +61,11 @@ public class TestControl extends BroadcastReceiver {
         TYPES.put("miss_seen", Integer.class);
         // Game files > Storage's own folder ("" = the app's own folder), switched without moving anything (tests)
         TYPES.put("storage_custom", String.class);
+        // the CRT filter's style and switches, and the RetroArch shader preset (GitHub #74)
+        TYPES.put("crt_style", Integer.class);
+        TYPES.put("crt_curvature", Boolean.class);
+        TYPES.put("crt_vignette", Boolean.class);
+        TYPES.put("slang_preset", String.class);
     }
 
     @Override

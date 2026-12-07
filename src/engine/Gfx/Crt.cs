@@ -8,22 +8,31 @@
 // there (the UI on a squarer screen) keep the plain picture.
 // Off, nothing of this runs. It runs in Device.Present, after the WaitForEndOfFrame coroutines, so
 // the battle swirl's screen capture (SFX_Rush.CreateScreen) gets the frame without the lines.
+// A RetroArch preset (FF9_SLANG, src/host/slang.c through librashader) takes the place of the
+// filter over the picture; if it fails, the filter's own style draws instead (when one is on).
 using System;
 using UnityEngine;
 
 namespace FF9Engine.Gfx;
 
 public static unsafe class Crt {
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_slang_init();
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_slang_frame(int x, int y, int w, int h);
+
     static readonly int style, curve, vignette;
     public static readonly bool On;
+    static bool slang;
 
     static Crt() {
         var p = (Environment.GetEnvironmentVariable("FF9_CRT") ?? "").Split(':');
         style = p.Length > 0 && int.TryParse(p[0], out int s) ? Math.Max(0, Math.Min(4, s)) : 0;
         curve = p.Length > 1 && p[1] == "1" ? 1 : 0;
         vignette = p.Length > 2 && p[2] == "1" ? 1 : 0;
-        On = style > 0;
-        if (On) Log.Info($"CRT filter: style {style}, curvature {curve}, vignette {vignette}");
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FF9_SLANG")))
+            try { slang = ff9_slang_init() != 0; } catch (Exception e) { Log.Warn("RetroArch shader: " + e.Message); }
+        On = style > 0 || slang;
+        if (style > 0) Log.Info($"CRT filter: style {style}, curvature {curve}, vignette {vignette}");
+        if (slang) Log.Info("CRT filter: a RetroArch shader preset draws the picture");
     }
 
     /// The game's picture on the screen this frame (GL pixels, origin at the bottom left), and
@@ -41,10 +50,22 @@ public static unsafe class Crt {
     /// Copies the screen and draws it back through the CRT shader. Leaves GL as the renderer
     /// expects it after a frame (Pipeline resets its state cache).
     public static void Apply() {
-        if (!On || !pending || failed || !Device.Ready) return;
+        if (!On || !pending || !Device.Ready) return;
         pending = false;
         int w = Device.Width, h = Device.Height;
         if (w <= 0 || h <= 0) return;
+        if (slang) {
+            // the picture's rect, whole pixels on the screen
+            int x0 = Math.Max(0, (int)Math.Round(picture.x)), y0 = Math.Max(0, (int)Math.Round(picture.y));
+            int x1 = Math.Min(w, (int)Math.Round(picture.x + picture.width)), y1 = Math.Min(h, (int)Math.Round(picture.y + picture.height));
+            if (x1 - x0 < 1 || y1 - y0 < 1) { x0 = 0; y0 = 0; x1 = w; y1 = h; }
+            bool drawn = ff9_slang_frame(x0, y0, x1 - x0, y1 - y0) != 0;
+            GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
+            Pipeline.ResetState();
+            if (drawn) return;
+            slang = false;      // failed: the reason is in slang/status.txt; the filter's own style from now on
+        }
+        if (style == 0 || failed) return;
         if (prog == 0 && !Build()) { failed = true; return; }
         if (tex == 0 || texW != w || texH != h) {
             if (tex == 0) tex = GL.GenTexture();

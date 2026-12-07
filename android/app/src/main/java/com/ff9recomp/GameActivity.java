@@ -955,6 +955,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Picture: narrow (4:3) areas stretched to the screen (engine Gfx/Pipeline.cs)
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
+                {   // Settings > RetroArch shaders: the preset and its changed parameters (src/host/slang.c)
+                    String sp = getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_preset", "");
+                    SlangShaders.write(gi.files, sp, SlangShaders.decode(getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_params:" + sp, "")));
+                    if (new File(SlangShaders.dir(gi.files), "settings.txt").isFile()) Os.setenv("FF9_SLANG", SlangShaders.dir(gi.files).getPath(), true);
+                    else Os.unsetenv("FF9_SLANG");
+                }
                 Os.setenv("FF9_STRETCH", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("stretch", 0)), true);
                 Os.setenv("FF9_ACHIEVEMENTS", Achievements.file(this).getPath(), true);   // src/host/win32.c     // the game's state for the panels and save-state names
                 // Steam Cloud saves. Turns on the title screen's Cloud menu (src/host/win32.c) and tells the engine which folder it should use (Native/Compat.cs).

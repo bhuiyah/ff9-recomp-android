@@ -813,63 +813,101 @@ public class CompanionView extends View {
         if (atCursor) { cursorBox(c, r, u); if (navBuild != null) navBuild.cur = new RectF(r); }
     }
 
+    // ---- the commands in fixed cells (as FF7Recomp 2.0.24): each of the game's command slots
+    // (BattleCommandMenu: Attack 0, Defend 1, Ability1 2, Ability2 3, Item 4, Change 5) keeps its
+    // place from member to member, so Defend doesn't move when one has no second ability. A slot
+    // the member doesn't have is a faint outline; commands beyond them (mods', the menu's) get rows
+    // sized for the most anyone has had in this battle.
+    private static final int[] CELL_SLOTS = { 2, 3, 4, 1 };   // Ability1 | Ability2, Item | Defend
+    private static int bmExtraMax;
+    private static long bmLastDrawn;
+
+    /** The command in game slot m, or null (none, or "None"). */
+    private static JSONObject slot(JSONArray cmds, int m) {
+        for (int i = 0; cmds != null && i < cmds.length(); i++) {
+            JSONObject o = cmds.optJSONObject(i);
+            if (o != null && o.optInt("m", -9) == m) return "None".equals(o.optString("id")) || o.optString("id").isEmpty() && clean(o.optString("n")).isEmpty() ? null : o;
+        }
+        return null;
+    }
+
+    /** Commands outside the fixed slots (not Attack, Defend, the abilities, Item or Change). */
+    private static List<JSONObject> extraCommands(JSONArray cmds) {
+        List<JSONObject> out = new ArrayList<>();
+        for (int i = 0; cmds != null && i < cmds.length(); i++) {
+            JSONObject o = cmds.optJSONObject(i);
+            int m = o == null ? -9 : o.optInt("m", -9);
+            if (o == null || (m >= 0 && m <= 5) || "None".equals(o.optString("id"))) continue;
+            out.add(o);
+        }
+        return out;
+    }
+
+    /** A cell with no command for this member: a faint outline where it would be. */
+    private void emptyCell(Canvas c, RectF r, float u) {
+        line.setColor(0x38FFFFFF);
+        line.setStrokeWidth(2 * u);
+        c.drawRoundRect(new RectF(r.left + 2 * u, r.top + 2 * u, r.right - 2 * u, r.bottom - 2 * u), 16 * u, 16 * u, line);
+    }
+
+    private void cell(Canvas c, RectF r, JSONObject o, int cur, float size, float u) {
+        if (o == null) emptyCell(c, r, u); else cmdButton(c, r, o, cur, size, u);
+    }
+
+    private int extraRows(List<JSONObject> extras) {
+        long now = SystemClock.uptimeMillis();
+        if (now - bmLastDrawn > 3000) bmExtraMax = 0;   // a new battle
+        bmLastDrawn = now;
+        bmExtraMax = Math.max(bmExtraMax, extras.size());
+        return (bmExtraMax + 1) / 2;
+    }
+
     private void drawCommands(Canvas c, RectF in, JSONObject bm, int cur, boolean nar, float u) {
         JSONArray cmds = bm.optJSONArray("cmds");
         if (cmds == null || cmds.length() == 0) return;
-        JSONObject attack = null;
-        List<JSONObject> rest = new ArrayList<>();
-        for (int i = 0; i < cmds.length(); i++) {
-            JSONObject o = cmds.optJSONObject(i);
-            if (o == null || "None".equals(o.optString("id"))) continue;   // an empty slot (no second ability)
-            if (attack == null && "Attack".equals(o.optString("id"))) attack = o; else rest.add(o);
-        }
-        if (bmRowed) { drawCommandsRowed(c, in, attack, rest, cur, u); return; }
+        if (bmRowed) { drawCommandsRowed(c, in, cmds, cur, u); return; }
+        List<JSONObject> cells = new ArrayList<>();
+        for (int m : CELL_SLOTS) cells.add(slot(cmds, m));
+        cells.add(slot(cmds, 5));                      // Change: here, as this layout has no bottom row
+        List<JSONObject> extras = extraCommands(cmds);
+        int extraCells = extraRows(extras) * 2;
+        for (int i = 0; i < extraCells; i++) cells.add(i < extras.size() ? extras.get(i) : null);
         float gap = 14 * u, top = in.top;
-        if (attack != null) {
-            RectF r = new RectF(in.left, top, in.right, top + Math.min(170 * u, in.height() * 0.32f));
-            cmdButton(c, r, attack, cur, 46 * u, u);
-            top = r.bottom + gap;
-        }
-        int cols = nar ? 2 : rest.size() <= 4 ? 2 : 3, rows = (rest.size() + cols - 1) / cols;
-        if (rows == 0) return;
+        RectF ar = new RectF(in.left, top, in.right, top + Math.min(170 * u, in.height() * 0.32f));
+        cell(c, ar, slot(cmds, 0), cur, 46 * u, u);
+        top = ar.bottom + gap;
+        int cols = 2, rows = (cells.size() + cols - 1) / cols;
         float bw = (in.width() - (cols - 1) * gap) / cols, bh = (in.bottom - top - (rows - 1) * gap) / rows;
-        for (int i = 0; i < rest.size(); i++) {
+        for (int i = 0; i < cells.size(); i++) {
             float x = in.left + (i % cols) * (bw + gap), y = top + (i / cols) * (bh + gap);
-            cmdButton(c, new RectF(x, y, x + bw, y + bh), rest.get(i), cur, 36 * u, u);
+            cell(c, new RectF(x, y, x + bw, y + bh), cells.get(i), cur, 36 * u, u);
         }
     }
 
-    /** As FF7Recomp 2.0.21: Attack a third taller than a row, the other commands two to a row with
-     *  Defend last; sizes from the room there is (rows 170 at most, Attack 230, in 1080-px units),
-     *  the block centred above the bottom row. Change is on the bottom row. */
-    private void drawCommandsRowed(Canvas c, RectF in, JSONObject attack, List<JSONObject> rest, int cur, float u) {
-        if (attack == null && !rest.isEmpty() && !"Defend".equals(rest.get(0).optString("id")) && !"Change".equals(rest.get(0).optString("id")))
-            attack = rest.remove(0);   // no Attack: the first command takes its place
-        JSONObject defend = null;
-        List<JSONObject> grid = new ArrayList<>();
-        for (JSONObject o : rest) {
-            String id = o.optString("id");
-            if ("Change".equals(id)) continue;          // on the bottom row
-            if ("Defend".equals(id) && defend == null) defend = o; else grid.add(o);
-        }
-        if (defend != null) grid.add(defend);
+    /** As FF7Recomp 2.0.21 and 2.0.24: Attack a third taller than a row, then Ability1 | Ability2 and
+     *  Item | Defend in fixed cells, then any other commands; sizes from the room there is (rows 170
+     *  at most, Attack 230, in 1080-px units), the block centred above the bottom row, where Change is. */
+    private void drawCommandsRowed(Canvas c, RectF in, JSONArray cmds, int cur, float u) {
+        List<JSONObject> cells = new ArrayList<>();
+        for (int m : CELL_SLOTS) cells.add(slot(cmds, m));
+        List<JSONObject> extras = extraCommands(cmds);
+        int extraCells = extraRows(extras) * 2;
+        for (int i = 0; i < extraCells; i++) cells.add(i < extras.size() ? extras.get(i) : null);
         float gap = 14 * u;
-        int rowsN = (grid.size() + 1) / 2;
-        float room = in.height() - gap * Math.max(0, rowsN - 1) - (attack != null && rowsN > 0 ? gap : 0);
-        float unit = room / (rowsN + (attack != null ? 1.35f : 0));
+        int rowsN = cells.size() / 2;
+        float room = in.height() - gap * Math.max(0, rowsN - 1) - gap;
+        float unit = room / (rowsN + 1.35f);
         float rowH = Math.max(70 * u, Math.min(170 * u, unit));
-        float bigH = attack != null ? Math.max(90 * u, Math.min(230 * u, unit * 1.35f)) : 0;
-        float block = (attack != null ? bigH + (rowsN > 0 ? gap : 0) : 0) + rowsN * rowH + Math.max(0, rowsN - 1) * gap;
+        float bigH = Math.max(90 * u, Math.min(230 * u, unit * 1.35f));
+        float block = bigH + gap + rowsN * rowH + Math.max(0, rowsN - 1) * gap;
         float y = in.top + Math.max(0, (in.height() - block) / 2);
-        if (attack != null) {
-            float inset = in.width() * 0.05f;
-            cmdButton(c, new RectF(in.left + inset, y, in.right - inset, y + bigH), attack, cur, 52 * u, u);
-            y += bigH + gap;
-        }
+        float inset = in.width() * 0.05f;
+        cell(c, new RectF(in.left + inset, y, in.right - inset, y + bigH), slot(cmds, 0), cur, 52 * u, u);
+        y += bigH + gap;
         float bw = (in.width() - gap) / 2;
-        for (int i = 0; i < grid.size(); i++) {
+        for (int i = 0; i < cells.size(); i++) {
             float x = in.left + (i % 2) * (bw + gap), ty = y + (i / 2) * (rowH + gap);
-            cmdButton(c, new RectF(x, ty, x + bw, ty + rowH), grid.get(i), cur, 38 * u, u);
+            cell(c, new RectF(x, ty, x + bw, ty + rowH), cells.get(i), cur, 38 * u, u);
         }
     }
 

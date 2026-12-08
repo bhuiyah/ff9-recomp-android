@@ -83,6 +83,64 @@ public sealed class FontFile {
         }
     }
 
+    /// Whether the font file at path has outlines (glyf or CFF, which Render draws) and ch in its
+    /// Unicode cmap, reading only its table directory and cmap (DeviceFonts asks many files).
+    public static bool Covers(string path, int ch) {
+        try {
+            using var fs = System.IO.File.OpenRead(path);
+            var hdr = new byte[12];
+            if (fs.Read(hdr, 0, 12) != 12) return false;
+            uint tag = BE32(hdr, 0);
+            if (tag != 0x00010000 && tag != 0x4F54544F && tag != 0x74727565) return false;
+            int n = hdr[4] << 8 | hdr[5];
+            var dir = new byte[n * 16];
+            if (fs.Read(dir, 0, dir.Length) != dir.Length) return false;
+            long cmapOff = -1, cmapLen = 0;
+            bool outlines = false;
+            for (int i = 0; i < n; i++) {
+                uint t = BE32(dir, i * 16);
+                if (t == 0x636D6170) { cmapOff = BE32(dir, i * 16 + 8); cmapLen = BE32(dir, i * 16 + 12); }
+                else if (t == 0x676C7966 || t == 0x43464620) outlines = true;
+            }
+            if (cmapOff < 0 || !outlines || cmapLen <= 4 || cmapLen > 16 << 20) return false;
+            var c = new byte[cmapLen];
+            fs.Seek(cmapOff, System.IO.SeekOrigin.Begin);
+            if (fs.Read(c, 0, c.Length) != c.Length) return false;
+            int subs = c[2] << 8 | c[3];
+            for (int i = 0; i < subs; i++) {
+                int pid = c[4 + i * 8] << 8 | c[5 + i * 8], eid = c[6 + i * 8] << 8 | c[7 + i * 8];
+                if (!(pid == 0 || pid == 3 && (eid == 1 || eid == 10))) continue;
+                int st = (int)BE32(c, 8 + i * 8);
+                int fmt = c[st] << 8 | c[st + 1];
+                if (fmt == 4 && ch <= 0xFFFF) {
+                    int segs = (c[st + 6] << 8 | c[st + 7]) / 2;
+                    int ends = st + 14, starts = ends + segs * 2 + 2, deltas = starts + segs * 2, ranges = deltas + segs * 2;
+                    for (int s = 0; s < segs; s++) {
+                        int end = c[ends + s * 2] << 8 | c[ends + s * 2 + 1];
+                        if (end < ch) continue;
+                        int start = c[starts + s * 2] << 8 | c[starts + s * 2 + 1];
+                        if (start > ch) break;
+                        int delta = (short)(c[deltas + s * 2] << 8 | c[deltas + s * 2 + 1]);
+                        int ro = c[ranges + s * 2] << 8 | c[ranges + s * 2 + 1];
+                        if (ro == 0) { if (((ch + delta) & 0xFFFF) != 0) return true; break; }
+                        int gi = ranges + s * 2 + ro + (ch - start) * 2;
+                        if ((c[gi] << 8 | c[gi + 1]) != 0) return true;
+                        break;
+                    }
+                } else if (fmt == 12) {
+                    long groups = BE32(c, st + 12);
+                    for (long gi = 0; gi < groups; gi++) {
+                        int o = st + 16 + (int)gi * 12;
+                        if (ch >= BE32(c, o) && ch <= BE32(c, o + 4)) return true;
+                    }
+                }
+            }
+        } catch (Exception) { }
+        return false;
+    }
+
+    static uint BE32(byte[] b, int o) => (uint)(b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]);
+
     public int Glyph(int ch) => cmap.TryGetValue(ch, out int g) ? g : 0;
     public bool Has(int ch) => cmap.ContainsKey(ch);
 

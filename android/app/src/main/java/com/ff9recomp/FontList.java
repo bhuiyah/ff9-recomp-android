@@ -15,7 +15,8 @@ import java.util.Map;
  * the player's in files/fonts. On the PC Memoria offers the fonts installed in Windows; the engine
  * (src/engine/Text/Fonts.cs) looks in the same folders and calls each font by its file name
  * without the extension. Listed here: .ttf and .otf files with outlines (not the colour emoji) and
- * Latin letters, as the game's text needs them.
+ * the letters of a language (Latin, or Thai and the others a translation mod may use, GitHub issue
+ * 81: the engine takes the characters a font lacks from the device's other fonts).
  */
 final class FontList {
     static final String[] SYSTEM_DIRS = { "/system/fonts", "/product/fonts" };
@@ -42,6 +43,24 @@ final class FontList {
         return out;
     }
 
+    /** Copies a font file into the player's fonts folder under name (.ttf or .otf kept), or says
+     *  why not: it must be a font the game can draw. */
+    static String add(java.io.InputStream in, String name, File userDir) throws IOException {
+        String l = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (!(l.endsWith(".ttf") || l.endsWith(".otf"))) return "pick a .ttf or .otf font file";
+        name = name.replaceAll("[/\\\\:*?\"<>|]", "_");
+        userDir.mkdirs();
+        File part = new File(userDir, name + ".part"), out = new File(userDir, name);
+        try (java.io.OutputStream o = new java.io.FileOutputStream(part)) {
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+        }
+        if (!usable(part)) { part.delete(); return name + " is not a font the game can use (it needs outlines and letters)"; }
+        if (!part.renameTo(out)) { out.delete(); if (!part.renameTo(out)) { part.delete(); return "cannot write " + name; } }
+        cached = null;
+        return null;
+    }
+
     /** The names alone, worked out again only when the player's folder changes (reading ~300
      *  system fonts takes a moment). */
     static synchronized List<String> names(File userDir) {
@@ -61,7 +80,11 @@ final class FontList {
         return s;
     }
 
-    /** An outline font (glyf or CFF) whose cmap has 'A' and 'a'. */
+    /** One letter of each script a translation might be in: Latin, Greek, Cyrillic, Hebrew, Arabic,
+     *  Devanagari, Bengali, Tamil, Thai, Lao, Myanmar, Georgian, Khmer, hiragana, CJK, Hangul. */
+    static final int[] LETTERS = { 'A', 0x391, 0x410, 0x5D0, 0x627, 0x915, 0x995, 0xB95, 0xE01, 0xE81, 0x1000, 0x10D0, 0x1780, 0x3042, 0x4E00, 0xAC00 };
+
+    /** An outline font (glyf or CFF) whose cmap has 'A' and 'a', or a letter of another script. */
     static boolean usable(File f) {
         try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
             int tag = r.readInt();
@@ -79,7 +102,9 @@ final class FontList {
                 else if (t == 0x676C7966 || t == 0x43464620 || t == 0x43464632) outlines = true;   // glyf, CFF, CFF2
             }
             if (cmap < 0 || !outlines) return false;
-            return glyph(r, cmap, 'A') != 0 && glyph(r, cmap, 'a') != 0;
+            if (glyph(r, cmap, 'A') != 0 && glyph(r, cmap, 'a') != 0) return true;
+            for (int i = 1; i < LETTERS.length; i++) if (glyph(r, cmap, LETTERS[i]) != 0) return true;
+            return false;
         } catch (IOException | RuntimeException e) {
             return false;
         }

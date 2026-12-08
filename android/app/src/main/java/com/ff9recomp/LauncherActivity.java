@@ -45,7 +45,7 @@ import java.util.Map;
  * confirms, B goes back to the commands.
  */
 public class LauncherActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5, PICK_SHORTCUT_IMAGE = 6;
+    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5, PICK_SHORTCUT_IMAGE = 6, PICK_FONT = 7;
     private static final int BG = Color.rgb(8, 9, 14), TEXT = 0xFFF2EEE2, DIM = 0xFFAEB0BC, ACCENT = 0xFFE8C66A;
     private static final int WIN_TOP = 0xFF5E6478, WIN_BOTTOM = 0xFF22252F, HOT_TOP = 0xFF8A8466, HOT_BOTTOM = 0xFF3E3A2A,
             BTN_TOP = 0xFF4A4F60, BTN_BOTTOM = 0xFF262935, BORDER = 0xFFDCD6C4, INNER = 0xFF3A3F50;
@@ -387,6 +387,11 @@ public class LauncherActivity extends Activity {
             i.removeExtra("test_write");
             File d = Storage.sdRoot(this) != null ? Storage.sdRoot(this) : Storage.internalRoot(this);
             new Thread(() -> { String p = Storage.writeTest(d); Storage.noteWriteTest(this, d, p); android.util.Log.i("FF9Recomp", "write test " + d + ": " + (p == null ? "ok" : p)); }).start();
+        }
+        if (i != null && i.getStringExtra("test_page") != null) {    // adb tests: open a page (e.g. "memoria")
+            String pg = i.getStringExtra("test_page");
+            i.removeExtra("test_page");
+            content.post(() -> show(pg));
         }
         if (i != null && i.getBooleanExtra(TestControl.EXTRA_PLAY, false)) {
             i.removeExtra(TestControl.EXTRA_PLAY);
@@ -1197,7 +1202,16 @@ public class LauncherActivity extends Activity {
             h.setPadding(0, dp(14), 0, dp(4));
             col.addView(h);
             if (g.equals(MemoriaSettings.CHEATS)) col.addView(note("The boosters here are the ones the in-game booster menu offers; Settings > Boosters turns that menu on."));
-            for (MemoriaSettings.Opt o : MemoriaSettings.inGroup(g)) col.addView(memoriaRow(ini, o));
+            for (MemoriaSettings.Opt o : MemoriaSettings.inGroup(g)) {
+                col.addView(memoriaRow(ini, o));
+                if (g.equals(MemoriaSettings.INTERFACE) && o.label.equals("Font")) {
+                    // a font of the player's own, e.g. for a translation mod's script (GitHub issue 81)
+                    ViewGroup fr = buttons();
+                    fr.addView(button("Add a font file...", v -> startActivityForResult(
+                            new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_FONT)));
+                    col.addView(fr);
+                }
+            }
         }
         ViewGroup r = buttons();
         r.addView(button("Edit Memoria.ini...", v -> editMemoriaIni()));
@@ -3137,6 +3151,24 @@ public class LauncherActivity extends Activity {
                     err = in == null ? "the file cannot be read" : FrameGen.install(in, install.files);
                 } catch (Exception e) { err = String.valueOf(e.getMessage()); }
                 losslessAdded(err);
+            }).start();
+            return;
+        }
+        if (req == PICK_FONT) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            Uri u = data.getData();
+            String name = displayName(u);
+            new Thread(() -> {
+                String err;
+                try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                    err = in == null ? "the file cannot be read" : FontList.add(in, name, new File(install.files, "fonts"));
+                } catch (Exception e) { err = String.valueOf(e.getMessage()); }
+                String done = err;
+                runOnUiThread(() -> {
+                    if (done == null && !isFinishing()) show("memoria");
+                    status.setText(done != null ? "Font not added: " + done
+                            : name + " added. Choose it in Font above; characters it lacks come from the device's fonts.");
+                });
             }).start();
             return;
         }

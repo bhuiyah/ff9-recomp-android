@@ -231,7 +231,8 @@ final class MemoriaSettings {
         cs.add(c("PlayStation", "Font.Enabled=1", "Font.Names=" + PSX_FONT));
         for (String n : FontList.names(userFonts)) cs.add(c(n, "Font.Enabled=1", "Font.Names=\"" + n + "\", \"Times Bold\""));
         return pick(INTERFACE, "Font", "The text font: the game's, the PlayStation's, or one of this device's fonts. "
-                + "Your own .ttf or .otf files go in the fonts folder next to the game folder.", cs.toArray(new Choice[0]));
+                + "Add your own .ttf or .otf with Add a font file below. Characters a font lacks (Thai, for one) "
+                + "are drawn with the device's fonts, as on the PC.", cs.toArray(new Choice[0]));
     }
 
     static boolean known(String g) { return Arrays.asList(GROUPS).contains(g); }

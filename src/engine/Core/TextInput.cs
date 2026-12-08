@@ -8,6 +8,8 @@
 //
 // FF9_TEST_NAMING=character (tests): opens the naming screen for that character (0 Zidane) once a
 // field has been playable for five seconds, as the field script's naming event does.
+// FF9_TEST_TEXT=text (tests): the first field selected gets that text as if typed (GitHub issue 81:
+// a Thai name drawn through the device's fonts).
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -48,9 +50,14 @@ public static class TextInput {
                 else ff9_text_close();
             }
             if (sel == null) return;
-            int n = ff9_text_take(buf, buf.Length);
-            if (n < 0) return;
-            string text = Encoding.UTF8.GetString(buf, 0, n);
+            string text;
+            string? test = testText;
+            if (testText != null) { text = testText; testText = null; }
+            else {
+                int n = ff9_text_take(buf, buf.Length);
+                if (n < 0) return;
+                text = Encoding.UTF8.GetString(buf, 0, n);
+            }
             // OK in the keyboard's box (a leading ) also confirms the name: tapping the
             // game's Confirm selected the field again instead (GitHub issue 6, a Fold)
             bool confirm = text.StartsWith('');
@@ -58,6 +65,12 @@ public static class TextInput {
             value!.SetValue(sel, text);
             Log.Info($"text field: \"{value.GetValue(sel)}\" from the keyboard{(confirm ? ", confirmed" : "")}");
             removeFocus?.Invoke(sel, null);
+            // the test text on the field's label as given (the name's validation keeps letters only,
+            // so it drops Thai's vowel and tone marks)
+            if (test != null && uiInput.GetField("mValue", F) is { } mv) {
+                mv.SetValue(sel, test);
+                uiInput.GetMethod("UpdateLabel", F, Type.EmptyTypes)?.Invoke(sel, null);
+            }
             if (confirm) ConfirmName();
         } catch (Exception e) {
             failed = true;
@@ -74,6 +87,7 @@ public static class TextInput {
         scene.GetType().GetMethod("OnConfirmButtonClick", F)?.Invoke(scene, null);
     }
 
+    static string? testText = Environment.GetEnvironmentVariable("FF9_TEST_TEXT");
     static readonly string? namingTest = Environment.GetEnvironmentVariable("FF9_TEST_NAMING");
     static long hudSince = -1;
     static bool namingDone;

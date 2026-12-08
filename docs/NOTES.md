@@ -1351,3 +1351,22 @@ The swirl stayed black. Three things, all needed:
   all upright. Chooser (2,668 presets), parameter sliders and the in-app pack download checked.
 - FF9_TEST_SLANG=1 (env.txt) keeps the diagnostics: GL version, the GL debug callback, and input/output
   pixels of the first three frames, in ff9.log.
+
+## Thai and other scripts: font fallback (1.0.14, GitHub #81)
+- A Thai translation drew nothing: the game's font (TBUDGoStd-Bold) has no Thai and a dynamic NFont only
+  drew from its own file. On the PC Unity's dynamic fonts fall back to Windows' fonts for a character
+  they lack. NFont.Pick now looks in the font, then its other [Font] Names (Internal_CreateDynamicFont
+  loads all of them; the first draws), then DeviceFonts: files/fonts first, then /system/fonts and
+  /product/fonts, regular weights first. FontFile.Covers reads only a file's table directory and cmap,
+  so a font is loaded whole only when it has the character; characters no font has are remembered.
+  Control characters, surrogates and the private use area are left to the font itself.
+  FF9_TEST_NO_FONT_FALLBACK=1 turns it off. Font.HasCharacter counts the fallbacks.
+- Launcher: FontList lists fonts with the letters of other scripts too (Thai, Greek, Cyrillic, Arabic,
+  Hebrew, Indic, CJK, Hangul...), not only those with 'A' and 'a'; "Add a font file..." under Font copies
+  a .ttf/.otf into files/fonts (checked with FontList.usable). Launcher test extra: --es test_page memoria.
+- FF9_TEST_TEXT=text (env.txt): the first text field selected gets that text, also as its raw value past
+  the field's own validation (the naming screen keeps letters only and drops Thai's vowel and tone marks).
+- Thor: FF9_TEST_NAMING=0 + FF9_TEST_TEXT drew "ซีดาน ภาษาไทย ที่นี่" in the game's font with Thai from
+  NotoSansThai-Regular, marks above and below in place; with a font added through the picker
+  (files/fonts) that one drew the Thai instead. No shaping (GSUB/GPOS): Thai works because its fonts
+  place marks by their own outlines; scripts that need shaping (Arabic, Indic) will draw unjoined.

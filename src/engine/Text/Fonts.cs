@@ -23,6 +23,9 @@ public sealed class NFont : NObject {
     public string[] Names = Array.Empty<string>();
     public UObject[] Fallbacks = Array.Empty<UObject>();
     public FontFile? File;
+    /// The font's other names that loaded (Unity: fontNames after the first), asked for a
+    /// character the first one lacks, before the device's fonts (DeviceFonts).
+    public readonly List<FontFile> More = new();
     public bool Dynamic => Data != null && Data.Length > 0 || File != null;
 
     // atlas
@@ -50,9 +53,9 @@ public sealed class NFont : NObject {
         if (File == null || size <= 0) return false;
         if (Glyphs.ContainsKey((ch, size, style))) return true;
         EnsureAtlas();
-        int g = File.Glyph(ch);
+        var (ff, g) = Pick(ch);
         float scale = size;
-        var bmp = File.Render(g, scale, out int w, out int h, out int left, out int top);
+        var bmp = ff.Render(g, scale, out int w, out int h, out int left, out int top);
         int pad = 1;
         if (penX + w + pad >= Atlas!.Width) { penX = 1; penY += rowH + pad; rowH = 0; }
         if (penY + h + pad >= Atlas.Height) {
@@ -67,7 +70,7 @@ public sealed class NFont : NObject {
             for (int c = 0; c < w; c++) Atlas.Pixels![(ty * Atlas.Width + penX + c) * 4 + 3] = bmp[r * w + c];
         }
         Atlas.Dirty = true;
-        float adv = File.Advance(g) * size / (float)File.UnitsPerEm;
+        float adv = ff.Advance(g) * size / (float)ff.UnitsPerEm;
         if ((style & FontStyle.Bold) != 0) adv += 1;
         var ci = new CharacterInfo();
         ci.index = ch;
@@ -89,6 +92,17 @@ public sealed class NFont : NObject {
         rowH = Math.Max(rowH, h);
         return true;
     }
+
+    /// The file that draws ch: this font, its other names, then the device's fonts, as Unity's
+    /// dynamic fonts fall back to the system's for a character they lack (Thai, GitHub issue 81).
+    public (FontFile file, int glyph) Pick(char ch) {
+        if (File!.Has(ch)) return (File, File.Glyph(ch));
+        foreach (var m in More) if (m.Has(ch)) return (m, m.Glyph(ch));
+        if (DeviceFonts.For(ch) is { } d) return (d, d.Glyph(ch));
+        return (File, 0);
+    }
+
+    public bool Has(char ch) => File != null && (File.Has(ch) || More.Any(m => m.Has(ch)) || DeviceFonts.For(ch) != null);
 
     static readonly FieldInfo? ascentField = typeof(CharacterInfo).GetField("ascent", BindingFlags.Instance | BindingFlags.NonPublic);
     static void SetAscent(ref CharacterInfo ci, int a) { object box = ci; ascentField?.SetValue(box, a); ci = (CharacterInfo)box; }
@@ -203,13 +217,14 @@ public static class Fonts {
     [Icall("UnityEngine.Font::Internal_CreateDynamicFont")]
     static void CreateDynamic(Font f, string[] names, int size) {
         var n = Registry.Add(new NFont { Name = names?.FirstOrDefault() ?? "", Names = names ?? Array.Empty<string>(), FontSizeF = size }, f);
-        // a font of the device's (Memoria's [Font] Names, GitHub issue 36), the first that loads
+        // fonts of the device's (Memoria's [Font] Names, GitHub issue 36): the first that loads
+        // draws, the others fill in the characters it lacks (issue 81)
         foreach (var name in names ?? Array.Empty<string>()) {
             if (!OSFontFiles().TryGetValue(name, out var path)) continue;
             try {
-                n.File = new FontFile(System.IO.File.ReadAllBytes(path));
-                Log.Info($"font '{name}' from {path}: {n.File.NumGlyphs} glyphs, {n.File.UnitsPerEm} units/em");
-                break;
+                var ff = new FontFile(System.IO.File.ReadAllBytes(path));
+                if (n.File == null) n.File = ff; else n.More.Add(ff);
+                Log.Info($"font '{name}' from {path}: {ff.NumGlyphs} glyphs, {ff.UnitsPerEm} units/em");
             } catch (Exception e) { Log.Warn($"font '{name}' ({path}): {e.Message}"); }
         }
         // otherwise the first loaded dynamic font's outlines
@@ -222,7 +237,7 @@ public static class Fonts {
     // player's in files/fonts (next to the game folder), each called by its file name without the
     // extension (the launcher's FontList.java lists the same; .ttc collections are left out).
     static Dictionary<string, string>? osFonts;
-    static Dictionary<string, string> OSFontFiles() {
+    internal static Dictionary<string, string> OSFontFiles() {
         if (osFonts != null) return osFonts;
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
         var dirs = new List<string>();
@@ -264,7 +279,7 @@ public static class Fonts {
     }
 
     [Icall("UnityEngine.Font::set_material")] static void SetMaterial(Font f, Material m) => F(f).MaterialObj = m;
-    [Icall("UnityEngine.Font::HasCharacter")] static bool HasCharacter(Font f, char c) { var x = F(f); return x.File?.Has(c) ?? x.BakedChars.Any(b => b.index == c); }
+    [Icall("UnityEngine.Font::HasCharacter")] static bool HasCharacter(Font f, char c) { var x = F(f); return x.File != null ? x.Has(c) : x.BakedChars.Any(b => b.index == c); }
     [Icall("UnityEngine.Font::get_fontNames")] static string[] Names(Font f) => F(f).Names;
     [Icall("UnityEngine.Font::set_fontNames")] static void SetNames(Font f, string[] n) => F(f).Names = n;
     [Icall("UnityEngine.Font::get_characterInfo")] static CharacterInfo[] GetChars(Font f) => F(f).BakedChars;
@@ -302,5 +317,54 @@ public static class Fonts {
         }
         foreach (var b in x.BakedChars) if (b.index == ch) { info = b; return true; }
         return false;
+    }
+}
+
+/// The device's fonts as a fallback for characters a dynamic font lacks, as Unity's dynamic fonts
+/// use the system's (on the PC, Windows' fonts draw a Thai translation in the game's font; GitHub
+/// issue 81). The player's fonts (files/fonts) come first, then Android's, regular weights before
+/// the others. A font is read whole only when its cmap has the character asked for; characters no
+/// font has are remembered.
+public static class DeviceFonts {
+    static readonly List<FontFile> loaded = new();
+    static readonly HashSet<int> none = new();
+    static readonly HashSet<string> tried = new(StringComparer.Ordinal);
+    static List<string>? candidates;
+    static readonly bool off = Environment.GetEnvironmentVariable("FF9_TEST_NO_FONT_FALLBACK") != null;
+
+    public static FontFile? For(int ch) {
+        // control characters, surrogates and the private use area (Memoria's icon codes) stay the font's own
+        if (off || ch < 0x20 || ch >= 0xD800 && ch <= 0xF8FF) return null;
+        foreach (var f in loaded) if (f.Has(ch)) return f;
+        if (none.Contains(ch)) return null;
+        foreach (var p in Candidates()) {
+            if (tried.Contains(p) || !FontFile.Covers(p, ch)) continue;
+            tried.Add(p);
+            try {
+                var f = new FontFile(System.IO.File.ReadAllBytes(p));
+                if (!f.Has(ch)) continue;
+                loaded.Add(f);
+                Log.Info($"font fallback for U+{ch:X4}: {p} ({f.NumGlyphs} glyphs)");
+                return f;
+            } catch (Exception e) { Log.Warn($"font fallback {p}: {e.Message}"); }
+        }
+        none.Add(ch);
+        return null;
+    }
+
+    static readonly string[] styles = { "Bold", "Italic", "Light", "Thin", "Medium", "Black", "Heavy", "SemiBold", "Condensed", "Mono", "Display" };
+    static List<string> Candidates() {
+        if (candidates != null) return candidates;
+        string? user = Environment.GetEnvironmentVariable("FF9_GAME") is { } game && System.IO.Path.GetDirectoryName(game) is { } files
+            ? System.IO.Path.Combine(files, "fonts") + "/" : null;
+        var all = Fonts.OSFontFiles();
+        // the player's first, then regular weights (NotoSansThai-Regular before NotoSansThai-Bold)
+        candidates = all.Values
+            .Select((p, i) => (p, i, n: System.IO.Path.GetFileNameWithoutExtension(p)))
+            .OrderBy(t => user != null && t.p.StartsWith(user, StringComparison.Ordinal) ? 0 : 1)
+            .ThenBy(t => t.n.Contains("Regular") || !styles.Any(s => t.n.Contains(s)) ? 0 : 1)
+            .ThenBy(t => t.i)
+            .Select(t => t.p).ToList();
+        return candidates;
     }
 }

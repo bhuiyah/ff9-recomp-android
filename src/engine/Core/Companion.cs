@@ -33,7 +33,7 @@ public static class Companion {
             try {
                 if (cmd >= NAV_SELECT) { BattleSelect((cmd - NAV_SELECT) / 10000, cmd % 10000); continue; }
                 if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
-                if (cmd == CMD_LOAD) { TestLoad.LoadAutosaveNow(); continue; }
+                if (cmd == CMD_LOAD) { TestLoad.LoadFromPanel(); continue; }
                 if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
                 if (cmd < 0 || cmd >= BoosterOf.Length || BoosterOf[cmd] < 0) continue;
                 int type = BoosterOf[cmd];

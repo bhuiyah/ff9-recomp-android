@@ -134,6 +134,7 @@ public static class TestLoad {
         TestFields();
         TestSave();
         TestQuadMist();
+        PanelLoadTick();
         if (autoload && !autoloadDone) {
             if (Player.LastSceneLoaded != "Title") titleSince = -1;
             else if (titleSince < 0) titleSince = Clock.Frame;
@@ -162,7 +163,110 @@ public static class TestLoad {
         } catch (Exception e) { Log.Warn("test load failed: " + e); }
     }
 
-    /// The panels' Load: Memoria's autosave (a save state put there by the app) loaded now, in game.
+    // The panels' Load in game (GitHub #83): the game only ever loads from the title, a clean scene.
+    // Loaded over a running field or world map, the old scene's state stayed (player control off, so
+    // the panels dimmed; the menu blocked; the moogle's hand pointer tied to the old scene; an
+    // EventEngine.ProcessEvents exception). So it goes back to the title first, as Memoria's soft
+    // reset does (UIKeyTrigger), and loads there once the title is up, as FF9_AUTOLOAD does.
+    static bool panelLoad;
+    static long panelTitleSince = -1;
+
+    /// The panels' Load: Memoria's autosave (a save state put there by the app), from the title.
+    public static void LoadFromPanel() {
+        if (Player.LastSceneLoaded == "Title") { LoadAutosaveNow(); return; }
+        if (panelLoad) return;
+        panelLoad = true;
+        panelTitleSince = -1;
+        Log.Info("panel: back to the title to load the autosave");
+        SoftReset();
+    }
+
+    static void PanelLoadTick() {
+        if (!panelLoad) return;
+        if (Player.LastSceneLoaded != "Title") { panelTitleSince = -1; return; }
+        if (panelTitleSince < 0) { panelTitleSince = Clock.Frame; return; }
+        if (Clock.Frame - panelTitleSince < 120) return;
+        panelLoad = false;
+        try { LoadAutosaveNow(); } catch (Exception e) { Log.Warn("panel load failed: " + e); }
+    }
+
+    // Memoria's soft reset (Assembly-CSharp/Global/UI/UIKey/UIKeyTrigger.cs), step by step through
+    // reflection; a step this Memoria doesn't have is skipped.
+    static void SoftReset() {
+        object? ui = Inst("PersistenSingleton`1", "UIManager");
+        Type uiT = T("UIManager");
+        void Step(string what, Action a) { try { a(); } catch (Exception e) { Log.Info($"soft reset: {what}: {(e.InnerException ?? e).Message}"); } }
+        Step("world map", () => {
+            if (Member(ui, "UnityScene")?.ToString() != "World") return;
+            var hud = Member(ui, "WorldHUDScene");
+            if (hud is UnityEngine.Object o && o == null || hud == null) return;
+            foreach (var n in new[] { "MiniMapPanel", "FullMapPanel", "MapButtonGameObject" })
+                (Member(hud, n) as UnityEngine.GameObject)?.SetActive(false);
+            if (Member(hud, "CurrentState")?.ToString() == "FullMap") Call(hud, "OnKeySelect", (object?)null);
+            Call(hud, "ClearFullMapLocations");
+            Call(Member(uiT, "Input"), "ResetKeyCode");
+            Set(T("EIcon"), "IsProcessingFIcon", true);
+            object? ee = Inst("PersistenSingleton`1", "EventEngine");
+            Call(ee, "SetUserControl", true);
+            Call(Member(ee, "eBin"), "setVarManually", 9173, 0);
+            Call(Inst("Singleton`1", "BubbleUI"), "SetGameObjectActive", false);
+            Call(ui, "SetPlayerControlEnable", true, null);
+            Call(ui, "SetMenuControlEnable", true);
+            Set(T("ff9"), "w_naviMode", 0);
+        });
+        Step("dialogs", () => Call(Member(ui, "Dialogs"), "PauseAllDialog", true));
+        Step("HUD", () => Call(ui, "HideAllHUD"));
+        Step("dialog manager", () => Call(Inst("Singleton`1", "DialogManager"), "CloseAll"));
+        Step("buttons", () => Call(T("ButtonGroupState"), "DisableAllGroup", true));
+        Step("battle menu", () => Call(Member(uiT, "Battle"), "FF9BMenu_EnableMenu", false));
+        Step("pause", () => {
+            if (Member(ui, "IsPause") is true) Call(Call(ui, "GetSceneFromState", Member(ui, "State")), "OnKeyPause", (object?)null);
+        });
+        Step("battle", () => Set(Member(Member(typeof(FF9StateSystem), "Battle"), "FF9Battle"), "btl_seq", 1));
+        Step("auto battle", () => Call(Member(uiT, "Battle"), "DisableAutoBattle"));
+        Step("event HUD", () => Call(T("EventHUD"), "Cleanup"));
+        Step("pad mask", () => Call(T("EventInput"), "ClearPadMask"));
+        Step("timer", () => Call(T("TimerUI"), "SetEnable", false));
+        var sd = T("Assets.Scripts.Common.SceneDirector");
+        Step("fade colour", () => {
+            var m = Array.Find(sd.GetMethods(F), x => x.Name == "FadeEventSetColor" && x.GetParameters().Length == 2)!;
+            var colour = m.GetParameters()[1].ParameterType == typeof(UnityEngine.Color32) ? (object)new UnityEngine.Color32(0, 0, 0, 255) : UnityEngine.Color.black;
+            m.Invoke(null, new[] { Enum.Parse(m.GetParameters()[0].ParameterType, "Sub"), colour });
+        });
+        var replace = Array.Find(sd.GetMethods(F), m => m.Name == "Replace" && m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == typeof(string))!;
+        replace.Invoke(null, new object[] { "Title", Enum.Parse(replace.GetParameters()[1].ParameterType, "FadeOutToBlack_FadeIn"), true });
+    }
+
+    static object? Inst(string generic, string type) =>
+        typeof(FF9StateSystem).Assembly.GetType(generic)?.MakeGenericType(T(type)).GetProperty("Instance", F)?.GetValue(null);
+
+    static object? Member(object? on, string name) {
+        if (on == null) return null;
+        var t = on as Type ?? on.GetType();
+        object? target = on is Type ? null : on;
+        if (t.GetProperty(name, F) is { } p) return p.GetValue(target);
+        return t.GetField(name, F)?.GetValue(target);
+    }
+
+    static void Set(object? on, string name, object value) {
+        if (on == null) return;
+        var t = on as Type ?? on.GetType();
+        object? target = on is Type ? null : on;
+        if (t.GetField(name, F) is { } f) f.SetValue(target, Convert.ChangeType(value, f.FieldType));
+        else if (t.GetProperty(name, F) is { } p) p.SetValue(target, Convert.ChangeType(value, p.PropertyType));
+        else throw new MissingMemberException(t.Name, name);
+    }
+
+    static object? Call(object? on, string name, params object?[] args) {
+        if (on == null) return null;
+        var t = on as Type ?? on.GetType();
+        object? target = on is Type ? null : on;
+        var m = Array.Find(t.GetMethods(F), x => x.Name == name && x.GetParameters().Length == args.Length && (target != null || x.IsStatic))
+            ?? throw new MissingMethodException(t.Name, name);
+        return m.Invoke(target, args);
+    }
+
+    /// Memoria's autosave (a save state put there by the app) loaded now.
     public static void LoadAutosaveNow() {
         object ser = typeof(FF9StateSystem).GetProperty("Serializer", F)!.GetValue(null)!;
         var load = Array.Find(ser.GetType().GetMethods(F), m => m.Name == "Autoload" && m.GetParameters().Length == 2)!;

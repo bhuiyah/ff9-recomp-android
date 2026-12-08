@@ -1460,3 +1460,17 @@ The swirl stayed black. Three things, all needed:
   (header, tabs, enemy tiles, party, deck) on the Auto tab; Close still shrinks it for that
   battle. Set when a battle starts (a test battle starts already in battle). Thor: on, battle 336
   opened full with the same grid.
+
+## The panels' Load goes through the title; the panels' window skin at full alpha (1.0.19, GitHub #83)
+- The panels' Load (GameActivity.loadLatestFromPanel -> CMD_LOAD) called Serializer.Autoload over the
+  running field or world map. The game only ever loads from the title, so the old scene's state stayed:
+  player control off (panels dimmed), the menu blocked (the panels' Menu did nothing), the moogle's hand
+  pointer tied to the old scene, and an EventEngine.ProcessEvents NullReferenceException right after.
+  TestLoad.LoadFromPanel now runs Memoria's soft reset (UIKeyTrigger's steps through reflection, each
+  skipped if this Memoria lacks it: this one has no DialogManager.CloseAll and FadeEventSetColor takes a
+  Color32), goes to the title and loads the autosave 120 frames after the title is up (as FF9_AUTOLOAD).
+  On the title itself it loads at once. Thor: world map -> Load -> title -> field, panels lit, no
+  exception, the panels' Menu opens the menu with its hand.
+- CompanionView.window drew the skin's BitmapShader with `fill`, whose alpha is whatever the last draw
+  left (the dim's, a highlight's): the header and windows came out black or grey from frame to frame.
+  It sets fill opaque first.

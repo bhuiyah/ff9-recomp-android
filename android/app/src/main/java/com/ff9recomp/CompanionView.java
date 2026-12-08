@@ -1733,6 +1733,10 @@ public class CompanionView extends View {
         m.setScale(u * 1.4f, u * 1.4f);
         m.postTranslate(r.left, r.top);
         skinShader.setLocalMatrix(m);
+        // opaque: a shader is drawn at the paint's alpha, and fill keeps whatever the last draw set
+        // (the dim's, a pressed highlight's), so the skin came out black or grey from frame to
+        // frame (GitHub #83)
+        fill.setColor(Color.WHITE);
         fill.setShader(skinShader);
         float in = 6 * u;
         c.drawRoundRect(r.left + in, r.top + in, r.right - in, r.bottom - in, 8 * u, 8 * u, fill);

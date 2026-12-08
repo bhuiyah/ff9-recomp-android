@@ -93,8 +93,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         // the on-screen pad (Settings > Touch controls: Auto shows it when no controller is connected)
         // Settings > Hotkeys: a button of the player's own for each hotkey (GitHub #51)
-        for (int i = 0; i < HOTKEYS.length; i++) hotkeyCode[i] = prefs.getInt(HOTKEYS[i], 0);
-        buttonMap = ButtonMap.read(prefs);
         touchMode = prefs.getInt("touch_controls", 0);
         Haptics.setMode(Haptics.saved(prefs));   // Vibrate when pressed (as FF7Recomp's GitHub #98)
         if (touchMode != 2) {
@@ -118,6 +116,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             fpsView.setPadding(16, 8, 16, 8);
             root.addView(fpsView, new android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP | android.view.Gravity.END));
         }
+        readControls(prefs);
         rumble = prefs.getInt("rumble", 1);
         crt = prefs.getBoolean("crt_filter", false);
         arrange((portrait || side) && isTall());
@@ -1079,7 +1078,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void send() {
         // the controller's own buttons, as Settings > Buttons has them
         int[] pad = ButtonMap.apply(buttonMap, buttons | testPhysical, Math.max(lt, keyLt), Math.max(rt, keyRt));
-        int all = pad[0] | dpad | testButtons | keyButtons | touchButtons;
+        int all = pad[0] | dpad | testButtons | keyButtons | touchButtons | backButtons;
         // Select+Start together is ours (leave the game): the game sees neither while both are held
         int toGame = panelKey(all);
         if ((all & (START | BACK)) == (START | BACK)) toGame &= ~(START | BACK);
@@ -1201,23 +1200,71 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static final String[] HOTKEYS = { "hk_speed", "hk_keep", "hk_guide", "hk_quit" };
     private final int[] hotkeyCode = new int[HOTKEYS.length];
 
+    /** What the on-screen pad writes under a button that does a hotkey (TouchControls.setHotkeys). */
+    static final String[] HOTKEY_SHORT = { "Speed", "Save", "Screen", "Leave" };
+
     private boolean hotkey(KeyEvent e) {
         int code = e.getKeyCode();
         if (code == 0) return false;
         int which = -1;
         for (int i = 0; i < hotkeyCode.length; i++) if (hotkeyCode[i] == code) { which = i; break; }
         if (which < 0) return false;
-        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) hotkeyAction(which, true);
+        else if (e.getAction() == KeyEvent.ACTION_UP) hotkeyAction(which, false);
+        return true;
+    }
+
+    /** A hotkey's button went down or up: the controller's (hotkey) or the on-screen pad's (GitHub #82). */
+    private void hotkeyAction(int which, boolean down) {
         if (which == 3) {                       // leave the game: held for a second, as Select+Start
-            if (down && e.getRepeatCount() == 0) ui.postDelayed(askQuit, 1000);
-            else if (e.getAction() == KeyEvent.ACTION_UP) ui.removeCallbacks(askQuit);
-            return true;
+            if (down) ui.postDelayed(askQuit, 1000); else ui.removeCallbacks(askQuit);
+            return;
         }
-        if (!down || e.getRepeatCount() != 0) return true;
-        Log.i(TAG, "hotkey " + HOTKEYS[which] + " (" + KeyEvent.keyCodeToString(code) + ")");
+        if (!down) return;
+        Log.i(TAG, "hotkey " + HOTKEYS[which] + " (" + KeyEvent.keyCodeToString(hotkeyCode[which]) + ")");
         if (which == 0) commandFromPanel(1);
         else if (which == 1) keepState();
         else toggleGuide();
+    }
+
+    /** The controls' settings: at the start, and again whenever the game comes back in front, since
+     *  the launcher (its own process) can change them while the game keeps running, and Play then only
+     *  brings the running game back (GitHub #82: a hotkey set that way did nothing). MODE_MULTI_PROCESS
+     *  reads the file again when the launcher's process changed it. */
+    @SuppressWarnings("deprecation")
+    private void readControls(android.content.SharedPreferences prefs) {
+        if (prefs == null) prefs = getSharedPreferences("launcher", MODE_MULTI_PROCESS);
+        for (int i = 0; i < HOTKEYS.length; i++) hotkeyCode[i] = prefs.getInt(HOTKEYS[i], 0);
+        buttonMap = ButtonMap.read(prefs);
+        // Swap confirm and cancel is Memoria's (Memoria.ini, read when the game starts): as it started
+        if (!resumedOnce) swapConfirm = prefs.getBoolean("swap_confirm", false);
+        if (touch != null) {
+            touch.setHotkeys(hotkeyCode, HOTKEY_SHORT, this::hotkeyAction);
+            touch.setSwap(swapConfirm);
+            touch.setSpeedOnly(prefs.getBoolean("speed_only", false));
+        }
+    }
+
+    private boolean swapConfirm, resumedOnce;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (resumedOnce) readControls(null);
+        resumedOnce = true;
+    }
+
+    // ---- Android's Back (the navigation bar's button or the back gesture, GitHub #82): the game's
+    // cancel, as the touch pad's B. A controller's own Back/View button stays Select (bit()).
+    private int backButtons;
+
+    private boolean systemBack(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
+        if ((e.getSource() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0 || isGamepad(e.getDevice())) return false;
+        int cancel = swapConfirm ? B : A;   // XInput A is FF9's cancel; Swap confirm and cancel turns it round
+        if (e.getAction() == KeyEvent.ACTION_DOWN) backButtons = cancel;
+        else if (e.getAction() == KeyEvent.ACTION_UP) backButtons = 0;
+        send();
         return true;
     }
 
@@ -1257,7 +1304,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void askQuit() {
         quitHeld = false;
         if (isFinishing() || (quitDialog != null && quitDialog.isShowing())) return;
-        buttons = dpad = testButtons = 0;
+        buttons = dpad = testButtons = backButtons = 0;
         lt = rt = keyLt = keyRt = 0;
         nativePad(0, 0, 0, lx, ly, rx, ry);
         quitDialog = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -1322,6 +1369,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         if (hotkey(e)) return true;
+        if (systemBack(e)) return true;
         InputDevice dev = e.getDevice();
         if (dev != null && !dev.isVirtual() && !isGamepad(dev) && dev.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
             int kb = keyboardBit(e.getKeyCode());

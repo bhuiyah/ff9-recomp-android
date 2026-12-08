@@ -106,8 +106,13 @@ public class CompanionView extends View {
     private final List<Hit> hits = new ArrayList<>();
     private Hit pressed;
 
-    private static final String[] DECK = { "Menu", "Save", "Load", "Speed", "Battles", "Battle+" };
-    private static final int[] DECK_CMD = { CMD_MENU, CMD_SAVE, CMD_LOAD, CMD_SPEED, CMD_BATTLES, CMD_BPLUS };
+    private static final String[] DECK_ALL = { "Menu", "Save", "Load", "Speed", "Battles", "Battle+" };
+    /** Settings > Game > Speed only (GitHub #82): no No battles, Battle assist or 9999 damage anywhere. */
+    private static final String[] DECK_SPEED_ONLY = { "Menu", "Save", "Load", "Speed" };
+    private final boolean speedOnly;
+    private final String[] DECK;
+    private final int[] DECK_CMD;
+    private static final int[] DECK_CMD_ALL = { CMD_MENU, CMD_SAVE, CMD_LOAD, CMD_SPEED, CMD_BATTLES, CMD_BPLUS };
     private boolean deck;
     private int tab;
     private boolean partyHidden;
@@ -165,6 +170,9 @@ public class CompanionView extends View {
         setHapticFeedbackEnabled(true);
         prefs = Settings.prefs(c);
         deck = prefs.getBoolean("bottom_buttons", true);
+        speedOnly = prefs.getBoolean("speed_only", false);
+        DECK = speedOnly ? DECK_SPEED_ONLY : DECK_ALL;
+        DECK_CMD = speedOnly ? java.util.Arrays.copyOf(DECK_CMD_ALL, DECK_SPEED_ONLY.length) : DECK_CMD_ALL;
         dimOn = prefs.getBoolean("panel_dim", true);   // Settings > Screens (GitHub issue 16)
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
@@ -1510,9 +1518,10 @@ public class CompanionView extends View {
         // the four boosters
         String[] names = { "High speed", "No battles", "Battle assist", "9999 damage" };
         int[] cmds = { CMD_SPEED, CMD_BATTLES, CMD_BPLUS, CMD_DMG };
-        int bcols = narrow() ? 1 : 2;
+        int nb = speedOnly ? 1 : 4;     // Speed only: just High speed
+        int bcols = narrow() || nb == 1 ? 1 : 2;
         float bw = (in.width() - 12 * u * (bcols - 1)) / bcols, bh = 70 * u;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < nb; i++) {
             float x = in.left + (i % bcols) * (bw + 12 * u), by = y + (i / bcols) * (bh + 12 * u);
             RectF r = new RectF(x, by, x + bw, by + bh);
             boolean on = isOn(cmds[i]);
@@ -1528,7 +1537,7 @@ public class CompanionView extends View {
             label(c, on ? "ON" : "OFF", lx + lw + 14 * u, r.centerY() + 9 * u, 22 * u, on ? GOLD : TEXT, Paint.Align.LEFT);
             hits.add(new Hit(r, H_CMD, cmds[i]));
         }
-        y += (4 / bcols) * (bh + 12 * u) + 4 * u;
+        y += ((nb + bcols - 1) / bcols) * (bh + 12 * u) + 4 * u;
 
         // the counters
         JSONObject k = state.optJSONObject("counters");

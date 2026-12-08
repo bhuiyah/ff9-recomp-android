@@ -1400,3 +1400,29 @@ The swirl stayed black. Three things, all needed:
   and cleared the setting; "Move the mods to the SD card" with the real 15.7 GB of mods stopped
   with "not enough free space: ... 1.2 GB free there" and moved nothing. Without a mods folder,
   Moguri HD as before.
+
+## 2026-12-08: 1.0.16 -- touch controls and hotkeys (GitHub #82)
+- Hotkeys set while the game kept running did nothing: the game's process (":game") read the launcher's
+  settings once, and Play only brings the running game back (singleTask). GameActivity.readControls
+  now runs in onCreate and again in onResume with MODE_MULTI_PROCESS (re-reads the file the launcher's
+  process wrote): hotkeys, Settings > Buttons, the pad's hotkeys and Speed only. Swap confirm and
+  cancel stays as the game started (Memoria reads SwapConfirmCancel from Memoria.ini at start).
+- Hotkeys on the touch pad: TouchControls.setHotkeys maps each on-screen button to its Android key
+  code (L1/R1/L2/R2/L3/R3/X/Y/SELECT/START); a button whose code is a hotkey's does the hotkey
+  (GameActivity.hotkeyAction, shared with the controller's) and the game doesn't get it; it shows the
+  hotkey's short name under its own. Settings > Hotkeys' dialog lists those buttons to pick without a
+  controller; picking L3/R3 turns on the pad's extras (touch_extra).
+- Android's Back (nav bar button or gesture: a KEYCODE_BACK not from a gamepad/joystick source) is the
+  game's cancel, as the pad's B (XInput A; XInput B with Swap confirm and cancel). A controller's own
+  Back/View stays Select.
+- A and B's OK / Back labels follow Swap confirm and cancel.
+- Settings > Game > Speed only (no cheats), "speed_only": the second screen's deck is Menu, Save,
+  Load, Speed; Extras shows only High speed; the pad's BOOST is a SPEED button (one tap = High speed,
+  lit while on). The deck and Extras change at the next game start (CompanionView reads it once).
+- The game's controller config (Config > Controls > Custom, ConfigUI group "Config.Controller") only
+  leaves on Pause, i.e. Start ("Press [Start] to exit": the icon is the 360's Start, not Select);
+  the pad's START does it on the Thor. Nothing changed there.
+- Thor: touch L3 with hk_speed=THUMBL set while the game ran, back through Home + launcher: logcat
+  "hotkey hk_speed (KEYCODE_BUTTON_THUMBL)", Speed toggled once (Memoria's own L3BindCheat didn't
+  also fire); `input keyevent KEYCODE_BUTTON_THUMBL` the same; KEYCODE_BACK closed the main menu
+  and the controller config; labels B "OK" / A "Back" with the swap; deck and Extras with Speed only.

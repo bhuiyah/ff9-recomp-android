@@ -56,6 +56,8 @@ final class Settings {
         // as FF8Recomp 0.2.12 (its GitHub #18): 1.5x for "fast but playable"
         new Option("speed_steps", "Speed button", "What the Speed button (the panels', the touch BOOST row's, Select + R2) does. On / off uses the speed-up booster's speed above.", 0,
                 "On / off", "1.5×, 2×, 3×", "1.5× on / off"),
+        // GitHub #82: for players who don't want the cheats in the way
+        new Option("speed_only", "Speed only (no cheats)", "No battles, Battle assist and 9999 damage aren't offered: the second screen's buttons and its Extras tab keep only Speed, and the touch pad's BOOST becomes a Speed button.", 0),
         new Option("boosters", "Boosters", "The game's own boosters: High Speed, Battle Assistance, No Encounters and more (in-game menu).", 1),
         new Option("turbo_dialog", "Fast dialog", "Holding confirm speeds text along.", 1),
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),

@@ -700,7 +700,7 @@ public class LauncherActivity extends Activity {
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps", "launcher_rotation" },
-        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "turbo_dialog" },
+        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
@@ -819,7 +819,8 @@ public class LauncherActivity extends Activity {
                 + "  L1: on two-screen devices, the guide or the party panels on the second screen\n"
                 + "  Start (hold for a second): leave the game\n"
                 + "Keyboard: arrows or WASD move, Enter confirm, Esc cancel, Tab menu, Q/E L1/R1, Backslash Select, P Start."));
-        col.addView(note("Or give a hotkey a button of its own, such as one the game doesn't use (C, Z, L3, R3...). That button then does only the hotkey."));
+        col.addView(note("Or give a hotkey a button of its own, such as one the game doesn't use (C, Z, L3, R3...). That button then does only the hotkey. "
+                + "Playing on the touch screen: pick the button from the list instead, and the on-screen pad's button of that name does the hotkey (it shows the hotkey's name)."));
         ViewGroup hkb = buttons();
         hotkeyLabels.clear();
         for (int i = 0; i < GameActivity.HOTKEYS.length; i++) hkb.addView(hotkeyButton(i));
@@ -1146,6 +1147,26 @@ public class LauncherActivity extends Activity {
         return n.replace('_', ' ');
     }
 
+    // the buttons the hotkey dialog lists, for the on-screen pad (GitHub #82)
+    private static final String[] HOTKEY_PICK_NAMES = { "L3", "R3", "L1", "R1", "L2", "R2", "X", "Y", "SELECT", "START" };
+    private static final int[] HOTKEY_PICK_CODES = { KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START };
+
+    private void setHotkey(int i, int code) {
+        android.content.SharedPreferences.Editor ed = Settings.prefs(this).edit();
+        for (String other : GameActivity.HOTKEYS) if (Settings.prefs(this).getInt(other, 0) == code) ed.putInt(other, 0);
+        ed.putInt(GameActivity.HOTKEYS[i], code);
+        // L3 and R3 are on the on-screen pad with its extras (On-screen controls > Right stick, L3 and R3)
+        boolean extras = (code == KeyEvent.KEYCODE_BUTTON_THUMBL || code == KeyEvent.KEYCODE_BUTTON_THUMBR)
+                && !Settings.prefs(this).getBoolean("touch_extra", false);
+        if (extras) ed.putBoolean("touch_extra", true);
+        ed.apply();
+        status.setText(HOTKEY_NAMES[i] + ": " + keyName(code) + ". That button (the controller's and the on-screen pad's) now does only this in game."
+                + (extras ? " L3 and R3 are now on the on-screen pad (with the right stick: hide it in Buttons shown)." : ""));
+        for (Runnable r : hotkeyLabels) r.run();
+    }
+
     /** Settings > Hotkeys: press the button to use for one hotkey (GitHub #51). The dialog's own
      *  buttons are driven with the D-pad and A/B, so those can't be picked. */
     private Button hotkeyButton(int i) {
@@ -1156,9 +1177,11 @@ public class LauncherActivity extends Activity {
             b[0].setText(HOTKEY_NAMES[i] + ": " + (code == 0 ? "none" : keyName(code)));
         };
         b[0] = button("", v -> {
+            // without a controller (GitHub #82): pick the button from the list; the on-screen pad's
+            // button of that name does the hotkey too
             AlertDialog d = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle(HOTKEY_NAMES[i])
-                    .setMessage("Press the controller button to use for this (not the D-pad, A or B).")
+                    .setTitle(HOTKEY_NAMES[i] + ": press a controller button (not the D-pad, A or B), or pick one")
+                    .setItems(HOTKEY_PICK_NAMES, (x, w) -> setHotkey(i, HOTKEY_PICK_CODES[w]))
                     .setPositiveButton("None", (x, w) -> { Settings.prefs(this).edit().putInt(key, 0).apply(); label.run(); })
                     .setNegativeButton("Cancel", null)
                     .show());
@@ -1172,12 +1195,8 @@ public class LauncherActivity extends Activity {
                         return false;
                 }
                 if (e.getAction() != KeyEvent.ACTION_UP) return true;
-                android.content.SharedPreferences.Editor ed = Settings.prefs(this).edit();
-                for (String other : GameActivity.HOTKEYS) if (Settings.prefs(this).getInt(other, 0) == code) ed.putInt(other, 0);
-                ed.putInt(key, code).apply();
-                status.setText(HOTKEY_NAMES[i] + ": " + keyName(code) + ". That button now does only this in game.");
                 d.dismiss();
-                for (Runnable r : hotkeyLabels) r.run();
+                setHotkey(i, code);
                 return true;
             });
         });

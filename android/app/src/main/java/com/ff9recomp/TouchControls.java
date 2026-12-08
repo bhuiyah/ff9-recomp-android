@@ -58,9 +58,10 @@ final class TouchControls extends View {
     private static final int BOOST = 1 << 22;                 // the boosters' row (not a pad button)
 
     private static final class Btn {
-        final int bit; final String label, hint; final boolean round;
+        final int bit; final String label; String hint; final boolean round;
         final RectF r = new RectF();
         boolean hidden;   // Buttons shown
+        String hotkey;    // Settings > Hotkeys: the hotkey this button does instead (GitHub #82), or null
         Btn(int bit, String label, String hint, boolean round) { this.bit = bit; this.label = label; this.hint = hint; this.round = round; }
     }
 
@@ -111,6 +112,63 @@ final class TouchControls extends View {
         if (padHidden && leftMode == LEFT_IN_PAD) lStick.release();
         if (boost.hidden) { boostOpen = false; removeCallbacks(boostRefresh); }
         if (getWidth() > 0) { place(getWidth(), getHeight()); invalidate(); }
+    }
+
+    // ---- Settings > Hotkeys on the touch pad (GitHub #82): a hotkey given a button (its Android key
+    // code) is done by the on-screen button of that name too, and the game doesn't get that button.
+    interface HotkeyListener { void hotkey(int which, boolean down); }
+    private HotkeyListener hotkeyListener;
+    private int[] hotkeyCodes = new int[0];
+    private int hotkeyBits, hotkeyHeld;
+
+    /** The Android key code each on-screen button stands for (0: none, as the D-pad, A and B). */
+    private static int keyCode(int bit) {
+        switch (bit) {
+            case L1: return android.view.KeyEvent.KEYCODE_BUTTON_L1;
+            case R1: return android.view.KeyEvent.KEYCODE_BUTTON_R1;
+            case L2: return android.view.KeyEvent.KEYCODE_BUTTON_L2;
+            case R2: return android.view.KeyEvent.KEYCODE_BUTTON_R2;
+            case L3: return android.view.KeyEvent.KEYCODE_BUTTON_THUMBL;
+            case R3: return android.view.KeyEvent.KEYCODE_BUTTON_THUMBR;
+            case SQUARE: return android.view.KeyEvent.KEYCODE_BUTTON_X;
+            case TRIANGLE: return android.view.KeyEvent.KEYCODE_BUTTON_Y;
+            case SELECT: return android.view.KeyEvent.KEYCODE_BUTTON_SELECT;
+            case START: return android.view.KeyEvent.KEYCODE_BUTTON_START;
+        }
+        return 0;
+    }
+
+    /** The hotkeys' key codes (GameActivity.HOTKEYS order, 0 = none) and their short names. */
+    void setHotkeys(int[] codes, String[] names, HotkeyListener l) {
+        hotkeyListener = l;
+        hotkeyCodes = codes.clone();
+        hotkeyBits = 0;
+        for (Btn btn : withExtra) {
+            btn.hotkey = null;
+            int code = keyCode(btn.bit);
+            for (int i = 0; code != 0 && i < hotkeyCodes.length; i++)
+                if (hotkeyCodes[i] == code) { btn.hotkey = names[i]; hotkeyBits |= btn.bit; }
+        }
+        invalidate();
+    }
+
+    private int hotkeyOf(int bit) {
+        int code = keyCode(bit);
+        for (int i = 0; code != 0 && i < hotkeyCodes.length; i++) if (hotkeyCodes[i] == code) return i;
+        return -1;
+    }
+
+    /** Swap confirm and cancel (GitHub #82): A and B's OK and Back follow what they do. */
+    void setSwap(boolean on) { a.hint = on ? "Back" : "OK"; b.hint = on ? "OK" : "Back"; invalidate(); }
+
+    /** Settings > Game > Speed only (GitHub #82): BOOST is just the Speed button. */
+    private boolean speedOnly;
+    void setSpeedOnly(boolean on) { speedOnly = on; boostOpen = false; removeCallbacks(boostRefresh); invalidate(); }
+
+    private boolean speedOn() {
+        String js = GameActivity.companionState();
+        if (js == null) return false;
+        try { return new org.json.JSONObject(js).optInt("speed") == 1; } catch (Exception e) { return false; }
     }
 
     /** A button, a stick or an open booster is there. */
@@ -579,15 +637,16 @@ final class TouchControls extends View {
         if (boostOpen) drawBoosters(c);
         for (Btn btn : buttons) {
             if (btn.hidden) continue;
-            boolean on = (state & btn.bit) != 0 || (btn == boost && boostOpen);
+            boolean on = (state & btn.bit) != 0 || (btn == boost && (speedOnly ? speedOn() : boostOpen));
             fill.setColor(on ? 0x90FFFFFF : 0x26FFFFFF);
             float cy = btn.r.centerY() - (text.descent() + text.ascent()) / 2;
             if (btn.round) {
                 c.drawOval(btn.r, fill);
                 c.drawOval(btn.r, line);
-                if (!btn.hint.isEmpty()) {
+                String hint = btn.hotkey != null ? btn.hotkey : btn.hint;
+                if (!hint.isEmpty()) {
                     c.drawText(btn.label, btn.r.centerX(), cy - unit * 0.08f, text);
-                    c.drawText(btn.hint, btn.r.centerX(), cy + unit * 0.24f, small);
+                    c.drawText(hint, btn.r.centerX(), cy + unit * 0.24f, small);
                 } else {
                     c.drawText(btn.label, btn.r.centerX(), cy, text);
                 }
@@ -595,8 +654,14 @@ final class TouchControls extends View {
                 float rr = btn.r.height() / 2;
                 c.drawRoundRect(btn.r, rr, rr, fill);
                 c.drawRoundRect(btn.r, rr, rr, line);
-                Paint p = btn.label.length() > 2 ? small : text;
-                c.drawText(btn.label, btn.r.centerX(), btn.r.centerY() - (p.descent() + p.ascent()) / 2, p);
+                String name = btn == boost && speedOnly ? "SPEED" : btn.label;
+                if (btn.hotkey != null) {   // the hotkey it does, under its name
+                    c.drawText(name, btn.r.centerX(), btn.r.centerY() - unit * 0.03f, small);
+                    c.drawText(btn.hotkey, btn.r.centerX(), btn.r.centerY() + unit * 0.21f, small);
+                } else {
+                    Paint p = name.length() > 2 ? small : text;
+                    c.drawText(name, btn.r.centerX(), btn.r.centerY() - (p.descent() + p.ascent()) / 2, p);
+                }
             }
         }
     }
@@ -631,6 +696,13 @@ final class TouchControls extends View {
                     return true;
                 }
             }
+        }
+        if (hit(px, py) == BOOST && speedOnly) {
+            GameActivity.commandFromPanel(1);    // High speed on or off, as the panels' Speed
+            Haptics.tap(this, HapticFeedbackConstants.KEYBOARD_TAP);
+            postDelayed(this::invalidate, 150);
+            postDelayed(this::invalidate, 600);
+            return true;
         }
         if (hit(px, py) == BOOST) {
             boostOpen = !boostOpen;
@@ -753,11 +825,22 @@ final class TouchControls extends View {
         }
         boolean held = lStick.pointer >= 0 || rStick.pointer >= 0;
         boolean stickMoved = lStick.knobX != oldLx || lStick.knobY != oldLy || rStick.knobX != oldRx || rStick.knobY != oldRy;
+        // hotkeys' buttons: the hotkey, not the game (GitHub #82)
+        int hk = s & hotkeyBits;
+        if (hk != hotkeyHeld && hotkeyListener != null) {
+            for (Btn btn : withExtra) {
+                if (((hk ^ hotkeyHeld) & btn.bit) == 0) continue;
+                int which = hotkeyOf(btn.bit);
+                if (which >= 0) hotkeyListener.hotkey(which, (hk & btn.bit) != 0);
+            }
+        }
+        hotkeyHeld = hk;
+        int g = s & ~hotkeyBits;
         if (s != state || stickMoved || grabbed || held != wasHeld) {
             if ((s & ~state & ~BOOST) != 0 || grabbed) Haptics.tap(this, HapticFeedbackConstants.KEYBOARD_TAP);
             state = s;
             // XInput: Y points up, the screen's down
-            listener.pad(s & 0xFFFF, (s & L2) != 0 ? 255 : 0, (s & R2) != 0 ? 255 : 0,
+            listener.pad(g & 0xFFFF, (g & L2) != 0 ? 255 : 0, (g & R2) != 0 ? 255 : 0,
                          Math.round(lStick.knobX * 32767f), Math.round(-lStick.knobY * 32767f),
                          Math.round(rStick.knobX * 32767f), Math.round(-rStick.knobY * 32767f));
             invalidate();

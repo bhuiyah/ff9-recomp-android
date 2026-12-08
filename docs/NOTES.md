@@ -1370,3 +1370,33 @@ The swirl stayed black. Three things, all needed:
   NotoSansThai-Regular, marks above and below in place; with a font added through the picker
   (files/fonts) that one drew the Thai instead. No shaping (GSUB/GPOS): Thai works because its fonts
   place marks by their own outlines; scripts that need shaping (Arabic, Indic) will draw unjoined.
+
+## 2026-12-08: 1.0.15 -- Mods folder (FF7Recomp 2.0.29 parity, its GitHub #120)
+- Game files > Storage > Mods folder: the mods in a folder of their own, e.g. the SD card while the
+  game stays internal. There: installed/ (the mod folders; game/<folder> otherwise), mods/ (catalog,
+  downloads, previews, queue) and profiles/. "Move the mods to the SD card" uses the card's app
+  folder (<card>/Android/data/com.ff9recomp/files/Mods: no permission); "Choose a mods folder" any
+  folder (All files access); "Move the mods back". Moves run in JobService (Pause/Continue, copy
+  first, old copy deleted only after the whole copy, write test and free-space check first).
+  Storage.modsRoot/modFolders, GameInstall.mods and ModCatalog.modFolders replace game/ for mod
+  folders; Memoria.ini stays in game/. A whole-storage move leaves a mods folder inside it alone.
+- The game: Memoria names a mod by its folder relative to the game folder (FolderNames +
+  "/" + path), and Android's shared storage has no symlinks. The host gives Mono a PINVOKE_OVERRIDE
+  (src/host/modsdir.c): System.Native's path calls (Open, Stat, LStat, Access, OpenDir, MkDir,
+  Unlink, Rename, RmDir, UTimensat, ChMod, ReadLink, RealPath, LChflags) map a path whose first part
+  after the game folder is a folder in FF9_MODS_DIR to there. Mono's own assembly loads
+  (Compat.LoadFile, HarmonyCompat.LoadFrom: a mod's scripts) and theora.c's movie opens map through
+  ff9_mods_path too. FF9_MODS_DIR is only set when a mods folder is in use; otherwise the override
+  hands nothing out.
+- Settings.tileSize looks for Moguri in the mods folder and the game folder (a Moguri left in the
+  game folder with Moguri off kept TileSize 64: scrambled fields).
+- HP at impact (FF7 2.0.29's other half) needs nothing here: Memoria applies damage in
+  SBattleCalculator.CalcMain, called from the effect's hit (btl_cmd.ExecVfxCommand via the SFX
+  thread), and the number comes up from that same result, so FF9's bars and the panels' HP
+  (BattleUnit.CurrentHp) already drop with the number.
+- Thor: a test mod (Moguri's title_bg.png tinted red) in the SD card's Mods/installed, storage_mods
+  set: the Mods page listed it ("added by hand"), the host logged "mods folder: ..., 1 mod
+  folder(s)", the title came up red, fields drew right. "Move the mods back" moved it into game/
+  and cleared the setting; "Move the mods to the SD card" with the real 15.7 GB of mods stopped
+  with "not enough free space: ... 1.2 GB free there" and moved nothing. Without a mods folder,
+  Moguri HD as before.

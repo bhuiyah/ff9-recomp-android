@@ -101,8 +101,12 @@ static int decode_next(Movie *m) {
     }
 }
 
+const char *ff9_mods_path(const char *p, char *buf, size_t n);
+
 EXPORT BOOL OpenStream(Movie *m, const char *path, int offset, int size, BOOL pot, BOOL scanDuration, int maxSkipFrames) {
     CloseStream(m);
+    char mapped[2048];
+    path = ff9_mods_path(path, mapped, sizeof mapped);     /* a movie in the mods folder (modsdir.c) */
     if (avformat_open_input(&m->fmt, path, NULL, NULL) < 0) { fprintf(stderr, "theora: cannot open %s\n", path); return 0; }
     avformat_find_stream_info(m->fmt, NULL);
     m->stream = av_find_best_stream(m->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);

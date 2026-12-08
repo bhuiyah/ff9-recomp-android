@@ -43,7 +43,7 @@ final class ModProfiles {
 
     private ModProfiles() { }
 
-    static File dir(Context c) { return new File(new GameInstall(c).files, "profiles"); }
+    static File dir(Context c) { return new File(Storage.modsRoot(c), "profiles"); }
 
     static String active(Context c) {
         try {
@@ -154,7 +154,7 @@ final class ModProfiles {
         if (!tmp.renameTo(f)) throw new java.io.IOException("cannot replace " + f);
     }
 
-    private static boolean installed(Context c, String folder) { return new File(ModCatalog.game(c), folder).isDirectory(); }
+    private static boolean installed(Context c, String folder) { return new File(ModCatalog.modFolders(c), folder).isDirectory(); }
 
     /** The mod list as Memoria.ini has it now: the mods that are on in their order, then the others, off. */
     static List<Entry> live(Context c) {

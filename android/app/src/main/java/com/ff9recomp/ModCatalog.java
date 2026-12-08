@@ -64,7 +64,7 @@ final class ModCatalog {
 
     // the storage paths and the parsed catalog, cached: finding the app's storage asks Android
     // each time, and the Get mods page asks for every mod (it took seconds to draw)
-    private static File filesDir, gameDir;
+    private static File modsRootDir, gameDir, modsDir;
     private static long pathsAt = -1;
     private static List<Mod> parsed;
     private static long parsedStamp;
@@ -73,14 +73,19 @@ final class ModCatalog {
         long now = android.os.SystemClock.uptimeMillis();
         if (pathsAt < 0 || now - pathsAt > 2000) {
             GameInstall gi = new GameInstall(c);
-            filesDir = gi.files;
+            modsRootDir = Storage.modsRoot(c);
             gameDir = gi.game;
+            modsDir = gi.mods;
             pathsAt = now;
         }
     }
 
     static File game(Context c) { paths(c); return gameDir; }
-    static File dir(Context c) { paths(c); return new File(filesDir, "mods"); }
+    /** Where the mod folders are: the game folder, or installed/ in Game files > Storage > Mods folder. */
+    static File modFolders(Context c) { paths(c); return modsDir; }
+    static File dir(Context c) { paths(c); return new File(modsRootDir, "mods"); }
+    /** The mods folder changed: look again. */
+    static synchronized void forgetPaths() { pathsAt = -1; }
     static File cached(Context c) { return new File(dir(c), "catalog.xml"); }
 
     /** Downloads the catalog (on the caller's thread). */
@@ -259,11 +264,11 @@ final class ModCatalog {
      *  folder Memoria.ini lists (added by hand on the PC). */
     static List<String> installedFolders(Context c) {
         List<String> out = new ArrayList<>();
-        for (String f : enabled(c)) if (new File(game(c), f).isDirectory()) out.add(f);
+        for (String f : enabled(c)) if (new File(modFolders(c), f).isDirectory()) out.add(f);
         Set<String> names = gameNames(c);
         for (Mod m : mods(c)) if (maybeInstalled(names, m) && installed(c, m) && !containsIgnoreCase(out, m.folder)) out.add(m.folder);
         // a mod copied in by hand (GitHub issue 9): a folder laid out as Memoria's mods are
-        File[] dirs = game(c).listFiles(File::isDirectory);
+        File[] dirs = modFolders(c).listFiles(File::isDirectory);
         if (dirs != null) {
             java.util.Arrays.sort(dirs);
             for (File d : dirs) if (looksLikeMod(d) && !containsIgnoreCase(out, d.getName())) out.add(d.getName());
@@ -288,13 +293,13 @@ final class ModCatalog {
 
     // ------------------------------------------------------------------ installed mods
 
-    static File folder(Context c, Mod m) { return new File(game(c), m.folder); }
+    static File folder(Context c, Mod m) { return new File(modFolders(c), m.folder); }
     static boolean installed(Context c, Mod m) { return folder(c, m).isDirectory(); }
 
     /** The names in the game folder, lower case: one look instead of one per catalog mod. */
     static Set<String> gameNames(Context c) {
         Set<String> out = new java.util.HashSet<>();
-        String[] l = game(c).list();
+        String[] l = modFolders(c).list();
         if (l != null) for (String s : l) out.add(key(s));
         return out;
     }
@@ -485,7 +490,7 @@ final class ModCatalog {
 
     /** The mod's own ModDescription.xml, or null. */
     private static Mod description(Context c, String folder) {
-        File f = new File(new File(game(c), folder), "ModDescription.xml");
+        File f = new File(new File(modFolders(c), folder), "ModDescription.xml");
         long size = f.length(), time = f.lastModified();     // 0, 0: no file
         if (size == 0) return null;
         String k = f.getPath() + ":" + size + ":" + time;
@@ -505,10 +510,10 @@ final class ModCatalog {
     // ---- writing
 
     private static void write(Context c, List<String> on, Map<String, Set<String>> ch) throws IOException {
-        File game = game(c);
+        File game = game(c), mods = modFolders(c);
         // the mods that are on and exist, then the other installed ones (Priorities lists them all)
         List<String> order = new ArrayList<>();
-        for (String f : on) if (new File(game, f).isDirectory() && !containsIgnoreCase(order, f)) order.add(f);
+        for (String f : on) if (new File(mods, f).isDirectory() && !containsIgnoreCase(order, f)) order.add(f);
         int onCount = order.size();
         for (String f : installedFolders(c)) if (!containsIgnoreCase(order, f)) order.add(f);
         Set<String> onNames = new java.util.HashSet<>();
@@ -548,9 +553,9 @@ final class ModCatalog {
             for (SubMod s : subs) if (!s.header) sorted.add(s);
             Collections.sort(sorted, (a, b) -> Integer.compare(a.priority, b.priority));
             int k = 0;
-            for (; k < sorted.size() && sorted.get(k).priority >= 0; k++) addSub(names, game, folder, sorted.get(k), act);
+            for (; k < sorted.size() && sorted.get(k).priority >= 0; k++) addSub(names, mods, folder, sorted.get(k), act);
             names.add(folder);
-            for (; k < sorted.size(); k++) addSub(names, game, folder, sorted.get(k), act);
+            for (; k < sorted.size(); k++) addSub(names, mods, folder, sorted.get(k), act);
         }
         List<String> lines = iniLines(c);
         Settings.put(lines, "Mod", "FolderNames", quoted(names));
@@ -559,9 +564,9 @@ final class ModCatalog {
         Settings.writeIni(new File(game, "Memoria.ini"), lines);
     }
 
-    private static void addSub(List<String> names, File game, String folder, SubMod s, Set<String> act) {
+    private static void addSub(List<String> names, File mods, String folder, SubMod s, Set<String> act) {
         String p = folder + "/" + s.path;
-        if (act.contains(key(s.path)) && new File(game, p).isDirectory()) names.add(p);
+        if (act.contains(key(s.path)) && new File(mods, p).isDirectory()) names.add(p);
     }
 
     /** A mod's name as other mods' ActivateWithMod give it: from its ModDescription.xml or the catalog. */

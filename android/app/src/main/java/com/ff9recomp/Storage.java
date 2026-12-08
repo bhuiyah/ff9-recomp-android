@@ -9,6 +9,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -25,7 +27,7 @@ import java.util.Locale;
 final class Storage {
     interface Progress { void update(String what); }
 
-    private static final String PREFS = "launcher", KEY = "storage_sd", KEY_CUSTOM = "storage_custom";
+    private static final String PREFS = "launcher", KEY = "storage_sd", KEY_CUSTOM = "storage_custom", KEY_MODS = "storage_mods";
 
     /** The places the files can be. */
     static final int INTERNAL = 0, SD = 1, CUSTOM = 2;
@@ -125,6 +127,144 @@ final class Storage {
         return internalRoot(c);
     }
 
+    // ---- Game files > Storage > Mods folder (FF7Recomp's GitHub #120) -------------------------
+    // The mods in a folder of their own, e.g. on the SD card while the game stays in internal
+    // storage. There: installed/ (the mod folders, game/<folder> otherwise), mods/ (the catalog,
+    // downloads, previews) and profiles/. Memoria.ini keeps naming the mods by folder; the game
+    // gets FF9_MODS_DIR (GameActivity) and the host answers those folders from there (modsdir.c).
+
+    /** What a mods move takes besides the mod folders: the catalog's files and the profiles. */
+    static final String[] MOD_DIRS = { "mods", "profiles" };
+    static final String INSTALLED = "installed";
+
+    /** The separate mods folder, or null when the mods are with the game. */
+    static File modsCustom(Context c) {
+        String p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODS, "");
+        return p == null || p.isEmpty() ? null : new File(p);
+    }
+
+    /** The separate mods folder can't be used now: why, else null. */
+    static String modsProblem(Context c) {
+        File f = modsCustom(c);
+        if (f == null) return null;
+        if (!appOwn(c, f) && !allFilesAccess(c)) return "FF9Recomp no longer has \"All files access\", which it needs for your mods folder " + f.getAbsolutePath();
+        if (!f.isDirectory()) return "Your mods folder " + f.getAbsolutePath() + " is not there (is the SD card it is on inserted?)";
+        return null;
+    }
+
+    /** The mods folder in use: the separate one, or null (with the game). */
+    static File modsInUse(Context c) {
+        File m = modsCustom(c);
+        return m != null && modsProblem(c) == null ? m : null;
+    }
+
+    /** The folder holding mods/ and profiles/. */
+    static File modsRoot(Context c) {
+        File m = modsInUse(c);
+        return m != null ? m : root(c);
+    }
+
+    /** The folder the mod folders are in: installed/ in the mods folder, else the game folder. */
+    static File modFolders(Context c) {
+        File m = modsInUse(c);
+        return m != null ? new File(m, INSTALLED) : new File(root(c), "game");
+    }
+
+    /** In the app's own folders (Android/data/com.ff9recomp, in internal storage or on the SD card): no permission needed. */
+    static boolean appOwn(Context c, File f) {
+        File app = internalRoot(c).getParentFile(), sd = sdRoot(c);
+        return within(f, app) || (sd != null && within(f, sd.getParentFile()));
+    }
+
+    /** The SD card's place for the mods (the app's own folder there, so no permission is needed), or null without a card. */
+    static File sdMods(Context c) {
+        File sd = sdRoot(c);
+        return sd != null ? new File(sd, "Mods") : null;
+    }
+
+    /** Why the mods can't go to this folder, or null when they can. */
+    static String modsRefusal(Context c, File to) {
+        if (to == null) return "Pick a folder on the device's storage or the SD card.";
+        File root = root(c);
+        if (within(to, root) || within(root, to)) return "Pick a folder outside " + root.getAbsolutePath() + ", where the game is.";
+        if (appOwn(c, to) && !to.equals(sdMods(c))) return "That is the app's own folder: use Move the mods to the SD card, or pick another folder.";
+        String a = to.getAbsolutePath();
+        if (a.equals(Environment.getExternalStorageDirectory().getAbsolutePath()) || a.matches("/storage/[^/]+/?"))
+            return "Pick or create a folder for the mods, not the top of the storage.";
+        return null;
+    }
+
+    /** The top folders of the installed mods (as the Mods page lists them) in the mod folders' folder. */
+    static List<String> modTops(Context c) {
+        List<String> out = new ArrayList<>();
+        File from = modFolders(c);
+        for (String f : ModCatalog.installedFolders(c)) {
+            String top = f.split("/", 2)[0];
+            if (!top.isEmpty() && !top.startsWith(".") && !out.contains(top) && new File(from, top).isDirectory()) out.add(top);
+        }
+        return out;
+    }
+
+    /** What a mods move copies. */
+    static long modsSize(Context c) {
+        long n = 0;
+        for (String k : MOD_DIRS) n += size(new File(modsRoot(c), k));
+        for (String t : modTops(c)) n += size(new File(modFolders(c), t));
+        return n;
+    }
+
+    /**
+     * Move the mods (their folders, the catalog's files, the profiles) to `to` (null: back with the
+     * game), then remember it. As move(): runs in JobService, Pause keeps the partial copy for
+     * Continue (ranBefore), and the old copy is deleted only after the whole copy succeeded.
+     */
+    static void moveMods(Context c, File to, boolean ranBefore, Progress p) throws IOException {
+        File fromRoot = modsRoot(c), fromInst = modFolders(c);
+        File dest = to != null ? to : root(c), destInst = to != null ? new File(to, INSTALLED) : new File(root(c), "game");
+        if (to != null) {
+            String why = modsRefusal(c, to);
+            if (why != null) throw new IOException(why);
+            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot create " + to);
+            if (!ranBefore && !emptyEnough(to)) throw new IOException(to + " is not empty: pick an empty folder, or create a new one");
+        }
+        if (fromRoot.getAbsolutePath().equals(dest.getAbsolutePath())) { rememberMods(c, to); return; }
+        List<String> tops = modTops(c);
+        long total = 0, already = 0;
+        for (String k : MOD_DIRS) { total += size(new File(fromRoot, k)); already += size(new File(dest, k)); }
+        for (String t : tops) { total += size(new File(fromInst, t)); already += size(new File(destInst, t)); }
+        if (dest.getUsableSpace() + already < total + (64L << 20))
+            throw new IOException("not enough free space: your mods take " + human(total) + ", " + human(dest.getUsableSpace()) + " free there");
+        long[] done = { 0, 0 };
+        try {
+            for (String k : MOD_DIRS) if (new File(fromRoot, k).exists()) copyTree(new File(fromRoot, k), new File(dest, k), total, done, p);
+            for (String t : tops) copyTree(new File(fromInst, t), new File(destInst, t), total, done, p);
+        } catch (JobService.Paused e) {
+            throw e;                                            // the copy so far stays for Continue
+        } catch (IOException e) {
+            if (to != null) { for (String k : MOD_DIRS) deleteTree(new File(dest, k)); deleteTree(destInst); }
+            else for (String t : tops) deleteTree(new File(destInst, t));
+            throw e;
+        }
+        if (to != null) noMedia(to);
+        rememberMods(c, to);
+        p.update("Removing the old copy");
+        for (String k : MOD_DIRS) deleteTree(new File(fromRoot, k));
+        for (String t : tops) deleteTree(new File(fromInst, t));
+        if (to == null) deleteTree(fromInst);                   // installed/, now empty
+    }
+
+    /** A mods move that was paused or stopped is dropped: remove what it copied. */
+    static void discardModsMove(Context c, File to) {
+        if (to == null) return;                                 // back to the game: its copies stay harmless
+        for (String k : MOD_DIRS) deleteTree(new File(to, k));
+        deleteTree(new File(to, INSTALLED));
+    }
+
+    private static void rememberMods(Context c, File to) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODS, to != null ? to.getAbsolutePath() : "").commit();
+        ModCatalog.forgetPaths();
+    }
+
     /**
      * A folder picked with the system's folder picker (ACTION_OPEN_DOCUMENT_TREE) as a path the
      * app can open with All files access, or null for a folder that is not on the device's
@@ -175,6 +315,8 @@ final class Storage {
         String a = to.getAbsolutePath();
         if (a.equals(Environment.getExternalStorageDirectory().getAbsolutePath()) || a.matches("/storage/[^/]+/?"))
             return "Pick or create a folder for FF9Recomp, not the top of the storage.";
+        File mods = modsCustom(c);
+        if (mods != null && (within(to, mods) || within(mods, to))) return "Pick a folder outside your mods folder " + mods.getAbsolutePath() + ".";
         return null;
     }
 
@@ -215,28 +357,30 @@ final class Storage {
             if (!ranBefore && !emptyEnough(to)) throw new IOException(to + " is not empty: pick an empty folder, or create a new one");
         }
         if (from.getAbsolutePath().equals(to.getAbsolutePath())) { remember(c, place, to); return; }
-        long total = size(from) - size(new File(from, "runtime")), already = 0;
+        long total = 0, already = 0;
+        File[] all = from.listFiles();
+        if (all != null) for (File k : all) if (!stays(c, k)) total += size(k);
         File[] there = from.listFiles();
-        if (there != null) for (File k : there) if (!k.getName().equals("runtime")) already += size(new File(to, k.getName()));
+        if (there != null) for (File k : there) if (!stays(c, k)) already += size(new File(to, k.getName()));
         if (to.getUsableSpace() + already < total + (64L << 20))
             throw new IOException("not enough free space: your files take " + human(total) + ", "
                     + human(to.getUsableSpace()) + " free there");
         long[] done = { 0, 0 };
         try {
             File[] top = from.listFiles();
-            if (top != null) for (File k : top) if (!k.getName().equals("runtime")) copyTree(k, new File(to, k.getName()), total, done, p);
+            if (top != null) for (File k : top) if (!stays(c, k)) copyTree(k, new File(to, k.getName()), total, done, p);
         } catch (JobService.Paused e) {
             throw e;                                            // the copy so far stays for Continue
         } catch (IOException e) {
             File[] kids = from.listFiles();                     // undo the partial copy
-            if (kids != null) for (File k : kids) if (!k.getName().equals("runtime")) deleteTree(new File(to, k.getName()));
+            if (kids != null) for (File k : kids) if (!stays(c, k)) deleteTree(new File(to, k.getName()));
             throw e;
         }
         if (place == CUSTOM) noMedia(to);
         remember(c, place, to);
         p.update("Removing the old copy");
         File[] kids = from.listFiles();
-        if (kids != null) for (File k : kids) if (!k.getName().equals("runtime")) deleteTree(k);
+        if (kids != null) for (File k : kids) if (!stays(c, k)) deleteTree(k);
     }
 
     /** A move that was paused or stopped is dropped: remove what it copied (the files stay where they are). */
@@ -244,7 +388,13 @@ final class Storage {
         File from = root(c), to = target(c, place, custom);
         if (to == null || from.getAbsolutePath().equals(to.getAbsolutePath())) return;
         File[] kids = from.listFiles();
-        if (kids != null) for (File k : kids) if (!k.getName().equals("runtime")) deleteTree(new File(to, k.getName()));
+        if (kids != null) for (File k : kids) if (!stays(c, k)) deleteTree(new File(to, k.getName()));
+    }
+
+    /** Not moved with the files: the runtime (always internal) and a mods folder of its own inside them (the SD card's Mods). */
+    private static boolean stays(Context c, File k) {
+        File m = modsCustom(c);
+        return k.getName().equals("runtime") || (m != null && within(m, k));
     }
 
     static String human(long b) {

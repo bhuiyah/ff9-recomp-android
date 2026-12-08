@@ -947,6 +947,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 File fg = FrameGen.active(getSharedPreferences("launcher", MODE_PRIVATE), gi.files);
                 if (fg != null) Os.setenv("FF9_FRAMEGEN", fg.getPath(), true); else Os.unsetenv("FF9_FRAMEGEN");
                 Os.setenv("FF9_WORLDMAP_DIR", new File(gi.files, "worldmap").getPath(), true);   // the panels' world map (Core/Companion.cs)
+                // Game files > Storage > Mods folder: the host answers the mod folders from there (src/host/modsdir.c)
+                if (Storage.modsInUse(GameActivity.this) != null) Os.setenv("FF9_MODS_DIR", gi.mods.getPath(), true);
+                else Os.unsetenv("FF9_MODS_DIR");
                 Os.setenv("FF9_UI_SOUNDS", Sfx.dir(this).getPath(), true);   // the launcher's menu sounds (Core/UiSounds.cs)
                 // Settings > Language (engine Native/Compat.cs; -1: the game's own choice)
                 Os.setenv("FF9_LANGUAGE", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", -1)), true);

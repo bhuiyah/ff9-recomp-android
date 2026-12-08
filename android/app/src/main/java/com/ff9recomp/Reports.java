@@ -182,6 +182,11 @@ final class Reports {
         String wt = Storage.lastWriteTest(c);
         File sd = Storage.sdRoot(c);
         s.append("Write test: ").append(wt != null ? wt : "none run").append(sd != null ? "; SD card " + sd + ", " + (sd.getUsableSpace() >> 20) + " MB free" : "; no SD card").append("\n");
+        File mc = Storage.modsCustom(c);
+        if (mc != null) {
+            String mp = Storage.modsProblem(c);
+            s.append("Mods folder: ").append(mc.getAbsolutePath()).append(mp != null ? " (unusable: " + mp + ")" : ", " + (mc.getUsableSpace() >> 20) + " MB free").append("\n");
+        }
         s.append("Game: ").append(gi.hasGame() ? "imported" : "not imported");
         String missing = gi.hasGame() ? gi.missingMessage() : null;
         if (missing != null) s.append(" (").append(missing).append(")");

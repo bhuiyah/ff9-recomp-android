@@ -27,12 +27,16 @@ final class GameInstall {
 
     final Context ctx;
     final File files, game, runtime;
+    /** The mod folders' folder: the game folder, or Game files > Storage > Mods folder's installed/. */
+    final File mods;
 
     GameInstall(Context ctx) {
         this.ctx = ctx;
         File ext = Storage.root(ctx);
         files = ext != null ? ext : ctx.getFilesDir();
         game = new File(files, "game");
+        File m = Storage.modsInUse(ctx);
+        mods = m != null ? new File(m, Storage.INSTALLED) : game;
         File internal = Storage.internalRoot(ctx);
         runtime = new File(internal != null ? internal : ctx.getFilesDir(), "runtime");   // never on an SD card
     }
@@ -45,8 +49,8 @@ final class GameInstall {
 
     /** The Moguri Mod folder (Memoria's mod manager installs it as "MoguriMain"). */
     String moguriFolder() {
-        if (new File(game, "MoguriMain").isDirectory()) return "MoguriMain";
-        File[] l = game.listFiles();
+        if (new File(mods, "MoguriMain").isDirectory()) return "MoguriMain";
+        File[] l = mods.listFiles();
         if (l != null) for (File f : l) if (f.isDirectory() && f.getName().toLowerCase().startsWith("moguri")) return f.getName();
         return null;
     }

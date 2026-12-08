@@ -15,6 +15,11 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <inttypes.h>
+
+void ff9_mods_setup(const char *native_dirs);
+void ff9_mods_init(void);
+const void *ff9_pinvoke_override(const char *library, const char *entry);
 
 #include <mono/jit/jit.h>
 #include <mono/jit/mono-private-unstable.h>
@@ -512,10 +517,14 @@ __attribute__((visibility("default"))) int ff9_main(int argc, char **argv) {
     char *tpa = join_dir(bcl, ".dll", NULL, NULL);
     tpa = join_dir(managed, ".dll", skip_game, tpa);
     tpa = join_dir(engine_dir, ".dll", NULL, tpa);
+    /* PINVOKE_OVERRIDE: System.Native's path calls go through modsdir.c (Settings > Storage > Mods folder) */
+    char override[32];
+    snprintf(override, sizeof override, "0x%" PRIxPTR, (uintptr_t)ff9_pinvoke_override);
+    ff9_mods_setup(native_dirs);
     const char *keys[] = {"TRUSTED_PLATFORM_ASSEMBLIES", "NATIVE_DLL_SEARCH_DIRECTORIES",
                           "System.Globalization.Invariant", "APP_CONTEXT_BASE_DIRECTORY",
-                          "System.Resources.UseSystemResourceKeys"};
-    const char *vals[] = {tpa, native_dirs, "true", managed, "true"};
+                          "System.Resources.UseSystemResourceKeys", "PINVOKE_OVERRIDE"};
+    const char *vals[] = {tpa, native_dirs, "true", managed, "true", override};
     double t0 = now();
     /* FF9_MONO_OPTS="--optimize=-inline ...": Mono JIT options (debugging) */
     if (getenv("FF9_MONO_OPTS")) {
@@ -524,7 +533,7 @@ __attribute__((visibility("default"))) int ff9_main(int argc, char **argv) {
         for (char *s = strtok(buf, " "); s && n < 16; s = strtok(NULL, " ")) opts[n++] = s;
         mono_jit_parse_options(n, opts);
     }
-    int r = monovm_initialize(5, keys, vals);
+    int r = monovm_initialize(6, keys, vals);
     if (r) { printf("monovm_initialize failed %d\n", r); return 1; }
     g_domain = mono_jit_init_version("ff9", "v4.0.30319");
     if (!g_domain) { printf("mono_jit_init failed\n"); return 1; }
@@ -539,6 +548,7 @@ __attribute__((visibility("default"))) int ff9_main(int argc, char **argv) {
     snprintf(root, sizeof root, "%s/game", dir);
     if (getenv("FF9_GAME")) snprintf(root, sizeof root, "%s", getenv("FF9_GAME"));
     if (chdir(root)) { printf("no game folder %s\n", root); return 1; }
+    ff9_mods_init();
     void *stackdata[4];
     mono_threads_enter_gc_unsafe_region(stackdata);
     int engine = load_engine();

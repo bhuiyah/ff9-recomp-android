@@ -39,7 +39,7 @@ public static class HarmonyCompat {
     static Assembly LoadFrom(string path) {
         string full = Path.GetFullPath(path);
         if (!Path.GetFileName(full).Equals("0Harmony.dll", StringComparison.OrdinalIgnoreCase))
-            return AssemblyLoadContext.Default.LoadFromAssemblyPath(full);
+            return AssemblyLoadContext.Default.LoadFromAssemblyPath(Compat.ModsPath(full));
         lock (loaded) {
             if (loaded.TryGetValue(full, out var a)) return a;
             foreach (var other in AppDomain.CurrentDomain.GetAssemblies())

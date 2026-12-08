@@ -41,7 +41,7 @@ final class ModDownloader {
 
     /** Unpack folders of installs that were cut short (the app was closed while unpacking): gigabytes nothing uses. */
     static File[] leftovers(Context c) {
-        File[] f = new GameInstall(c).game.listFiles((d, n) -> n.startsWith(UNPACK));
+        File[] f = new GameInstall(c).mods.listFiles((d, n) -> n.startsWith(UNPACK));
         return f != null ? f : new File[0];
     }
 
@@ -62,8 +62,9 @@ final class ModDownloader {
             for (File f : leftovers(c)) Storage.deleteTree(f);
             File archive = archive(c, m);
             download(c, m, archive, pr);
-            File game = new GameInstall(c).game;
-            File unpack = new File(game, UNPACK + System.nanoTime());
+            File mods = new GameInstall(c).mods;      // the same folder the mod goes to (a rename)
+            mods.mkdirs();
+            File unpack = new File(mods, UNPACK + System.nanoTime());
             try {
                 status = "Unpacking " + m.name;
                 pr.update("Unpacking", 0, 0);
@@ -96,7 +97,7 @@ final class ModDownloader {
                 File root = modRoot(unpack, m.folder);
                 File dest = ModCatalog.folder(c, m);
                 if (dest.exists()) Storage.deleteTree(dest);
-                if (!root.renameTo(dest)) throw new IOException("cannot move the mod into the game folder");
+                if (!root.renameTo(dest)) throw new IOException("cannot move the mod into " + (dest.getParentFile().equals(new GameInstall(c).game) ? "the game folder" : "your mods folder"));
             } finally {
                 if (unpack.exists()) Storage.deleteTree(unpack);
             }

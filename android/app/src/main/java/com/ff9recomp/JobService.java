@@ -34,6 +34,8 @@ public class JobService extends Service {
     static final String STEAM = "steam", IMPORT = "import", TO_SD = "to_sd", TO_INTERNAL = "to_internal";
     /** Moving the files into a folder the player picked (Storage.CUSTOM); the job's arg is its path. */
     static final String TO_CUSTOM = "to_custom";
+    /** Game files > Storage > Mods folder: the mods to a folder of their own (arg: its path), or back with the game (arg null). */
+    static final String MODS = "mods_move";
     /** adb tests only (TestControl): Memoria's download, the Steam download's first step, without Steam. */
     static final String TEST_MEMORIA = "test_memoria";
     static final String MEMORIA = "memoria";        // Install Memoria into an imported copy without it
@@ -77,6 +79,7 @@ public class JobService extends Service {
             case MEMORIA: return "Installing Memoria";
             case TO_SD: return "Moving your files to the SD card";
             case TO_CUSTOM: return "Moving your files to your folder";
+            case MODS: return "Moving your mods";
             default: return "Moving your files to internal storage";
         }
     }
@@ -116,6 +119,10 @@ public class JobService extends Service {
         if (TO_SD.equals(kind) || TO_INTERNAL.equals(kind) || TO_CUSTOM.equals(kind)) {
             String arg = prefs(c).getString(ARG, null);
             Storage.discardMove(c, movePlace(kind), arg != null ? new File(arg) : null);
+        }
+        if (MODS.equals(kind)) {
+            String arg = prefs(c).getString(ARG, null);
+            Storage.discardModsMove(c, arg != null ? new File(arg) : null);
         }
         clear(c);
         paused = false;
@@ -238,6 +245,9 @@ public class JobService extends Service {
                     if (missing != null) return "The game folder is copied, but it isn't complete. " + missing;
                 }
                 return "Your FINAL FANTASY IX is ready" + (gi.hasMoguri() ? ", with Moguri Mod." : ".") + " Press Play (or Start).";
+            case MODS:
+                Storage.moveMods(this, arg != null ? new File(arg) : null, ranBefore, w -> status = w);
+                return arg != null ? "Your mods are in " + arg + " now." : "Your mods are with the game again.";
             default: {
                 int place = movePlace(kind);
                 Storage.move(this, place, arg != null ? new File(arg) : null, ranBefore, w -> status = w);

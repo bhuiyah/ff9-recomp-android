@@ -45,7 +45,7 @@ import java.util.Map;
  * confirms, B goes back to the commands.
  */
 public class LauncherActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5, PICK_SHORTCUT_IMAGE = 6, PICK_FONT = 7;
+    private static final int PICK_GAME = 1, PICK_SAVE = 2, EXPORT_SAVES = 3, PICK_STORAGE = 4, PICK_LOSSLESS = 5, PICK_SHORTCUT_IMAGE = 6, PICK_FONT = 7, PICK_MODS_FOLDER = 8;
     private static final int BG = Color.rgb(8, 9, 14), TEXT = 0xFFF2EEE2, DIM = 0xFFAEB0BC, ACCENT = 0xFFE8C66A;
     private static final int WIN_TOP = 0xFF5E6478, WIN_BOTTOM = 0xFF22252F, HOT_TOP = 0xFF8A8466, HOT_BOTTOM = 0xFF3E3A2A,
             BTN_TOP = 0xFF4A4F60, BTN_BOTTOM = 0xFF262935, BORDER = 0xFFDCD6C4, INNER = 0xFF3A3F50;
@@ -223,6 +223,10 @@ public class LauncherActivity extends Activity {
         if (customProblem != null) content.post(() -> message("Your folder can't be used",
                 customProblem + ". Until that is fixed the launcher uses the app's own folder, so your game, mods and saves are missing. "
                 + "Game files > Storage > Choose another folder asks for the access again."));
+        String modsProblem = customProblem == null ? Storage.modsProblem(this) : null;
+        if (modsProblem != null) content.post(() -> message("Your mods folder can't be used",
+                modsProblem + ". Until that is fixed your mods are missing and the game starts without them. "
+                + "Game files > Storage > Mods folder asks for the access again, or moves the mods back."));
         (ready() ? playButton : nav.get(page)).requestFocus();
         handleTestIntent(getIntent());
         if (!handleShortcut(getIntent()) && b == null && !quickLaunched && Settings.get(this, Settings.find("quick_launch")) != 0
@@ -1426,7 +1430,7 @@ public class LauncherActivity extends Activity {
         ask("Remove " + (m != null ? m.name : folder) + "?", "Its folder (" + folder + ") is deleted from your game.", "Remove", () -> {
             try {
                 if (m != null) ModDownloader.remove(this, m);
-                else { ModCatalog.setEnabled(this, folder, false); Storage.deleteTree(new File(install.game, folder)); }
+                else { ModCatalog.setEnabled(this, folder, false); Storage.deleteTree(new File(install.mods, folder)); }
             } catch (Exception e) { message("Could not remove the mod", e.getMessage()); }
             refresh();
             focusContent();
@@ -1834,7 +1838,7 @@ public class LauncherActivity extends Activity {
                 pic.setPadding(dp(32), 0, 0, dp(4));
                 pic.setVisibility(View.GONE);
                 box.addView(pic, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                loadOptionPreview(new File(new File(ModCatalog.game(this), folder), s.preview), pic);
+                loadOptionPreview(new File(new File(ModCatalog.modFolders(this), folder), s.preview), pic);
             }
         }
         return box;
@@ -2011,7 +2015,7 @@ public class LauncherActivity extends Activity {
     // ------------------------------------------------------------- profiles and setups (as FF7Recomp 2.0)
 
     /** A catalog mod's folder is there (installed). */
-    private boolean have(String folder) { return new File(install.game, folder).isDirectory(); }
+    private boolean have(String folder) { return new File(install.mods, folder).isDirectory(); }
 
     /** "3,2GB" / "850 MB" -> bytes; 0 when unknown. */
     private static long sizeBytes(String t) {
@@ -2657,6 +2661,26 @@ public class LauncherActivity extends Activity {
         st.addView(button(place == Storage.CUSTOM ? "Choose another folder" : "Use your own folder", v -> customStorage()));
         col.addView(st);
 
+        // FF7Recomp's GitHub #120: the mods in a folder of their own
+        File mc = Storage.modsCustom(this);
+        String mp = Storage.modsProblem(this);
+        TextView mh = text("Mods folder", 16, TEXT);
+        mh.setPadding(0, dp(10), 0, dp(2));
+        col.addView(mh);
+        col.addView(note(mc == null
+                ? "Your mods are kept with the game. You can keep them in a folder of their own instead, for example on the SD card "
+                  + "while the game stays in internal storage. A folder you choose needs Android's \"All files access\"; the SD card's doesn't."
+                : "Your mods, mod downloads and profiles are in " + mc.getAbsolutePath()
+                  + (mp != null ? " (not usable now: " + mp + "; the game starts without them until then)."
+                     : ", " + Storage.human(mc.getUsableSpace()) + " free there.")));
+        ViewGroup ms = buttons();
+        File sdm = Storage.sdMods(this);
+        if (sdm != null && !sdm.equals(mc) && Storage.modsRefusal(this, sdm) == null)
+            ms.addView(button("Move the mods to the SD card", v -> moveMods(sdm)));
+        ms.addView(button(mc == null ? "Choose a mods folder" : "Choose another mods folder", v -> modsFolder()));
+        if (mc != null) ms.addView(button("Move the mods back", v -> moveMods(null)));
+        col.addView(ms);
+
         h = heading("App");
         h.setPadding(0, dp(14), 0, dp(4));
         col.addView(h);
@@ -2901,12 +2925,64 @@ public class LauncherActivity extends Activity {
 
     /** Use your own folder sent the player to grant All files access: pick the folder when they are back. */
     private boolean wantStorageFolder;
+    /** What the All files access detour was for: PICK_STORAGE (your own folder) or PICK_MODS_FOLDER. */
+    private int accessFor = PICK_STORAGE;
+
+    /** Game files > Storage > Mods folder (FF7Recomp's GitHub #120): All files access first, then the folder. */
+    private void modsFolder() {
+        if (!canMoveStorage()) return;
+        accessFor = PICK_MODS_FOLDER;
+        if (Storage.allFilesAccess(this)) { pickFolder(PICK_MODS_FOLDER); return; }
+        askAllFilesAccess("To keep your mods in a folder you choose");
+    }
+
+    /** The folder picked for the mods. */
+    private void pickedModsFolder(Uri tree) {
+        File to = Storage.treeToPath(tree);
+        String why = Storage.modsRefusal(this, to);
+        if (why == null && to.isDirectory() && !Storage.emptyEnough(to))
+            why = to.getAbsolutePath() + " already has other files in it. Pick an empty folder, or create a new one in the folder picker.";
+        if (why != null) { message("Not moved", why); return; }
+        moveMods(to);
+    }
+
+    /** Move the mods to `to` (null: back with the game) in JobService, after the write test for a folder. */
+    private void moveMods(File to) {
+        if (!canMoveStorage()) return;
+        String where = to != null ? to.getAbsolutePath() : "the game's folder";
+        ask("Move your mods", "Move your mods, mod downloads and profiles (" + Storage.human(Storage.modsSize(this)) + ") to " + where
+                + "? Moving copies them, then removes the old copy.", "Move", () -> {
+            if (to == null) { startJob(JobService.MODS, null); return; }
+            busy = true;
+            status.setText("Checking the folder: writing 4 MB and reading it back...");
+            new Thread(() -> {
+                to.mkdirs();
+                String problem = Storage.writeTest(to);
+                Storage.noteWriteTest(this, to, problem);
+                runOnUiThread(() -> {
+                    busy = false;
+                    if (problem != null) {
+                        status.setText("Nothing was moved.");
+                        message("Can't move your mods there", "A 4 MB test file couldn't be written and read back in " + to + ": " + problem
+                                + ". Nothing was moved, and your mods stay where they are. Pick another folder.");
+                        return;
+                    }
+                    startJob(JobService.MODS, to.getAbsolutePath());
+                });
+            }).start();
+        });
+    }
 
     /** Game files > Storage > Use your own folder (FF7Recomp's GitHub #61): All files access first, then the folder. */
     private void customStorage() {
         if (!canMoveStorage()) return;
+        accessFor = PICK_STORAGE;
         if (Storage.allFilesAccess(this)) { pickStorageFolder(); return; }
-        ask("All files access", "To keep your game, mods and saves in a folder you choose, FF9Recomp needs Android's \"All files access\" "
+        askAllFilesAccess("To keep your game, mods and saves in a folder you choose");
+    }
+
+    private void askAllFilesAccess(String why) {
+        ask("All files access", why + ", FF9Recomp needs Android's \"All files access\" "
                 + "(without it, apps can only use their own Android/data folder). Turn it on for FF9Recomp on the next screen, "
                 + "then go back and pick the folder.", "Continue", () -> {
             wantStorageFolder = true;
@@ -2924,14 +3000,25 @@ public class LauncherActivity extends Activity {
         });
     }
 
-    private void pickStorageFolder() {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_STORAGE);
+    private void pickStorageFolder() { pickFolder(PICK_STORAGE); }
+
+    private void pickFolder(int req) {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), req);
     }
 
     /** Back with All files access: a custom folder that only lacked it is usable again (use it), else pick the folder. */
     private void storageAccessBack() {
         wantStorageFolder = false;
         if (!Storage.allFilesAccess(this)) return;
+        if (accessFor == PICK_MODS_FOLDER) {
+            if (Storage.modsCustom(this) != null && Storage.modsProblem(this) == null) {
+                install = new GameInstall(this);
+                ModCatalog.forgetPaths();
+                refresh();
+                message("Your mods folder", "FF9Recomp uses your mods in " + Storage.modsCustom(this).getAbsolutePath() + " again.");
+            } else pickFolder(PICK_MODS_FOLDER);
+            return;
+        }
         if (Storage.place(this) == Storage.CUSTOM && Storage.customProblem(this) == null) {
             install = new GameInstall(this);
             refresh();
@@ -3181,6 +3268,7 @@ public class LauncherActivity extends Activity {
             return;
         }
         if (req == PICK_STORAGE) { if (res == RESULT_OK && data != null) pickedStorageFolder(data.getData()); return; }
+        if (req == PICK_MODS_FOLDER) { if (res == RESULT_OK && data != null) pickedModsFolder(data.getData()); return; }
         if (req != PICK_GAME || res != RESULT_OK || data == null) return;
         Uri tree = data.getData();
         // kept, so an import that was paused (or stopped by Android) can read the folder again later

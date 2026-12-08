@@ -190,7 +190,8 @@ final class Settings {
         // 1 ms looks the same and shows it.
         String fade = MemoriaSettings.get(lines, "Interface", "TextFadeDuration");
         if (fade != null && fade.trim().equals("0")) put(lines, "Interface", "TextFadeDuration", "1");
-        tileSize(c, lines, game);
+        GameInstall gi = new GameInstall(c);
+        tileSize(c, lines, gi.mods, game);   // the mods: the game folder, or Game files > Storage > Mods folder
         writeIni(ini, lines);
     }
 
@@ -201,10 +202,10 @@ final class Settings {
      * background came out as scrambled and black squares (GitHub issue 28). So: an active Moguri
      * backgrounds folder that doesn't set it gets 64, and the game's 32 comes back once it is off.
      */
-    static void tileSize(Context c, List<String> lines, File game) {
+    static void tileSize(Context c, List<String> lines, File mods, File game) {
         boolean moguri = false;
         for (String f : activeFolders(lines)) {
-            if (setsTileSize(new File(game, f))) return;     // that mod decides
+            if (setsTileSize(new File(mods, f))) return;     // that mod decides
             String n = f.toLowerCase(java.util.Locale.ROOT);
             if (n.startsWith("moguri") && !n.contains("video") && !n.contains("soundtrack") && !n.contains("music")) { moguri = true; break; }
         }
@@ -212,7 +213,7 @@ final class Settings {
         if (moguri) {
             put(lines, "Graphics", "TileSize", "64");
             p.edit().putBoolean("tile_size_64", true).apply();
-        } else if (p.getBoolean("tile_size_64", false) || (tileIs64(lines) && moguriInstalled(game))) {
+        } else if (p.getBoolean("tile_size_64", false) || (tileIs64(lines) && (moguriInstalled(mods) || moguriInstalled(game)))) {
             // Moguri off (All off, a profile without it): the game's own backgrounds need 32 again.
             // The import also wrote 64 for an installed Moguri, without the flag above (scrambled
             // fields with every mod off, found testing the "original game" setup)
@@ -241,7 +242,7 @@ final class Settings {
         return false;
     }
 
-    /** A Moguri backgrounds folder is in the game folder (on or off). */
+    /** A Moguri backgrounds folder is in this folder (on or off). */
     private static boolean moguriInstalled(File game) {
         String[] names = game.list();
         if (names != null) for (String f : names) {

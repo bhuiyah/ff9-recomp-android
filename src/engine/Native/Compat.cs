@@ -350,7 +350,19 @@ public static class Compat {
     }
 
     /// .NET Framework accepted relative paths (Memoria loads "StreamingAssets/Scripts/Memoria.Scripts.dll").
-    static Assembly LoadFile(string path) => AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(path));
+    static Assembly LoadFile(string path) => AssemblyLoadContext.Default.LoadFromAssemblyPath(ModsPath(Path.GetFullPath(path)));
+
+    // Settings > Storage > Mods folder: System.Native's file calls find a mod in FF9_MODS_DIR
+    // (the host's modsdir.c), but Mono opens an assembly itself, so a mod's scripts are mapped here.
+    [DllImport("__Internal")] static extern int ff9_mods_map(byte[] path, byte[] buf, int n);
+    static readonly bool modsDir = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FF9_MODS_DIR"));
+
+    public static string ModsPath(string path) {
+        if (!modsDir) return path;
+        byte[] p = System.Text.Encoding.UTF8.GetBytes(path + "\0"), buf = new byte[4096];
+        int n = ff9_mods_map(p, buf, buf.Length);
+        return n > 0 ? System.Text.Encoding.UTF8.GetString(buf, 0, n) : path;
+    }
 
     // Steam Cloud saves. The title screen's Cloud menu (Upload and Download in SiliconStudio.Social)
     // reads and writes one file, FF9_CloudSaveFile_ww.sav (_jp for the Japanese game).

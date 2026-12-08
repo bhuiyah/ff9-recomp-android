@@ -1426,3 +1426,22 @@ The swirl stayed black. Three things, all needed:
   "hotkey hk_speed (KEYCODE_BUTTON_THUMBL)", Speed toggled once (Memoria's own L3BindCheat didn't
   also fire); `input keyevent KEYCODE_BUTTON_THUMBL` the same; KEYCODE_BACK closed the main menu
   and the controller config; labels B "OK" / A "Back" with the swap; deck and Extras with Speed only.
+
+## 2026-12-08: 1.0.17 -- the touch pad's A and B the right way round (GitHub #82, second report)
+- FF9 PC (and Memoria with SwapConfirmCancel=0) confirms with XInput A (0x1000) and cancels with
+  XInput B (0x2000); the game's own Config > Controls > Custom lists A "Conf/Talk/Look", B
+  "Cancel/Dash". Checked on the Thor: pad 0x1000 in the main menu opened Item, 0x2000 backed out.
+  The touch pad's A was CIRCLE (0x2000) and B CROSS (0x1000) since the start, so its "OK" cancelled
+  and "Back" confirmed; 1.0.16's Android Back sent XInput A, i.e. confirm. Now A = 0x1000, B = 0x2000,
+  Back = B (A with Swap confirm and cancel). The 1.0.16 note that "KEYCODE_BACK closed the main
+  menu" was wrong for swap off.
+- The controller config screen: Start leaves the button list for the Keyboard / Controller row (the
+  list's hand goes away, little else changes); Cancel then leaves the screen. With the reversed pad,
+  "Back" confirmed straight back into the list, so it looked as if Start did nothing.
+- Settings > Buttons > "Also on the on-screen buttons" ("button_map_touch"): ButtonMap.apply on the
+  touch pad's buttons and triggers too (GameActivity.send). Hotkeys on touch buttons are still taken
+  before it.
+- Not done: on the Thor, a SET of button_map / button_map_touch from adb while the game ran, then
+  launcher + Play (GameActivity onResume ran), did not reach the game (the tap still went through the
+  old map); a fresh start did. 1.0.16's re-read on resume (MODE_MULTI_PROCESS) may not see changes, or
+  the game's process may write its stale copy back (CompanionView's miss_seen / deck_tab apply()).

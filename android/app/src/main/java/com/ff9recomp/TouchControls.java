@@ -66,7 +66,7 @@ final class TouchControls extends View {
     }
 
     // face buttons laid out as an Android pad: A bottom, B right, X left, Y top
-    private final Btn a = new Btn(CIRCLE, "A", "OK", true), b = new Btn(CROSS, "B", "Back", true),
+    private final Btn a = new Btn(CROSS, "A", "OK", true), b = new Btn(CIRCLE, "B", "Back", true),   // XInput A confirms, B cancels (GitHub #82)
             x = new Btn(SQUARE, "X", "", true), y = new Btn(TRIANGLE, "Y", "Menu", true),
             l1 = new Btn(L1, "L1", "", false), l2 = new Btn(L2, "L2", "", false),
             r1 = new Btn(R1, "R1", "", false), r2 = new Btn(R2, "R2", "", false),

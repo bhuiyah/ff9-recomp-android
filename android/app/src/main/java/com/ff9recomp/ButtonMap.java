@@ -4,8 +4,8 @@ import android.content.SharedPreferences;
 
 /**
  * Settings > Buttons: which button of the controller works as which (as FF8Recomp has it). Kept as
- * a permutation, so no button of the game's can be lost. Only the controller: the on-screen buttons
- * and the keyboard keep their own names. Hotkeys (GameActivity.hotkey) are taken before this.
+ * a permutation, so no button of the game's can be lost. The controller, and the on-screen buttons
+ * with "button_map_touch" (GitHub #82); the keyboard keeps its own names. Hotkeys (GameActivity.hotkey) are taken before this.
  */
 final class ButtonMap {
     static final String[] NAMES = { "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "Select", "Start", "L3", "R3" };

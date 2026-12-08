@@ -805,10 +805,15 @@ public class LauncherActivity extends Activity {
         col.addView(bh);
         col.addView(note("Make any button of the controller work as another: the two swap, so none is lost. "
                 + "Swap confirm and cancel (above) comes on top of this, the Select combos follow it, and a hotkey's button does only its hotkey. "
-                + "The on-screen buttons and the keyboard stay as they are."));
+                + "The keyboard stays as it is; the on-screen buttons too, unless you tick the box below."));
         ViewGroup maps = buttons();
         fillButtonMap(maps, -1);
         col.addView(maps);
+        CheckBox mapTouch = new CheckBox(this);   // GitHub #82
+        mapTouch.setText(withNote("Also on the on-screen buttons", "The touch pad's buttons work as you set them here, as the controller's do"));
+        mapTouch.setChecked(Settings.prefs(this).getBoolean("button_map_touch", false));
+        mapTouch.setOnCheckedChangeListener((b, x) -> Settings.prefs(this).edit().putBoolean("button_map_touch", x).apply());
+        col.addView(mapTouch);
         // the controller's hotkeys (GameActivity.send), GitHub #51
         TextView hk = heading("Hotkeys");
         hk.setPadding(0, dp(14), 0, dp(4));

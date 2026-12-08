@@ -45,6 +45,7 @@ public class TestControl extends BroadcastReceiver {
         TYPES.put("guide_url", String.class);
         TYPES.put("framegen", Boolean.class);
         TYPES.put("button_map", String.class);      // ButtonMap: "1,0,2,3,4,5,6,7,8,9,10,11"
+        TYPES.put("button_map_touch", Boolean.class);   // ButtonMap on the on-screen buttons too
         // On-screen controls > Size and layout: right stick, L3 and R3
         TYPES.put("touch_extra", Boolean.class);
         TYPES.put("touch_hidden", String.class);    // Buttons shown: "L2,R2,DPAD" hides these

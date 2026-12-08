@@ -1074,18 +1074,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private int[] buttonMap = ButtonMap.parse("");
+    private boolean buttonMapTouch;
 
     private void send() {
         // the controller's own buttons, as Settings > Buttons has them
         int[] pad = ButtonMap.apply(buttonMap, buttons | testPhysical, Math.max(lt, keyLt), Math.max(rt, keyRt));
-        int all = pad[0] | dpad | testButtons | keyButtons | touchButtons | backButtons;
+        // the on-screen buttons too when Settings > Buttons says so (GitHub #82)
+        int[] tpad = buttonMapTouch ? ButtonMap.apply(buttonMap, touchButtons, touchLt, touchRt) : new int[] { touchButtons, touchLt, touchRt };
+        int all = pad[0] | dpad | testButtons | keyButtons | tpad[0] | backButtons;
         // Select+Start together is ours (leave the game): the game sees neither while both are held
         int toGame = panelKey(all);
         if ((all & (START | BACK)) == (START | BACK)) toGame &= ~(START | BACK);
         toGame = battleMenuDirections(all, toGame);
         // the on-screen sticks when the real ones are centred
         boolean realStick = rx != 0 || ry != 0, realLeft = lx != 0 || ly != 0;
-        int ltAll = Math.max(pad[1], touchLt), rtAll = Math.max(pad[2], touchRt);
+        int ltAll = Math.max(pad[1], tpad[1]), rtAll = Math.max(pad[2], tpad[2]);
         if (testPhysical != 0) Log.i(TAG, "test pad " + Integer.toHexString(testPhysical) + " as " + Integer.toHexString(toGame) + " lt " + ltAll + " rt " + rtAll);
         nativePad(toGame, ltAll, rtAll, realLeft ? lx : touchLx, realLeft ? ly : touchLy,
                   realStick ? rx : touchRx, realStick ? ry : touchRy);
@@ -1236,6 +1239,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (prefs == null) prefs = getSharedPreferences("launcher", MODE_MULTI_PROCESS);
         for (int i = 0; i < HOTKEYS.length; i++) hotkeyCode[i] = prefs.getInt(HOTKEYS[i], 0);
         buttonMap = ButtonMap.read(prefs);
+        buttonMapTouch = prefs.getBoolean("button_map_touch", false);
         // Swap confirm and cancel is Memoria's (Memoria.ini, read when the game starts): as it started
         if (!resumedOnce) swapConfirm = prefs.getBoolean("swap_confirm", false);
         if (touch != null) {
@@ -1261,7 +1265,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean systemBack(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
         if ((e.getSource() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0 || isGamepad(e.getDevice())) return false;
-        int cancel = swapConfirm ? B : A;   // XInput A is FF9's cancel; Swap confirm and cancel turns it round
+        int cancel = swapConfirm ? A : B;   // XInput B is FF9's cancel (A confirms); Swap confirm and cancel turns it round
         if (e.getAction() == KeyEvent.ACTION_DOWN) backButtons = cancel;
         else if (e.getAction() == KeyEvent.ACTION_UP) backButtons = 0;
         send();

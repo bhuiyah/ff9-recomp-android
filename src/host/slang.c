@@ -45,6 +45,21 @@ static int g_state;            /* 0 not asked yet, 1 a preset is ready, -1 off *
 static GLuint g_in, g_out, g_fbo_in, g_fbo_out;
 static int g_w, g_h;
 static void *g_gles;
+/* FF9_TEST_SLANG=1 (tests): GL debug messages, and the input and output pixels of the first frames */
+static int g_test = -1;
+static void GL_APIENTRY debug_cb(GLenum src, GLenum type, GLuint id, GLenum sev, GLsizei len, const GLchar *msg, const void *user) {
+    (void)src; (void)id; (void)len; (void)user;
+    static int n;
+    if (n++ < 200) fprintf(stderr, "[slang] gl debug type=0x%x sev=0x%x: %s\n", type, sev, msg);
+}
+static void probe(const char *what, GLuint fbo, int w, int h) {
+    unsigned char px[3][4];
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    int pts[3][2] = { { w / 2, h / 2 }, { w / 4, h / 4 }, { 3 * w / 4, 3 * h / 4 } };
+    for (int i = 0; i < 3; i++) glReadPixels(pts[i][0], pts[i][1], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px[i]);
+    fprintf(stderr, "[slang] %s fbo %u: %u,%u,%u,%u  %u,%u,%u,%u  %u,%u,%u,%u (glerr 0x%x)\n", what, fbo,
+            px[0][0], px[0][1], px[0][2], px[0][3], px[1][0], px[1][1], px[1][2], px[1][3], px[2][0], px[2][1], px[2][2], px[2][3], glGetError());
+}
 
 static void status(const char *what, const char *detail) {
     fprintf(stderr, "[slang] %s%s%s\n", what, detail && *detail ? ": " : "", detail ? detail : "");
@@ -158,6 +173,11 @@ static int target(GLuint *tex, GLuint *fbo, int w, int h) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    /* one level only. librashader samples the input through its own sampler objects, with a
+       mipmap filter; on OpenGL ES a texture without its mipmap levels is then incomplete and reads
+       as (0,0,0,1), so every preset drew a black picture (GitHub #74). With MAX_LEVEL 0 the base
+       level alone is complete under any filter. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     if (!*fbo) glGenFramebuffers(1, fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, *fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *tex, 0);
@@ -188,6 +208,17 @@ static void restore(void) {
 /* Draws the picture (x, y, w, h: GL pixels of FB 0) through the preset. 1 done, 0 not (off or failed). */
 int ff9_slang_frame(int x, int y, int w, int h) {
     if (g_state <= 0 || w <= 0 || h <= 0) return 0;
+    if (g_test < 0) {
+        const char *t = getenv("FF9_TEST_SLANG");
+        g_test = t && *t == '1';
+        if (g_test) {
+            fprintf(stderr, "[slang] GL_VERSION %s, GLSL %s, renderer %s\n", glGetString(GL_VERSION), glGetString(GL_SHADING_LANGUAGE_VERSION), glGetString(GL_RENDERER));
+            typedef void (GL_APIENTRY *dbgfn)(void (GL_APIENTRY *)(GLenum, GLenum, GLuint, GLenum, GLsizei, const GLchar *, const void *), const void *);
+            dbgfn f = (dbgfn)gl_proc("glDebugMessageCallback");
+            if (!f) f = (dbgfn)gl_proc("glDebugMessageCallbackKHR");
+            if (f) { glEnable(0x92E0 /* GL_DEBUG_OUTPUT */); glEnable(0x8242 /* GL_DEBUG_OUTPUT_SYNCHRONOUS */); f(debug_cb, NULL); fprintf(stderr, "[slang] debug callback on\n"); }
+        }
+    }
     if (!g_chain) {
         filter_chain_gl_opt_t opt;
         memset(&opt, 0, sizeof opt);
@@ -228,8 +259,16 @@ int ff9_slang_frame(int x, int y, int w, int h) {
     fo.total_subframes = 1;
     fo.current_subframe = 1;
     fo.frames_per_second = 60.0f;
+    int show = g_test && g_frame < 3;
+    if (show) { probe("input", g_fbo_in, w, h); probe("output before", g_fbo_out, w, h); }
     libra_error_t e = api.frame(&g_chain, g_frame++, in, out, &vp, NULL, &fo);
     if (e) { fail("a frame failed", e); restore(); return 0; }
+    if (show) {
+        GLint fb = 0, prog = 0, vp4[4];
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb); glGetIntegerv(GL_CURRENT_PROGRAM, &prog); glGetIntegerv(GL_VIEWPORT, vp4);
+        fprintf(stderr, "[slang] after frame: draw fbo %d, program %d, viewport %d,%d %dx%d, glerr 0x%x\n", fb, prog, vp4[0], vp4[1], vp4[2], vp4[3], glGetError());
+        probe("output after", g_fbo_out, w, h);
+    }
 
     glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, g_fbo_out);

@@ -1340,3 +1340,14 @@ The swirl stayed black. Three things, all needed:
   (the item's or ability's DefaultAlly, where the game's cursor starts). That side gets tall rows (up to 110) and
   36-px names, the other side 52-64 px rows with 26-px names, still pickable. Thor: Attack made Masked Man big and
   the party small; Potion the reverse.
+
+## RetroArch presets on (1.0.13, GitHub #74)
+- Every preset drew black on the Thor because librashader samples the copied picture through its own
+  sampler objects with a mipmap filter, and slang.c's textures had only their base level: on OpenGL ES
+  that texture is incomplete and reads as (0,0,0,1). FF9_TEST_SLANG=1 showed it: input pixels fine,
+  output alpha written as 255, colour 0, no GL error. slang.c sets GL_TEXTURE_MAX_LEVEL 0 on both of its
+  textures; SlangShaders.ENABLED is true again.
+- Thor (Adreno 740, GLES 3.2): crt-lottes 54 FPS, crt-royale 54, crt-guest-advanced 52, lcd-grid-v2 54,
+  all upright. Chooser (2,668 presets), parameter sliders and the in-app pack download checked.
+- FF9_TEST_SLANG=1 (env.txt) keeps the diagnostics: GL version, the GL debug callback, and input/output
+  pixels of the first three frames, in ff9.log.

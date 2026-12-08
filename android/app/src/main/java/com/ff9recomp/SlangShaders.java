@@ -37,9 +37,9 @@ import java.util.zip.ZipInputStream;
  */
 final class SlangShaders {
     /** libretro's slang shader pack, the one RetroArch's online updater downloads. */
-    /** Off in releases until presets draw on OpenGL ES (on the Thor every preset came out black,
-     *  with librashader reporting no error): the launcher hides the section and the game gets no preset. */
-    static final boolean ENABLED = false;
+    /** On since 1.0.13: presets drew black on OpenGL ES until slang.c gave its textures a single
+     *  mipmap level (GitHub #74). Kept as a switch to take presets out again without removing them. */
+    static final boolean ENABLED = true;
 
     static final String PACK_URL = "https://buildbot.libretro.com/assets/frontend/shaders_slang.zip";
 

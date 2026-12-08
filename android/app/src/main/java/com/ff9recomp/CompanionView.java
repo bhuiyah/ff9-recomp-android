@@ -181,7 +181,9 @@ public class CompanionView extends View {
         // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
         battleUi = Settings.get(c, Settings.find("battle_ui"));
         bmOn = battleUi != 2;
+        fullView = Settings.get(c, Settings.find("battle_full")) != 0;   // Settings > Screens > Always the full view
     }
+    private boolean fullView, inBattle;
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
     @Override protected void onDetachedFromWindow() { handler.removeCallbacks(poll); super.onDetachedFromWindow(); }
@@ -238,6 +240,8 @@ public class CompanionView extends View {
         String mode = state.optString("mode");
         boolean battle = "battle".equals(mode), world = "world".equals(mode);
         if (!battle) { foeOpen = -1; bmMore = false; }
+        else if (!inBattle && fullView) { bmMore = true; tab = TAB_AUTO; }   // Always the full view: each battle opens as More shows it
+        inBattle = battle;
         JSONObject bmNow = battle && bmOn ? state.optJSONObject("bm") : null;
         if (bmNow != null && onHide == null && !bmMore) {
             // the battle on its own (as FF7Recomp 2.0.20): the turn, the commands and More; the HP
@@ -870,9 +874,57 @@ public class CompanionView extends View {
         return (bmExtraMax + 1) / 2;
     }
 
+    // ---- the game's own grid (as FF7Recomp 2.0.30): each command where the game's command window
+    // has it (Core/Companion.cs sends its button's x, y), so the buttons look the way the D-pad moves
+    // through them. FF9's window: Attack | Defend, Ability1 | Ability2, Item | Change.
+
+    /** Rows (top first) of columns (left first) of the commands by their place in the game's
+     *  window; null in a place the member has no command (or "None"). Null without places. */
+    private static List<List<JSONObject>> gameGrid(JSONArray cmds) {
+        List<Integer> xs = new ArrayList<>(), ys = new ArrayList<>();
+        for (int i = 0; i < cmds.length(); i++) {
+            JSONObject o = cmds.optJSONObject(i);
+            if (o == null || !o.has("x") || !o.has("y")) return null;
+            if (!xs.contains(o.optInt("x"))) xs.add(o.optInt("x"));
+            if (!ys.contains(o.optInt("y"))) ys.add(o.optInt("y"));
+        }
+        if (xs.isEmpty()) return null;
+        java.util.Collections.sort(xs);
+        ys.sort(java.util.Collections.reverseOrder());          // the game's y goes up
+        List<List<JSONObject>> rows = new ArrayList<>();
+        for (int r = 0; r < ys.size(); r++) {
+            List<JSONObject> row = new ArrayList<>();
+            for (int k = 0; k < xs.size(); k++) row.add(null);
+            rows.add(row);
+        }
+        for (int i = 0; i < cmds.length(); i++) {
+            JSONObject o = cmds.optJSONObject(i);
+            boolean none = "None".equals(o.optString("id")) || o.optString("id").isEmpty() && clean(o.optString("n")).isEmpty();
+            if (!none) rows.get(ys.indexOf(o.optInt("y"))).set(xs.indexOf(o.optInt("x")), o);
+        }
+        return rows;
+    }
+
+    /** The grid in `in`: rows up to 190 tall (1080-px units), centred. */
+    private void drawGameGrid(Canvas c, RectF in, List<List<JSONObject>> rows, int cur, float u) {
+        float gap = 14 * u;
+        int rn = rows.size(), cn = rows.get(0).size();
+        float rowH = Math.max(64 * u, Math.min(190 * u, (in.height() - (rn - 1) * gap) / rn));
+        float bw = (in.width() - (cn - 1) * gap) / cn;
+        float y = in.top + Math.max(0, (in.height() - rn * rowH - (rn - 1) * gap) / 2);
+        float size = Math.min(44 * u, rowH * 0.36f);
+        for (int r = 0; r < rn; r++, y += rowH + gap)
+            for (int k = 0; k < cn; k++) {
+                float x = in.left + k * (bw + gap);
+                cell(c, new RectF(x, y, x + bw, y + rowH), rows.get(r).get(k), cur, size, u);
+            }
+    }
+
     private void drawCommands(Canvas c, RectF in, JSONObject bm, int cur, boolean nar, float u) {
         JSONArray cmds = bm.optJSONArray("cmds");
         if (cmds == null || cmds.length() == 0) return;
+        List<List<JSONObject>> grid = gameGrid(cmds);
+        if (grid != null) { drawGameGrid(c, in, grid, cur, u); return; }
         if (bmRowed) { drawCommandsRowed(c, in, cmds, cur, u); return; }
         List<JSONObject> cells = new ArrayList<>();
         for (int m : CELL_SLOTS) cells.add(slot(cmds, m));
@@ -921,7 +973,7 @@ public class CompanionView extends View {
 
     /** Back, Change row and More (Close while open) along the menu's foot; returns its top. */
     private float bottomRow(Canvas c, RectF in, JSONObject bm, String g, float u) {
-        float h = 84 * u, gap = 14 * u, top = in.bottom - h, sw = (in.width() - 2 * gap) / 3;
+        float h = 84 * u, gap = 14 * u, top = in.bottom - h;
         int cur = bm.optInt("cur", -1);
         JSONObject change = null;
         JSONArray cmds = bm.optJSONArray("cmds");
@@ -929,18 +981,22 @@ public class CompanionView extends View {
             JSONObject o = cmds.optJSONObject(i);
             if (o != null && "Change".equals(o.optString("id"))) change = o;
         }
+        if (cmds != null && gameGrid(cmds) != null) change = null;   // Change has its place in the game's grid
+        float sw = (in.width() - (change != null ? 2 : 1) * gap) / (change != null ? 3 : 2);
         RectF bk = new RectF(in.left, top, in.left + sw, in.bottom);
-        RectF ch = new RectF(bk.right + gap, top, bk.right + gap + sw, in.bottom);
+        RectF ch = change != null ? new RectF(bk.right + gap, top, bk.right + gap + sw, in.bottom) : new RectF(bk.right, top, bk.right, in.bottom);
         RectF mo = new RectF(ch.right + gap, top, in.right, in.bottom);
         boolean backOn = !g.isEmpty();
         boolean hot = pressed != null && pressed.kind == H_BM && pressed.arg == BM_BACK * 10000;
         bigButton(c, bk, "‹ Back", K_SMALL, backOn, false, hot, false, 30 * u, u);
         if (backOn) hits.add(new Hit(bk, H_BM, BM_BACK * 10000));
-        boolean chOn = change != null && "cmd".equals(g) && change.optInt("on") == 1;
-        int chCode = change == null ? -1 : BM_CMD * 10000 + change.optInt("m");
-        hot = pressed != null && pressed.kind == H_BM && pressed.arg == chCode;
-        bigButton(c, ch, "Change row", K_SMALL, chOn, false, hot, change != null && "cmd".equals(g) && cur == change.optInt("m"), 30 * u, u);
-        if (chOn) hits.add(new Hit(ch, H_BM, chCode));
+        if (change != null) {
+            boolean chOn = "cmd".equals(g) && change.optInt("on") == 1;
+            int chCode = BM_CMD * 10000 + change.optInt("m");
+            hot = pressed != null && pressed.kind == H_BM && pressed.arg == chCode;
+            bigButton(c, ch, "Change row", K_SMALL, chOn, false, hot, "cmd".equals(g) && cur == change.optInt("m"), 30 * u, u);
+            if (chOn) hits.add(new Hit(ch, H_BM, chCode));
+        }
         hot = pressed != null && pressed.kind == H_MORE;
         bigButton(c, mo, bmMore ? "Close" : "More", K_SMALL, true, false, hot, false, 30 * u, u);
         hits.add(new Hit(mo, H_MORE, 0));

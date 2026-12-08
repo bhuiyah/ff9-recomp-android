@@ -67,6 +67,7 @@ final class Settings {
         new Option("panel_dim", "Dim the panels in cutscenes", "The second screen darkens while a scene plays and you have no control, and brightens when you have it again.", 1),
         new Option("battle_ui", "Battle menu", "Second screen only: in battle the second screen shows the game's battle menu with big buttons (the enemies, whose turn it is, the commands, spells, items and targets; a tap works it like the buttons do) and the game's own battle windows are hidden on the main screen while it shows. Both screens: the game's windows stay too. Main screen only: the game's own menu, as before.", 0,
                 "Second screen only", "Both screens", "Main screen only"),
+        new Option("battle_full", "Always the full view", "Battles open on the second screen with everything around the commands (the enemies, the tabs and the touch pad), as More shows it, instead of the commands alone. Close still shrinks it for that battle.", 0),
         new Option("missables", "Missable warnings", "On the panels' Auto tab: what can only be done in the stretch of the story you're in, before you move on for good. Only where you are now, so nothing ahead is spoiled.", 1),
         new Option("swap_screens", "Swap screens", "The game on the second screen and the panels on the main one (for devices whose main screen is the small one).", 0),
         new Option("touch_controls", "Touch controls", "Auto: on screen only when no controller is connected.", 0,

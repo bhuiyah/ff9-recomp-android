@@ -303,6 +303,9 @@ public static class Companion {
                     if (label.Length == 0) Log.Once("bmlabel" + id, $"companion: no label for {id}");
                     b.Append("{\"m\":").Append(menu).Append(",\"n\":"); Str(b, label);
                     b.Append(",\"id\":"); Str(b, id);
+                    // where the game's command window has it (its grid and D-pad order: FF7Recomp 2.0.30's parity)
+                    var lp = go.transform.localPosition;
+                    b.Append(",\"x\":").Append((int)Math.Round(lp.x)).Append(",\"y\":").Append((int)Math.Round(lp.y));
                     b.Append(",\"on\":").Append(Usable(go) ? 1 : 0).Append(",\"tr\":").Append(changed ? 1 : 0).Append('}');
                 }
             b.Append(']');

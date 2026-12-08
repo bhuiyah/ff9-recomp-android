@@ -1445,3 +1445,18 @@ The swirl stayed black. Three things, all needed:
   launcher + Play (GameActivity onResume ran), did not reach the game (the tap still went through the
   old map); a fresh start did. 1.0.16's re-read on resume (MODE_MULTI_PROCESS) may not see changes, or
   the game's process may write its stale copy back (CompanionView's miss_seen / deck_tab apply()).
+
+## 2026-12-08: 1.0.18 -- the game's command grid; Always the full view (FF7Recomp 2.0.30 parity)
+- The touch battle menu's commands now sit where the game's command window has them: Companion.cs
+  sends each command button's localPosition (x, y), and CompanionView.gameGrid makes columns from
+  the distinct x and rows from the distinct y (top first). FF9's window (Thor, battle 336):
+  Attack -158,79 | Defend 157,79; Ability1 -158,0 | Ability2 157,0; Item -158,-79 | Change 157,-79.
+  1.0.12's fixed cells (Attack big on top, Item | Defend, Change on the bottom row) didn't match
+  how the D-pad moves in the game; the bottom row is now Back | More (Change has its own cell). A
+  place a member has no command for keeps its faint outline; mods' extra buttons land where the
+  game puts them. Thor: the grid drawn as above; Right, Down, Left, Down went Attack > Defend >
+  Wht Mag > Summon > Item.
+- Settings > Screens > Always the full view (battle_full): each battle opens as More shows it
+  (header, tabs, enemy tiles, party, deck) on the Auto tab; Close still shrinks it for that
+  battle. Set when a battle starts (a test battle starts already in battle). Thor: on, battle 336
+  opened full with the same grid.

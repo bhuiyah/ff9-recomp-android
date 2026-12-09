@@ -1501,3 +1501,11 @@ The swirl stayed black. Three things, all needed:
 - The deck's Save and Load open a slot window (CompanionView.drawSlotPick): ten slots with place and
   time; Save writes the slot tapped, Load loads it (GameActivity.loadFromPanel). Hotkeys keep the
   automatic slot.
+
+## The yellow world map (GitHub #85): the game's evening light, not a bug
+- Memoria's WorldConfiguration.GetWeatherLight: within 22016 units of Treno (329728, -240896) the world map
+  uses WeatherColors.csv's Evening rows (everything golden yellow), within 15104 the Night ones; also the
+  south of the Forgotten Continent (evening) and Memoria's entrance (purple). Seen on the Thor: Burmecia and
+  the desert at Cleyra are weather 0 (daylight), next to Treno weather 1, closer weather 2.
+- FF9_TEST_WORLD=x,z/x,z/...[:frames[:scenario]] (files/env.txt, with test_load 1:2) puts the player at each
+  place and logs the weather. A scenario also moves the launcher's miss_seen: put it back afterwards.

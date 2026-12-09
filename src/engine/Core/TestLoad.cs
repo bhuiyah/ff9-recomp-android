@@ -130,7 +130,38 @@ public static class TestLoad {
         return $"RSS {rss}, objects {Registry.Count}, textures {tex} ({texMB >> 20} MB at 4 bytes a pixel), meshes {mesh}, managed {GC.GetTotalMemory(false) >> 20} MB; most: {string.Join(" ", names)}";
     }
 
+    // FF9_TEST_WORLD=x,z/x,z/...[:frames[:scenario]] (tests, GitHub #85): once the world map is up, puts the player at
+    // each place in turn (the units of Memoria's Environment.txt), staying so many frames (default 600), and logs
+    // the weather there. scenario: the story counter set when a save is loaded (the effects depend on it).
+    static readonly string? worldSpec = Environment.GetEnvironmentVariable("FF9_TEST_WORLD");
+    static long worldSince = -1;
+    static int worldAt;
+
+    static void TestWorld() {
+        if (worldSpec == null) return;
+        if (Player.LastSceneLoaded != "WorldMap") { worldSince = -1; return; }
+        if (worldSince < 0) { worldSince = Clock.Frame; return; }
+        var p = worldSpec.Split(':');
+        int every = p.Length > 1 ? int.Parse(p[1]) : 600;
+        var places = p[0].Split('/');
+        long t = Clock.Frame - worldSince;
+        var ff9 = T("ff9");
+        var actor = Member(ff9, "w_moveActorPtr");
+        if (actor == null) return;
+        try {
+            if (t == every - 300)
+                Log.Info($"test world: at {Member(actor, "RealPosition")} weather {Member(ff9, "w_weatherMode")} mist {Member(ff9, "w_frameFog")} fog {Icalls.RenderState.FogColor} {Icalls.RenderState.FogStart}-{Icalls.RenderState.FogEnd} ambient {Icalls.RenderState.AmbientLight}");
+            if (t < every || worldAt >= places.Length) return;
+            worldSince = Clock.Frame;
+            var at = places[worldAt++].Split(',');
+            Set(T("Memoria.SmoothFrameUpdater_World"), "Skip", 2);     // else the frame smoothing puts the old place back
+            Call(Inst("PersistenSingleton`1", "EventEngine"), "SetActorPosition", Member(actor, "originalActor"), float.Parse(at[0]), 2500f, float.Parse(at[1]));
+            Log.Info($"test world: to {string.Join(",", at)}");
+        } catch (Exception e) { Log.Warn("test world failed: " + e); }
+    }
+
     public static void Tick() {
+        TestWorld();
         TestFields();
         TestSave();
         TestQuadMist();
@@ -283,6 +314,7 @@ public static class TestLoad {
         Log.Info($"test load finished: {err} ok={ok}");
         if (!ok || err.ToString() != "Success") return;
         try {
+            if (worldSpec?.Split(':') is { Length: > 2 } ws) Set(Member(typeof(FF9StateSystem), "EventState"), "ScenarioCounter", int.Parse(ws[2]));
             T("SoundLib").GetMethod("StopMovieMusic", F)?.Invoke(null, new object[] { "FMV000", true });
             var settings = typeof(FF9StateSystem).GetProperty("Settings", F)!.GetValue(null)!;
             settings.GetType().GetMethod("SetSound", F, Type.EmptyTypes)?.Invoke(settings, null);

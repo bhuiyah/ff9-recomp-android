@@ -313,7 +313,19 @@ public static class Companion {
             if (kind != "cmd") { b.Append(",\"title\":"); Str(b, Clean(S(Call(TextTool, "CommandName", cmdId)))); }
             if (kind == "abil" || kind == "item") {
                 var pop = Get(hud, kind == "abil" ? "_abilityScrollList" : "_itemScrollList");
-                if (active != null && active.GetComponent(T("RecycleListItem")!) is object rli) cur = (int)L(Get(rli, "ItemDataIndex"));
+                if (active != null && active.GetComponent(T("RecycleListItem")!) is object rli) {
+                    cur = (int)L(Get(rli, "ItemDataIndex"));
+                    // the game's window's columns (its rows' x places), so the panels' grid and D-pad match it (as FF7Recomp 2.0.32)
+                    var parent = active.transform.parent;
+                    if (parent != null) {
+                        var xs = new HashSet<int>();
+                        for (int k = 0; k < parent.childCount; k++) {
+                            var ch = parent.GetChild(k);
+                            if (ch.gameObject.activeInHierarchy && ch.gameObject.GetComponent(T("RecycleListItem")!) != null) xs.Add((int)Math.Round(ch.localPosition.x));
+                        }
+                        if (xs.Count > 0) { b.Append(",\"cols\":").Append(xs.Count); Log.Once("bmcols" + kind + xs.Count, $"companion: the {kind} window has {xs.Count} column(s)"); }
+                    }
+                }
                 b.Append(",\"list\":[");
                 if (Get(pop, "dataList") is IList data) for (int i = 0; i < data.Count; i++) {
                     if (i > 0) b.Append(',');

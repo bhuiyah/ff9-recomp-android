@@ -1036,7 +1036,9 @@ public class CompanionView extends View {
         RectF box = new RectF(in.left, top, in.right, in.bottom);
         panelBox.set(box);
         if (list == null || list.length() == 0) { empty(c, box, abil ? "Nothing to use" : "No items", u); return; }
-        int cols = nar ? 1 : 2;
+        // the game's window's column count (its ability and item windows: 2), so the D-pad moves as the
+        // buttons are laid out on both screens (as FF7Recomp 2.0.32); before it is known, 1 narrow, 2 wide
+        int cols = Math.max(1, Math.min(4, bm.optInt("cols", nar ? 1 : 2)));
         if (navBuild != null) { navBuild.cols = cols; navBuild.count = list.length(); navBuild.curIdx = cur; navBuild.base = (abil ? BM_ABIL : BM_ITEM) * 10000; }
         float gap = 12 * u, rh = 84 * u, cw = (box.width() - (cols - 1) * gap) / cols;
         int rowsN = (list.length() + cols - 1) / cols;

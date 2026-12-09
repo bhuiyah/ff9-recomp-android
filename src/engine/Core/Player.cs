@@ -223,6 +223,7 @@ public static class Player {
         HarmonyTest.Tick();
         Native.Compat.LanguageTick();
         TestLoad.Tick();
+        ControllerMapFix.Tick();
         TextInput.Tick();
         Widescreen.Tick();
         if (memEvery > 0 && Clock.Frame % memEvery == 0) MemStat();

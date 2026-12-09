@@ -1172,18 +1172,19 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         g.ui.postDelayed(g.testRelease, 120);
     }
 
-    static void keepStateFromPanel(java.util.function.Consumer<String> note) {
+    /** The panels' Save into slot (1-10; 0: the first empty one, else the oldest). */
+    static void keepStateFromPanel(java.util.function.Consumer<String> note, int slot) {
         GameActivity g = current;
-        if (g != null) g.keepState(note);
+        if (g != null) g.keepState(note, slot);
     }
 
-    /** Load: the newest save state, put back as Memoria's autosave and loaded in game. */
-    static void loadLatestFromPanel(java.util.function.Consumer<String> note) {
+    /** Load slot (1-10; 0: the newest), put back as Memoria's autosave and loaded in game. */
+    static void loadFromPanel(java.util.function.Consumer<String> note, int slot) {
         GameActivity g = current;
         if (g == null) return;
-        int best = -1;
+        int best = slot >= 1 && slot <= SaveStates.SLOTS && SaveStates.used(g, slot) ? slot : -1;
         long newest = 0;
-        for (int i = 1; i <= SaveStates.SLOTS; i++)
+        for (int i = 1; i <= SaveStates.SLOTS && slot < 1; i++)
             if (SaveStates.used(g, i) && SaveStates.data(g, i).lastModified() > newest) { newest = SaveStates.data(g, i).lastModified(); best = i; }
         if (best < 0) { note.accept("No save states yet (Save keeps one)"); return; }
         try {
@@ -1283,15 +1284,36 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         guide.setVisibility(guide.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
     }
 
-    private void keepState() { keepState(null); }
+    private void keepState() { keepState(null, 0); }
 
-    private void keepState(java.util.function.Consumer<String> note) {
-        String place = "";
-        try { place = CompanionView.clean(new org.json.JSONObject(String.valueOf(companionState())).optString("loc")); } catch (Exception ignored) { }
-        String p = place;
+    /** Engine Core/Companion.cs SaveNow: Memoria's autosave written at this moment (GitHub #84). */
+    static final int CMD_SAVE_NOW = 7;
+
+    private static org.json.JSONObject stateNow() {
+        try { return new org.json.JSONObject(String.valueOf(companionState())); } catch (Exception e) { return new org.json.JSONObject(); }
+    }
+
+    /** A save state: the game first autosaves at this moment when the player walks freely (the
+     *  engine says when it is done, "asv"/"asvr"), then the autosave is copied into the slot. */
+    private void keepState(java.util.function.Consumer<String> note, int slot) {
+        String p = CompanionView.clean(stateNow().optString("loc"));
+        int seq = stateNow().optInt("asv", -1);
+        if (seq >= 0) commandFromPanel(CMD_SAVE_NOW);
         new Thread(() -> {
             String msg;
-            try { msg = "Save state " + SaveStates.keep(this, p) + ": " + (p.isEmpty() ? "kept" : p); }
+            int result = 0;
+            if (seq >= 0) {      // up to 4 s for the engine's answer
+                for (int i = 0; i < 80; i++) {
+                    org.json.JSONObject st = stateNow();
+                    if (st.optInt("asv", seq) != seq) { result = st.optInt("asvr"); break; }
+                    try { Thread.sleep(50); } catch (InterruptedException e) { break; }
+                }
+            }
+            Log.i(TAG, "save state: save now " + (result == 1 ? "done" : result == 3 ? "not now" : result == 2 ? "failed" : "no answer"));
+            try {
+                int n = SaveStates.keep(this, p, slot);
+                msg = "Save state " + n + ": " + (p.isEmpty() ? "kept" : p) + (result == 1 || seq < 0 ? "" : " (from when you got here)");
+            }
             catch (Exception e) { msg = "No save state: " + e.getMessage(); }
             String m = msg;
             runOnUiThread(() -> {

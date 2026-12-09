@@ -227,6 +227,67 @@ public class CompanionView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        drawPanels(c);
+        if (slotPick != 0) {
+            if (state.optInt("ready") == 1) drawSlotPick(c); else slotPick = 0;
+        }
+    }
+
+    // ---- the deck's Save and Load pick their slot (GitHub #84): the launcher's ten save state
+    // slots, each with its place and time, in a window over the panels; a tap outside closes it.
+    private static final int H_SLOT = 10, H_SLOT_CLOSE = 11;
+    private int slotPick;            // 0, or CMD_SAVE / CMD_LOAD while the window is open
+    private final String[] slotDesc = new String[SaveStates.SLOTS + 1];
+
+    private void openSlotPick(int cmd) {
+        boolean any = false;
+        for (int i = 1; i <= SaveStates.SLOTS; i++) { slotDesc[i] = SaveStates.describe(getContext(), i); any |= slotDesc[i] != null; }
+        if (cmd == CMD_LOAD && !any) { note("No save states yet (Save keeps one)"); return; }
+        slotPick = cmd;
+        invalidate();
+    }
+
+    private void drawSlotPick(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        boolean nar = narrow();
+        float u = nar ? Math.min(h / 1500f, w / 620f) : Math.min(w, h) / 1080f;
+        fill.setShader(null);
+        fill.setColor(0xA0000000);
+        c.drawRect(0, 0, w, h, fill);
+        hits.add(new Hit(new RectF(0, 0, w, h), H_SLOT_CLOSE, 0));
+        int cols = nar ? 1 : 2, rows = (SaveStates.SLOTS + cols - 1) / cols;
+        float pad = 30 * u, titleH = 84 * u, gap = 10 * u, foot = 28 * u;
+        float rowH = Math.min(96 * u, (h - 2 * pad - titleH - foot - (rows - 1) * gap) / rows);
+        float bh = titleH + rows * rowH + (rows - 1) * gap + foot;
+        RectF r = new RectF(pad, (h - bh) / 2, w - pad, (h + bh) / 2);
+        fill.setColor(0xFF1E2028);   // opaque under the window's texture
+        c.drawRoundRect(r, 14 * u, 14 * u, fill);
+        window(c, r, u);
+        text.setTypeface(sansBold);
+        String title = slotPick == CMD_SAVE ? "Save to which slot?" : "Load which slot?";
+        label(c, title, r.left + 28 * u, r.top + 54 * u, fit(title, r.width() - 120 * u, 36 * u), TEXT, Paint.Align.LEFT);
+        text.setTypeface(sans);
+        label(c, "✕", r.right - 28 * u, r.top + 54 * u, 32 * u, LABEL, Paint.Align.RIGHT);
+        float colW = (r.width() - 56 * u - (cols - 1) * gap) / cols;
+        for (int i = 1; i <= SaveStates.SLOTS; i++) {
+            int col = (i - 1) / rows, row = (i - 1) % rows;
+            float bx = r.left + 28 * u + col * (colW + gap), by = r.top + titleH + row * (rowH + gap);
+            RectF b = new RectF(bx, by, bx + colW, by + rowH);
+            String d = slotDesc[i];
+            boolean usable = slotPick == CMD_SAVE || d != null;
+            boolean hot = pressed != null && pressed.kind == H_SLOT && pressed.arg == i;
+            button(c, b, false, hot, u);
+            text.setTypeface(sansBold);
+            float ts = Math.min(30 * u, rowH * 0.4f);
+            label(c, String.valueOf(i), b.left + 24 * u, b.centerY() + ts * 0.36f, ts, usable ? GOLD : LABEL, Paint.Align.LEFT);
+            text.setTypeface(sans);
+            String txt = d == null ? "Empty" : d;
+            label(c, ellipsize(txt, b.width() - 100 * u, ts), b.left + 76 * u, b.centerY() + ts * 0.36f, ts, usable ? TEXT : LABEL, Paint.Align.LEFT);
+            if (usable) hits.add(new Hit(b, H_SLOT, i));
+        }
+    }
+
+    private void drawPanels(Canvas c) {
         int w = getWidth(), h = getHeight();
         c.drawColor(BG);
         hits.clear();
@@ -1933,7 +1994,7 @@ public class CompanionView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
-                if (!dragging && panelBox.contains(downX, downY) && Math.abs(y - downY) > 14 * getResources().getDisplayMetrics().density) {
+                if (!dragging && slotPick == 0 && panelBox.contains(downX, downY) && Math.abs(y - downY) > 14 * getResources().getDisplayMetrics().density) {
                     dragging = true;
                     pressed = null;
                 }
@@ -1987,6 +2048,18 @@ public class CompanionView extends View {
                 foeOpen = h.arg;
                 invalidate();
                 return;
+            case H_SLOT: {
+                int which = slotPick;
+                slotPick = 0;
+                invalidate();
+                if (which == CMD_SAVE) GameActivity.keepStateFromPanel(this::note, h.arg);
+                else if (which == CMD_LOAD) GameActivity.loadFromPanel(this::note, h.arg);
+                return;
+            }
+            case H_SLOT_CLOSE:
+                slotPick = 0;
+                invalidate();
+                return;
             case H_FOE_CLOSE:
                 foeOpen = -1;
                 invalidate();
@@ -2004,8 +2077,8 @@ public class CompanionView extends View {
         int cmd = h.arg;
         switch (cmd) {
             case CMD_MENU: GameActivity.tapFromPanel(GameActivity.Y); return;
-            case CMD_SAVE: GameActivity.keepStateFromPanel(this::note); return;
-            case CMD_LOAD: GameActivity.loadLatestFromPanel(this::note); return;
+            case CMD_SAVE: openSlotPick(CMD_SAVE); return;
+            case CMD_LOAD: openSlotPick(CMD_LOAD); return;
             case CMD_SPEED: note(nextSpeedNote()); break;
             case CMD_BATTLES: note(isOn(cmd) ? "Random battles on" : "No random battles"); break;
             case CMD_BPLUS: note(isOn(cmd) ? "Battle assistance off" : "Battle assistance on"); break;

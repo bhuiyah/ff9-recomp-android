@@ -50,12 +50,15 @@ final class SaveStates {
     }
 
     /** Copies the current autosave into a slot: the first empty one, else the oldest. Returns the slot. */
-    static int keep(Context c, String place) throws IOException {
+    static int keep(Context c, String place) throws IOException { return keep(c, place, 0); }
+
+    /** Copies the current autosave into slot `chosen` (1-10; 0: the first empty one, else the oldest). Returns the slot. */
+    static int keep(Context c, String place, int chosen) throws IOException {
         File src = autosave(c);
         if (!src.isFile()) throw new IOException("no autosave yet (Memoria writes one when the party enters a place)");
-        int slot = -1;
+        int slot = chosen >= 1 && chosen <= SLOTS ? chosen : -1;
         long oldest = Long.MAX_VALUE;
-        for (int i = 1; i <= SLOTS; i++) {
+        for (int i = 1; i <= SLOTS && chosen < 1; i++) {
             if (!used(c, i)) { slot = i; break; }
             long t = data(c, i).lastModified();
             if (t < oldest) { oldest = t; slot = i; }

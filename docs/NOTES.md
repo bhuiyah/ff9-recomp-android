@@ -1484,3 +1484,20 @@ The swirl stayed black. Three things, all needed:
   and the item window are both 1 column in this game, so wide screens now draw 1 to a row too.
 - Thor: the second screen's Item list and the game's window (Battle menu: both screens) kept the
   same entry under Down, Right, Down (Potion > Hi-Potion > Hi-Potion > Ether).
+
+## 1.0.21: mobile saves' controller map, Save at this moment, slots picked on the panels (GitHub #84)
+- Saves from the Play Store / iOS versions keep their platform's controller map in
+  Settings.cfg.control_data_joystick (Android: "LeftTrigger Android", "RightTrigger Android",
+  Pause "JoystickButton10", Select "Empty"). With Controller: custom, HonoInputManager.SetPrimaryKeys
+  takes it as it is, so Start (JoystickButton10, past joyButtons' 0-9) did nothing. Core/ControllerMapFix.cs
+  (the reporter's patch, ferryh4l-png) translates such a map slot by slot to the PC names, keeping the
+  player's swaps, and calls SetPrimaryKeys when the controls are custom. Translate checked on the PC
+  against the Android (Japanese layout), iOS, PC and swapped maps.
+- Save at this moment: Save (panels, hotkey, Select+R1) sends CMD 7; Core/Companion.cs SaveNow runs
+  Settings.UpdateTickTime + Serializer.Autosave (as EventEngine) when the player walks freely (field or
+  world map, FieldHUD/WorldHUD, IsPlayerControlEnable, EventEngine.GetUserControl, no movie, not one of
+  EventEngine's noSave moments), and reports "asv"/"asvr" (1 saved, 2 failed, 3 not now). GameActivity
+  waits up to 4 s, then copies the autosave as before. Memoria's DisableAutoSave never calls back: 3 s timeout.
+- The deck's Save and Load open a slot window (CompanionView.drawSlotPick): ten slots with place and
+  time; Save writes the slot tapped, Load loads it (GameActivity.loadFromPanel). Hotkeys keep the
+  automatic slot.

@@ -11,6 +11,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -22,7 +23,7 @@ public static class Companion {
     [DllImport("__Internal")] static extern int ff9_companion_take();
 
     // the panels' buttons (CompanionView): boosters as the game's own booster menu sets them
-    const int CMD_SPEED = 1, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6;
+    const int CMD_SPEED = 1, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_SAVE_NOW = 7;
     // command -> BoosterType (BattleAssistance 0, HighSpeedMode 1, Attack9999 3, NoRandomEncounter 4)
     static readonly int[] BoosterOf = { -1, 1, -1, -1, 4, 0, 3 };
 
@@ -34,6 +35,7 @@ public static class Companion {
                 if (cmd >= NAV_SELECT) { BattleSelect((cmd - NAV_SELECT) / 10000, cmd % 10000); continue; }
                 if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
                 if (cmd == CMD_LOAD) { TestLoad.LoadFromPanel(); continue; }
+                if (cmd == CMD_SAVE_NOW) { SaveNow(); continue; }
                 if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
                 if (cmd < 0 || cmd >= BoosterOf.Length || BoosterOf[cmd] < 0) continue;
                 int type = BoosterOf[cmd];
@@ -50,6 +52,83 @@ public static class Companion {
                 Log.Info($"panel: booster {boosterValue} {(on ? "on" : "off")}");
             } catch (Exception e) { Log.Warn("panel command " + cmd + ": " + e.Message); }
         }
+    }
+
+    // ---- Save at this moment (GitHub #84). A save state copies Memoria's autosave, which Memoria
+    // writes only when the party enters a field or the world map (EventEngine), so a slot went back to
+    // that entry and lost what was done there since (battles on the world map, a dungeon room). The
+    // panels' Save (and the Save hotkey) first asks for an autosave now, the same call EventEngine
+    // makes (Settings.UpdateTickTime, then Serializer.Autosave), but only while the player walks
+    // freely: a field or the world map, its HUD up (no menu), player control on and no event holding
+    // it, and not at one of the moments where EventEngine itself never autosaves. Otherwise the slot
+    // keeps the last autosave, as before. "asv" (a counter) and "asvr" (1 saved, 2 failed, 3 not now)
+    // tell the app when it is done.
+    static int saveSeq, saveResult;
+    static float saveSince = -1;
+
+    static string? SaveNowBlocked() {
+        if (Player.LastSceneLoaded is not ("FieldMap" or "WorldMap")) return "not in a field or on the world map";
+        var inst = typeof(PersistenSingleton<>).MakeGenericType(typeof(FF9StateSystem)).GetProperty("Instance")?.GetValue(null);
+        int mode = (int)L(Get(inst, "mode"));
+        if (mode != 1 && mode != 3 && mode != 5) return "mode " + mode;
+        var ui = Get(typeof(PersistenSingleton<>).MakeGenericType(T("UIManager")!), "Instance");
+        string? st = Get(ui, "State")?.ToString();
+        if (st is not ("FieldHUD" or "WorldHUD")) return "UI " + st;
+        if (Get(ui, "IsPlayerControlEnable") is not true) return "no player control";
+        var ee = Get(typeof(PersistenSingleton<>).MakeGenericType(T("EventEngine")!), "Instance");
+        if (CallOn(ee, "GetUserControl") is not true) return "an event holds the control";
+        try {
+            var mbg = Get(typeof(MBG), "Instance") ?? Get(typeof(MBG), "instance");
+            if (mbg != null && Get(mbg, "played") is true) return "a movie";
+        } catch { }
+        if (mode != 3) {
+            object? ff9 = Get(Get(typeof(FF9StateSystem), "Common"), "FF9");
+            long map = L(Get(ff9, "fldMapNo"));
+            var es = Get(typeof(FF9StateSystem), "EventState");
+            long sc = L(Get(es, "ScenarioCounter")), at = L(Get(es, "FieldEntrance"));
+            // EventEngine's own list of fields and moments it never autosaves at
+            if (map == 70 || map == 2200 && sc == 9450 && at == 9999 || map == 150 && sc == 1155 && at == 325
+                || map == 1251 && sc == 5400 || map == 1602 && sc == 6645 && at == 16 || map == 1757 && sc == 6740
+                || map == 2752 && sc == 11100 && at == 9999 || map == 3001 && sc == 12000 && at == 0
+                || map == 2161 && sc == 10000 && at == 32)
+                return $"field {map} at {sc}";
+        }
+        return null;
+    }
+
+    static void SaveNow() {
+        string? why;
+        try { why = SaveNowBlocked(); } catch (Exception e) { why = e.Message; }
+        if (why != null) { Log.Info("panel: save now: not now (" + why + ")"); saveResult = 3; saveSeq++; return; }
+        try {
+            var settings = Get(typeof(FF9StateSystem), "Settings");
+            CallOn(settings, "UpdateTickTime");
+            object ser = Get(typeof(FF9StateSystem), "Serializer")!;
+            var save = Array.Find(ser.GetType().GetMethods(F), m => m.Name == "Autosave" && m.GetParameters().Length == 2)!;
+            var finishType = save.GetParameters()[1].ParameterType;
+            var ps = Array.ConvertAll(finishType.GetMethod("Invoke")!.GetParameters(), q => Expression.Parameter(q.ParameterType, q.Name));
+            var call = Expression.Call(typeof(Companion).GetMethod(nameof(SavedNow), F)!, Expression.Convert(ps[0], typeof(object)), ps[1]);
+            saveSince = Clock.Unscaled;
+            save.Invoke(ser, new object?[] { null, Expression.Lambda(finishType, call, ps).Compile() });
+            Log.Info("panel: save now");
+        } catch (Exception e) {
+            Log.Warn("panel: save now failed: " + (e.InnerException ?? e).Message);
+            saveSince = -1; saveResult = 2; saveSeq++;
+        }
+    }
+
+    static void SavedNow(object err, bool ok) {
+        if (saveSince < 0) return;
+        saveSince = -1;
+        saveResult = ok && err.ToString() == "Success" ? 1 : 2;
+        saveSeq++;
+        Log.Info($"panel: save now finished: {err} ok={ok}");
+    }
+
+    static void SaveNowTimeout() {   // Memoria's DisableAutoSave returns without calling back
+        if (saveSince < 0 || Clock.Unscaled - saveSince < 3) return;
+        saveSince = -1; saveResult = 2; saveSeq++;
+        Log.Info("panel: save now: no answer (autosave off in Memoria.ini?)");
     }
 
     // ---- the touch battle menu (as FF7Recomp): the panels mirror the game's own battle menu (its
@@ -515,6 +594,7 @@ public static class Companion {
     public static void Tick() {
         if (!enabled) return;
         RunCommands();
+        SaveNowTimeout();
         BattleWindows();
         if (Clock.Unscaled < next) return;
         next = Clock.Unscaled + 0.1f;
@@ -870,6 +950,7 @@ public static class Companion {
         bool ready = inPlay && !opening && party != null && Get(party, "member") is Array mem && AnyMember(mem);
         string m = mode == 2 ? "battle" : mode == 3 ? "world" : mode == 1 || mode == 5 ? "field" : "other";
         b.Append("\"ready\":").Append(ready ? 1 : 0).Append(",\"mode\":"); Str(b, m);
+        b.Append(",\"asv\":").Append(saveSeq).Append(",\"asvr\":").Append(saveResult);
         // the game's language (US UK JP GR FR IT ES): the panels' own words follow it (GitHub #80)
         // (Memoria's static Memoria.Assets.Localization; there is no Localization class outside that namespace)
         try { var loc = T("Memoria.Assets.Localization") ?? T("Localization");

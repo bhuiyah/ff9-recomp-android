@@ -1659,3 +1659,14 @@ The swirl stayed black. Three things, all needed:
   key events with Enter at the end.
 - FF9_TEST_IMGUI=1 shows a page with one of each control (tested on the Thor by `input tap`). Not tested with IfaMods.
   Missing: bold, italic and size in rich text, keys from a hardware keyboard, GUIStyles and GUISkins saved in assets.
+
+## Mods' overlays on a phone (1.0.31, GitHub #92)
+- IfaMods' overlay works, but its icons were small and lay under R1 / R2 and the D-pad. Two answers, both tested on the Thor
+  with FF9_TEST_IMGUI=1 (not with IfaMods, which we don't have):
+- Settings > Display > Mod overlay size -> FF9_GUI_SCALE -> Gui.Zoom: while an OnGUI runs, Screen.width / height and the cameras'
+  screen points (WorldToScreenPoint, pixelRect) are that much smaller and the projection makes it larger. Letters are made at
+  their size on the screen. A mod that scales itself by Screen.height cancels it out, and one that keeps a screen point from its
+  Update has it in full pixels. 100% (as before) is the default.
+- MODS under SELECT (TouchControls): there only while a mod's OnGUI runs (ff9_gui_shown -> nativeGuiShown, polled). It puts the
+  rest of the pad away and back. With it on the pad, a touch on an on-screen button no longer reaches the overlay too (keeps()).
+  It doesn't count in its group's bounds, so saved layouts stay where they are.

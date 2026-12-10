@@ -87,7 +87,7 @@ static class GuiIcalls {
     [Icall("UnityEngine.GUI::Internal_EndWindows")] static void EndWindows() { }
     [Icall("UnityEngine.GUILayoutUtility::Internal_GetWindowRect")] static Rect WindowRect(int id) => Gui.WindowRect(id);
     [Icall("UnityEngine.GUILayoutUtility::INTERNAL_CALL_Internal_MoveWindow")] static void MoveWindow(int id, ref Rect r) => Gui.MoveWindow(id, r);
-    [Icall("UnityEngine.GUILayoutUtility::GetWindowsBounds")] static Rect Bounds() => new(0, 0, Display.Width, Display.Height);
+    [Icall("UnityEngine.GUILayoutUtility::GetWindowsBounds")] static Rect Bounds() => new(0, 0, Display.Width / Gui.Zoom, Display.Height / Gui.Zoom);
     [Icall("UnityEngine.GUISettings::Internal_GetCursorFlashSpeed")] static float Flash() => 1;
 
     // ---- GUIUtility ----

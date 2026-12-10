@@ -141,6 +141,8 @@ JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeTextReply(JNIEnv *e
 
 void ff9_touch_put(float x, float y, int what);
 JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeTouch(JNIEnv *env, jclass cls, jfloat x, jfloat y, jint what) { ff9_touch_put(x, y, what); }
+int ff9_gui_is_shown(void);
+JNIEXPORT jboolean JNICALL Java_com_ff9recomp_GameActivity_nativeGuiShown(JNIEnv *env, jclass cls) { return ff9_gui_is_shown() ? JNI_TRUE : JNI_FALSE; }
 
 JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativePad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt, jint lx, jint ly, jint rx, jint ry) {
     static int last = -1;

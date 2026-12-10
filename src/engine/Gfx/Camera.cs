@@ -119,13 +119,15 @@ public static class Cameras {
     [Icall("UnityEngine.Camera::INTERNAL_set_backgroundColor")] static void SetBg(Camera c, ref Color v) => C(c).Background = v;
     [Icall("UnityEngine.Camera::INTERNAL_get_rect")] static void GetRect(Camera c, ref Rect v) => v = C(c).ViewportRect;
     [Icall("UnityEngine.Camera::INTERNAL_set_rect")] static void SetRect(Camera c, ref Rect v) => C(c).ViewportRect = v;
-    [Icall("UnityEngine.Camera::INTERNAL_get_pixelRect")] static void GetPRect(Camera c, ref Rect v) => v = C(c).PixelRect;
+    [Icall("UnityEngine.Camera::INTERNAL_get_pixelRect")] static void GetPRect(Camera c, ref Rect v) => v = OnScreen(C(c));
     [Icall("UnityEngine.Camera::INTERNAL_set_pixelRect")]
-    static void SetPRect(Camera c, ref Rect v) { var x = C(c); x.ViewportRect = new Rect(v.x / x.TargetW, v.y / x.TargetH, v.width / x.TargetW, v.height / x.TargetH); }
+    static void SetPRect(Camera c, ref Rect v) { var x = C(c); float z = x.Target == null ? Gui.ZoomNow : 1, w = x.TargetW / z, h = x.TargetH / z; x.ViewportRect = new Rect(v.x / w, v.y / h, v.width / w, v.height / h); }
+    /// The camera's rect in the pixels scripts count in: fewer in a mod's OnGUI that is enlarged (Gui.Zoom).
+    static Rect OnScreen(NCamera x) { var r = x.PixelRect; float z = x.Target == null ? Gui.ZoomNow : 1; return z == 1 ? r : new Rect(r.x / z, r.y / z, r.width / z, r.height / z); }
     [Icall("UnityEngine.Camera::get_targetTexture")] static RenderTexture? GetTarget(Camera c) => C(c).Target;
     [Icall("UnityEngine.Camera::set_targetTexture")] static void SetTarget(Camera c, RenderTexture? v) => C(c).Target = v;
-    [Icall("UnityEngine.Camera::get_pixelWidth")] static int PW(Camera c) => (int)C(c).PixelRect.width;
-    [Icall("UnityEngine.Camera::get_pixelHeight")] static int PH(Camera c) => (int)C(c).PixelRect.height;
+    [Icall("UnityEngine.Camera::get_pixelWidth")] static int PW(Camera c) => (int)OnScreen(C(c)).width;
+    [Icall("UnityEngine.Camera::get_pixelHeight")] static int PH(Camera c) => (int)OnScreen(C(c)).height;
     [Icall("UnityEngine.Camera::INTERNAL_get_cameraToWorldMatrix")] static void C2W(Camera c, ref Matrix4x4 v) => v = M.Inverse(C(c).View);
     [Icall("UnityEngine.Camera::INTERNAL_get_worldToCameraMatrix")] static void W2C(Camera c, ref Matrix4x4 v) => v = C(c).View;
     [Icall("UnityEngine.Camera::INTERNAL_set_worldToCameraMatrix")] static void SetW2C(Camera c, ref Matrix4x4 v) => C(c).CustomView = v;
@@ -216,7 +218,7 @@ public static class Cameras {
 
     [Icall("UnityEngine.Camera::INTERNAL_CALL_WorldToScreenPoint")]
     static Vector3 W2S(Camera c, ref Vector3 p) {
-        var x = C(c); var v = WorldToViewport(x, p); var r = x.PixelRect;
+        var x = C(c); var v = WorldToViewport(x, p); var r = OnScreen(x);
         return new Vector3(r.x + v.x * r.width, r.y + v.y * r.height, v.z);
     }
 
@@ -225,19 +227,19 @@ public static class Cameras {
 
     [Icall("UnityEngine.Camera::INTERNAL_CALL_ScreenToWorldPoint")]
     static Vector3 S2W(Camera c, ref Vector3 s) {
-        var x = C(c); var r = x.PixelRect;
+        var x = C(c); var r = OnScreen(x);
         return ViewportToWorld(x, new Vector3((s.x - r.x) / r.width, (s.y - r.y) / r.height, s.z));
     }
 
     [Icall("UnityEngine.Camera::INTERNAL_CALL_ScreenToViewportPoint")]
-    static Vector3 S2V(Camera c, ref Vector3 s) { var r = C(c).PixelRect; return new Vector3((s.x - r.x) / r.width, (s.y - r.y) / r.height, s.z); }
+    static Vector3 S2V(Camera c, ref Vector3 s) { var r = OnScreen(C(c)); return new Vector3((s.x - r.x) / r.width, (s.y - r.y) / r.height, s.z); }
 
     [Icall("UnityEngine.Camera::INTERNAL_CALL_ViewportToScreenPoint")]
-    static Vector3 V2S(Camera c, ref Vector3 v) { var r = C(c).PixelRect; return new Vector3(r.x + v.x * r.width, r.y + v.y * r.height, v.z); }
+    static Vector3 V2S(Camera c, ref Vector3 v) { var r = OnScreen(C(c)); return new Vector3(r.x + v.x * r.width, r.y + v.y * r.height, v.z); }
 
     [Icall("UnityEngine.Camera::INTERNAL_CALL_ScreenPointToRay")]
     static Ray ScreenRay(Camera c, ref Vector3 s) {
-        var x = C(c); var r = x.PixelRect;
+        var x = C(c); var r = OnScreen(x);
         var vp = new Vector3((s.x - r.x) / r.width, (s.y - r.y) / r.height, x.Near);
         var a = ViewportToWorld(x, vp);
         var b = ViewportToWorld(x, new Vector3(vp.x, vp.y, x.Near + 1));

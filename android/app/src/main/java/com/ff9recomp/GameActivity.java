@@ -569,6 +569,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     lastFrames = f;
                     lastFpsAt = now;
                 }
+                if (touch != null) touch.setMods(nativeGuiShown());
                 // a text field selected (a character's name): Android's keyboard when there is no controller
                 String text = nativeTextRequest();
                 boolean mod = text != null && text.startsWith("\u0002");     // a mod's field (OnGUI): a controller can't type in it
@@ -591,6 +592,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---- touches on the game's picture, for mods that draw with OnGUI (GitHub #92); on-screen buttons get them as before
     static native void nativeTouch(float x, float y, int what);     // 0 to 1 from the top left; 0 down, 1 move, 2 up
+    static native boolean nativeGuiShown();     // such a mod is there
     private android.view.View gameView;
     private int touchId = -1;
 
@@ -611,6 +613,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         float x = (e.getX(i) - at[0]) / gameView.getWidth(), y = (e.getY(i) - at[1]) / gameView.getHeight();
         if (down) {
             if (x < 0 || y < 0 || x > 1 || y > 1) return;
+            // on an on-screen button: that button's alone, unless MODS has put the pad away
+            if (touch != null && touch.getVisibility() == View.VISIBLE) {
+                touch.getLocationInWindow(at);
+                if (touch.keeps(e.getX(i) - at[0], e.getY(i) - at[1])) return;
+            }
             if (touchId >= 0) nativeTouch(x, y, 2);     // the newest finger is the one that points
             touchId = e.getPointerId(i);
             nativeTouch(x, y, 0);
@@ -1023,6 +1030,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 Os.setenv("FF9_LANGUAGE", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("language", -1)), true);
                 // Settings > Sound > Voice acting boost (engine Native/Compat.InstallVoiceBoost; GitHub issue 23)
                 Os.setenv("FF9_VOICE_BOOST", String.valueOf(Settings.voiceBoost(this)), true);
+                Os.setenv("FF9_GUI_SCALE", String.valueOf(Settings.modOverlay(this)), true);   // Mod overlay size (engine Gfx/Imgui.cs; GitHub #92)
                 // Settings > Picture: narrow (4:3) areas stretched to the screen (engine Gfx/Pipeline.cs)
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);

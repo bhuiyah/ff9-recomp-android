@@ -720,7 +720,7 @@ public class LauncherActivity extends Activity {
 
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
-        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps", "launcher_rotation" },
+        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
         { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },

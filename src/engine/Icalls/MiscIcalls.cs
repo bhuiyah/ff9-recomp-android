@@ -16,8 +16,8 @@ public static class Display {
 }
 
 static class ScreenIcalls {
-    [Icall("UnityEngine.Screen::get_width")] static int W() => Display.Width;
-    [Icall("UnityEngine.Screen::get_height")] static int H() => Display.Height;
+    [Icall("UnityEngine.Screen::get_width")] static int W() => (int)(Display.Width / Gfx.Gui.ZoomNow);    // (a mod's OnGUI enlarged)
+    [Icall("UnityEngine.Screen::get_height")] static int H() => (int)(Display.Height / Gfx.Gui.ZoomNow);
     [Icall("UnityEngine.Screen::get_dpi")] static float Dpi() => Display.Dpi;
     [Icall("UnityEngine.Screen::get_orientation")] static ScreenOrientation GetOr() => ScreenOrientation.LandscapeLeft;
     [Icall("UnityEngine.Screen::set_orientation")] static void SetOr(ScreenOrientation o) { }

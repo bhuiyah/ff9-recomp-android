@@ -75,7 +75,7 @@ public static partial class Gui {
     // ---- clipping: rects on the (untransformed) screen; local = screen - Offset ----
     struct ClipRect { public Rect Area, Screen; public Vector2 Offset; }
     static readonly List<ClipRect> clips = new();
-    static ClipRect Top => clips.Count > 0 ? clips[^1] : new ClipRect { Area = new Rect(0, 0, Display.Width, Display.Height), Screen = new Rect(0, 0, Display.Width, Display.Height) };
+    static ClipRect Top => clips.Count > 0 ? clips[^1] : new ClipRect { Area = new Rect(0, 0, W, H), Screen = new Rect(0, 0, W, H) };
 
     static Rect Cross(Rect a, Rect b) {
         float x0 = Math.Max(a.x, b.x), y0 = Math.Max(a.y, b.y), x1 = Math.Min(a.x + a.width, b.x + b.width), y1 = Math.Min(a.y + a.height, b.y + b.height);
@@ -98,6 +98,14 @@ public static partial class Gui {
 
     static bool drawing;
 
+    /// Settings > Display > Mod overlay size (FF9_GUI_SCALE, percent): OnGUI sees a screen that much smaller, Screen's size
+    /// and the cameras' screen points included, and what it draws is made larger.
+    public static readonly float Zoom = int.TryParse(Environment.GetEnvironmentVariable("FF9_GUI_SCALE"), out int pct) ? Math.Clamp(pct, 100, 300) / 100f : 1;
+    static float W => Display.Width / Zoom;
+    static float H => Display.Height / Zoom;
+    /// Zoom while an OnGUI runs, else 1.
+    public static float ZoomNow => Level > 0 ? Zoom : 1;
+
     /// The GL state for what is drawn next: the matrix and clip in force (also for Graphics.DrawTexture,
     /// which GUI.DrawTexture calls).
     public static void Place() {
@@ -114,7 +122,7 @@ public static partial class Gui {
             var v = M.MulPoint(Matrix, new Vector3(a.x + (i & 1) * a.width, a.y + (i >> 1) * a.height, 0));
             x0 = Math.Min(x0, v.x); y0 = Math.Min(y0, v.y); x1 = Math.Max(x1, v.x); y1 = Math.Max(y1, v.y);
         }
-        float kx = Device.Width / (float)Display.Width, ky = Device.Height / (float)Display.Height;
+        float kx = Device.Width / W, ky = Device.Height / H;
         int l = (int)MathF.Floor(x0 * kx), r = (int)MathF.Ceiling(x1 * kx), top = (int)MathF.Floor(y0 * ky), b = (int)MathF.Ceiling(y1 * ky);
         l = Math.Clamp(l, 0, Device.Width); r = Math.Clamp(r, 0, Device.Width); top = Math.Clamp(top, 0, Device.Height); b = Math.Clamp(b, 0, Device.Height);
         GL.glEnable(GL.SCISSOR_TEST);
@@ -253,6 +261,7 @@ public static partial class Gui {
         }
         var gui = Player.WithGui;
         found = gui.Length == 0 ? gui : gui.Where(RunsFor).ToArray();
+        if (found.Length > 0 != shown) ff9_gui_shown((shown = !shown) ? 1 : 0);
         if (found.Length == 0) { Keyboard = 0; KeyboardTick(); return; }
         foreach (var b in found) { if (!states.TryGetValue(b, out var s)) states[b] = s = new State(); s.Frame = Clock.Frame; }
         if (Clock.Frame % 600 == 0) foreach (var k in states.Where(s => s.Value.Frame < Clock.Frame - 600).Select(s => s.Key).ToArray()) states.Remove(k);
@@ -262,7 +271,7 @@ public static partial class Gui {
         int n;
         unsafe { fixed (float* p = touched) n = ff9_touch_take(p, touched.Length / 3); }
         for (int i = 0; i < n; i++) {
-            var m = new Vector2(touched[i * 3] * Display.Width, touched[i * 3 + 1] * Display.Height);
+            var m = new Vector2(touched[i * 3] * W, touched[i * 3 + 1] * H);
             var d = new Vector2(m.x - lastMouse.x, m.y - lastMouse.y);
             lastMouse = m;
             int what = (int)touched[i * 3 + 2];
@@ -287,7 +296,7 @@ public static partial class Gui {
             Send(E(EventType.Layout));
             RenderTargets.Set(null);
             GL.glViewport(0, 0, Device.Width, Device.Height);
-            Pipeline.Proj = MathIcallsPublic.Ortho(0, Display.Width, Display.Height, 0, -100, 100);
+            Pipeline.Proj = MathIcallsPublic.Ortho(0, W, H, 0, -100, 100);
             Pipeline.View = M.Identity;
             drawing = true;
             Send(E(EventType.Repaint));
@@ -308,6 +317,8 @@ public static partial class Gui {
     static bool askAgain;
     static readonly byte[] reply = new byte[4096];
     [DllImport("__Internal")] static extern unsafe int ff9_touch_take(float* xyWhat, int max);      // GameActivity.touchGame
+    [DllImport("__Internal")] static extern void ff9_gui_shown(int on);     // the on-screen pad's MODS button
+    static bool shown;
     static readonly float[] touched = new float[64 * 3];
 
     static TextEditor? Editing() => Keyboard == 0 ? null : GUIUtility.QueryStateObject(typeof(TextEditor), Keyboard) as TextEditor;

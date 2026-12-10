@@ -85,6 +85,9 @@ final class Settings {
         new Option("rumble", "Rumble", "The game's vibration on the controller, or on the device.", 1, "Off", "Light", "Strong"),
         // GitHub #74: drawn on the GPU (engine Gfx/Crt.cs), with FF7Recomp's styles and switches (crt_style, crt_curvature, crt_vignette)
         new Option("crt_filter", "CRT filter", "An old TV's look over the game (scanlines on its 240 lines), and lines over the panels.", 0),
+        // GitHub #92: OnGUI mods are laid out for a PC screen (engine Gfx/Imgui.cs, Zoom)
+        new Option("mod_overlay", "Mod overlay size", "Mods that draw their own windows and buttons over the game (a multiplayer mod's): larger ones are easier to tap on a phone.", 0,
+                "100%", "125%", "150%", "175%", "200%", "250%"),
         new Option("show_fps", "Show FPS", "Frames per second in the top corner.", 0),
         new Option("menu_sounds", "Menu sounds", "The launcher's cursor sounds, FF9's own from your game files.", 1),
         new Option("music_volume", "Music volume", null, 4, "0%", "25%", "50%", "75%", "100%"),
@@ -130,6 +133,12 @@ final class Settings {
     static int voiceBoost(Context c) {
         int[] pct = { 100, 125, 150, 200, 300 };
         return pct[get(c, find("voice_boost"))];
+    }
+
+    /** The mods' overlay size in percent (FF9_GUI_SCALE). */
+    static int modOverlay(Context c) {
+        int[] pct = { 100, 125, 150, 175, 200, 250 };
+        return pct[get(c, find("mod_overlay"))];
     }
 
     /** The CRT filter's styles (GitHub #74, as FF7Recomp's #114): crt_style 0-3, Classic the old filter. */

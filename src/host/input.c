@@ -103,6 +103,11 @@ EXPORT int ff9_touch_take(float *xy_what, int max) {
     return n;
 }
 
+/* a mod that draws with OnGUI is there: the on-screen pad offers its MODS button (TouchControls) */
+static int gui_shown;
+EXPORT void ff9_gui_shown(int on) { __atomic_store_n(&gui_shown, on, __ATOMIC_RELEASE); }
+int ff9_gui_is_shown(void) { return __atomic_load_n(&gui_shown, __ATOMIC_ACQUIRE); }
+
 EXPORT void ff9_pad_frame(int frame) {
     static char *script;
     static int loaded;

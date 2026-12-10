@@ -142,11 +142,15 @@ public static partial class Gui {
             if (selFrom != selTo)
                 foreach (var (a, b) in lay.Spans(Math.Min(selFrom, selTo), Math.Max(selFrom, selTo)).ToArray()) Fill(new Rect(text.x + a.x, text.y + a.y, b - a.x, lay.LineHeight), selColor);
             var col = Dim(Mul(look.Text, Mul(Color, Content)));
+            // enlarged (Zoom): letters of the size they have on the screen, so that they stay sharp
+            int size = (int)MathF.Round(lay.Size * Zoom);
+            float k = lay.Size / (float)size;
+            if (size != lay.Size) foreach (var g in lay.Glyphs) lay.Font.Add(g.Ch, size, s.Style, out _);
             foreach (var g in lay.Glyphs) {
-                if (!lay.Font.Glyphs.TryGetValue((g.Ch, lay.Size, s.Style), out var ci)) continue;
+                if (!lay.Font.Glyphs.TryGetValue((g.Ch, size, s.Style), out var ci)) continue;
                 var gc = g.Tint is { } tint ? new Color(tint.r, tint.g, tint.b, tint.a * col.a) : col;
-                float gx = MathF.Round(text.x + g.X), gy = MathF.Round(text.y + g.Y) + lay.Ascent;
-                Quad(gx + ci.minX, gy - ci.maxY, gx + ci.maxX, gy - ci.minY, ci.uvTopLeft, ci.uvTopRight, ci.uvBottomRight, ci.uvBottomLeft, C32(gc));
+                float gx = MathF.Round((text.x + g.X) * Zoom) / Zoom, gy = MathF.Round((text.y + g.Y + lay.Ascent) * Zoom) / Zoom;
+                Quad(gx + ci.minX * k, gy - ci.maxY * k, gx + ci.maxX * k, gy - ci.minY * k, ci.uvTopLeft, ci.uvTopRight, ci.uvBottomRight, ci.uvBottomLeft, C32(gc));
             }
             Flush(Letters, lay.Font.TextureObj);
         }

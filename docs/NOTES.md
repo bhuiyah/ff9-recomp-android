@@ -1559,3 +1559,22 @@ The swirl stayed black. Three things, all needed:
   the chest or talk there does. Thor, in a test folder: 23 boss fights (FF9_TEST_IMMORTAL=2, all four discs) and 8 of 9
   flags unlocked the right achievement (3100 also wants its key item gone); none unlocked on the wrong disc or from
   a load. All the per-frame ticks together take 0.4 ms. The sending was not tried with a real unlock: it is FF7Recomp's code.
+
+## RetroAchievements: the other 15 (1.0.25): all 104 run
+- These read a minigame's, a talk's or a battle command's own memory. Core/RetroAchievements.cs writes there what
+  the PC game has for the same thing; what the PlayStation showed over several frames goes out one step a frame:
+  - A Grumpy Mule?: field 52's map variable 25 counts the refusals; its special scene comes at 61, the set's count.
+  - You Pervert!: 107's object 1, talked to (text 297) while its variable 0 is 1 (he stands and stares).
+  - Snappy Eyes: 1858's map variable 47 (wins in a row; 50 gil doubled nine times is 25600).
+  - Defossilization: flag 3255 in 1421. Moving Statue: flag 3599 in 2204 ends a won and a lost try alike; a lost
+    one shows text 272. Culinary Master: the Gastro Fork (84) got in 656-659 with 99 frogs.
+  - That Familiar Tune...: 3053's song 82 gives way to 148. Moguo: the world script's object whose code has
+    "variable 24 >= 16"; 17 talks.
+  - Tetra Master: QuadMistGame.matchResult.perfect, read at the table from QuadMistDatabase's own copy (saved
+    later). Hecto Master: 100 kinds with the Card menu open. Blackjack: the EndGame scene after Ending.
+  - Battles: 0x10996C / 0x109970 point at who acts and on whom (records 0xD0 apart from 0x108EFC), 0x109279 is the
+    first enemy's status (bit 0: KO), 0x1FFDCE the number shown. The booster's 9999 doesn't count.
+    Ragtime Mouse's last visit is known when the battle starts (bytes 195 and 196 both 0xFF).
+- An object's own variables start at buffer[vofs * 4]; its ebData is only its own piece of the script.
+- FF9_TEST_RA=name (Core/RaTest.cs) brings each about. Thor: all 15 unlocked; a lost pie, a Waltz beaten by the
+  party and a card game won but not perfect did not. Set the saves back first: entering a field autosaves.

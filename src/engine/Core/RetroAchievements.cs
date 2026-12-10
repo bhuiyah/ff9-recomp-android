@@ -24,15 +24,26 @@ public static unsafe class RetroAchievements {
         if (!inited) { inited = true; try { ram = ff9_ra_init(); } catch (Exception e) { Log.Warn("ra: " + e.Message); } }
         if (ram == null) return;
         string scene = Player.LastSceneLoaded;
+        if (scene == "QuadMist") { RaTest.Tick(); CardGame(); return; }       // a card game only pauses the rest
+        if (scene == "EndGame" && ending) {                    // the blackjack game hidden after the ending
+            if (!blackjack) { blackjack = true; Blackjack(); }
+            scene = "Ending";
+        } else { blackjack = false; ending = scene == "Ending"; }
         if (scene is not ("FieldMap" or "WorldMap" or "BattleMap" or "Ending")) {
-            // the title and its menus (a load comes next: nothing may unlock from it). A card game only pauses
-            if (scene is "Title" or "MainMenu" or "EndGame") inGame = false;
+            // the title and its menus (a load comes next: nothing may unlock from it)
+            if (scene is "Title" or "MainMenu" or "EndGame") { inGame = false; steps.Clear(); }
             return;
         }
+        RaTest.Tick();
         try { if (!Fill(scene)) return; } catch (Exception e) { Log.Once("ra" + e.GetType(), "ra: " + e); return; }
         if (!inGame) { inGame = true; ff9_ra_reset(); }
+        if (steps.Count > 0) steps.Dequeue()();
         ff9_ra_frame();
     }
+
+    // What the PlayStation showed over several frames and the PC does at once, one step a frame.
+    static readonly Queue<Action> steps = new();
+    static bool ending, blackjack;
 
     const int EVENT = 0x7AEF0, PLAYERS = 0x8B28C, PLAYER_SIZE = 0x90, KEY_ITEMS = 0x8B9C4, BTL = 0x109260, BTL_SIZE = 0xD0;
     const int FIELD = 10273, BATTLE = 4139, WORLD = 7000, ENDING = 551;
@@ -86,7 +97,7 @@ public static unsafe class RetroAchievements {
         W16(0x8B25A, scene == "Ending" ? 675 : Place.GetValueOrDefault(map));
         W16(0x8B25C, map);
         W16(0x8B25E, btl);
-        W16(0x7F87A, battle ? 29491 : field ? Tempo.GetValueOrDefault(map) : 0);
+        W16(0x7F87A, battle ? 29491 : !field ? 0 : map == 3053 ? VillageTempo() : Tempo.GetValueOrDefault(map));
         // the ending's last part
         W8(0xAE4C0, scene == "Ending" ? 4 : 0);
         W8(0xAE4B8, scene == "Ending" ? 3 : 0);
@@ -106,18 +117,15 @@ public static unsafe class RetroAchievements {
 
         Party(ff9, party);
 
-        // the minigames' counts are the field script's own variables
-        W16(0x7BBB0, 0);
-        W8(0x7BBA8, 0);
-        W8(0x77E8A, 0);
-        if (field && map is 103 or 2456 or 64 && Companion.CallOn(Companion.Singleton("EventEngine"), "GetMapVar") is byte[] mv && mv.Length >= 64) {
-            if (map == 64) { W8(0x7BBA8, Math.Clamp((int)BitConverter.ToInt16(mv, 48), 0, 255)); W8(0x77E8A, Math.Clamp((int)BitConverter.ToInt16(mv, 34), 0, 255)); }
-            else { int o = map == 103 ? 43 : 59; W16(0x7BBB0, mv[o] | mv[o + 1] << 8 | mv[o + 2] << 16); }
-        }
+        if (field) Fields(map, ev, ff9, sc); else { W8(0x7BBA8, 0); W16(0x7BBB0, 0); W8(0x77E8A, 0); lastMap = -1; }
+        if (!blackjack) { W8(0xAE3EC, 0); W8(0x73930, 0); }
+        W32(0xCE270, 0x80000000L + MOGUO);
+        if (scene == "WorldMap") Moguo(); else W8(MOGUO + 0xC4, 0);
+        Cards(field);
 
         if (battle) {
             W16(0x109B30, Battle.GetValueOrDefault(btl));
-            Battlers();
+            Battlers(btl);
         }
         if (log) {
             string now = $"{scene} map {map} btl {btl} sc {sc} disc {ram[0x8980C]} result {ram[0x8B7BE]} enemies {*(ushort*)(ram + 0x109264)},{*(ushort*)(ram + 0x109334)} at {*(ushort*)(ram + 0x109268)}"
@@ -142,6 +150,155 @@ public static unsafe class RetroAchievements {
             ev[Convert.ToInt32(f[1], 16) - EVENT] |= (byte)(1 << int.Parse(f[2]));
             Log.Info("ra: test flag " + q);
         }
+    }
+
+    // ---- the fields' minigames and secrets: the field script's own variables, where the PlayStation kept its own
+    static int lastMap = -1, refusals, statueWait;
+    static bool statueWas;
+
+    static void Fields(int map, byte[] ev, object ff9, int sc) {
+        bool entered = map != lastMap;
+        lastMap = map;
+        var mv = map is 52 or 64 or 103 or 1858 or 2456 ? Companion.CallOn(Companion.Singleton("EventEngine"), "GetMapVar") as byte[] : null;
+        if (mv != null && mv.Length < 64) mv = null;
+        int V16(int o) => mv == null ? 0 : Math.Clamp((int)BitConverter.ToInt16(mv, o), 0, 65535);
+
+        // the sword fight with Blank: nobles impressed, and the queen
+        W8(0x7BBA8, map == 64 ? Math.Min(255, V16(48)) : 0);
+        W8(0x77E8A, map == 64 ? Math.Min(255, V16(34)) : 0);
+        // jumping rope: the count
+        int o = map == 103 ? 43 : map == 2456 ? 59 : -1;
+        W16(0x7BBB0, mv == null || o < 0 ? 0 : mv[o] | mv[o + 1] << 8 | mv[o + 2] << 16);
+        // the Nero brothers' game: wins in a row
+        W8(0x77E8F, map == 1858 ? Math.Min(255, V16(47)) : 0);
+
+        // Baku's question: how often it was refused (the script's own count, up to 255)
+        W8(0x77E78, map == 52 ? 9 : 0);
+        if (map != 52) { refusals = 0; W8(0x77E79, 0); }
+        else if (mv != null) {
+            if (entered) refusals = mv[25];
+            for (; refusals < mv[25]; refusals++) { steps.Enqueue(() => W8(0x77E79, 1)); steps.Enqueue(() => W8(0x77E79, 0)); }
+        }
+
+        // the Fish Man caught looking (talked to while he stands there)
+        bool caught = map == 107 && Buffer(1) is byte[] b && b[0] == 1 && Shown(297);
+        W8(0x77E73, caught ? 128 : 0);
+        W16(0x7714C, caught ? 14548 : 0);
+        W32(0x77F18, caught ? 2048 : 0);
+
+        W8(0x77E96, 0);
+
+        // Cid and the hedgehog pie: the same flag ends a won and a lost try. A lost one says so (text 272), so
+        // the flag waits a few frames to see which it is; after a lost try the achievement is gone until a load
+        const int flag = 0x7B0B1;
+        bool done = map == 2204 && (ev[flag - EVENT] & 0x80) != 0;
+        if (entered) statueWait = 0; else if (done && !statueWas) statueWait = 10;
+        statueWas = done;
+        W8(0x78008, 0);
+        W8(0x7804C, 0);
+        if (statueWait > 0) {
+            if (log) Log.Info($"ra: the pie's try is over, lost {Shown(272)}");
+            if (Shown(272)) { W8(0x7804C, 132); statueWait = 0; }
+            else if (--statueWait == 0) W8(0x78008, 31);
+            else ram[flag] &= 0x7F;
+        }
+
+        // Quale's Gastro Fork
+        W8(0x7BB14, map is >= 656 and <= 659 && L(Companion.Call(Companion.T("ff9item"), "FF9Item_GetAnyCount", Enum.ToObject(Companion.T("Memoria.Data.RegularItem")!, 84))) > 0 ? 2 : 0);
+    }
+
+    static byte[]? Buffer(int uid) {
+        var ob = Companion.CallOn(Companion.Singleton("EventEngine"), "FindObjByUID", uid);
+        if (Get(ob, "buffer") is not byte[] all) return null;
+        int at = (int)L(Get(ob, "vofs")) * 4;
+        return at < all.Length ? all[at..] : null;
+    }
+
+    static object? dialogs;
+    internal static bool Shown(int text) {
+        if (dialogs is not UnityEngine.Object u || u == null) dialogs = Get(typeof(Singleton<>).MakeGenericType(Companion.T("DialogManager")!), "Instance");
+        if (Get(dialogs, "ActiveDialogList") is IEnumerable list) foreach (var d in list) if (L(Get(d, "TextId")) == text) return true;
+        return false;
+    }
+
+    // the Black Mage Village's inn: its music (song 82), and the tune (148) that takes its place
+    static int villageSong;
+    static int VillageTempo() {
+        int song = (int)L(Companion.Call(Companion.T("FF9Snd"), "GetCurrentMusicId"));
+        int was = villageSong;
+        if (song is 82 or 148) villageSong = song;
+        return villageSong == 148 ? was == 82 ? 65535 : 28399 : 18569;
+    }
+
+    // ---- Moguo on the world map: the script of the object that says texts 49-52 counts its talks (its variable 24)
+    const int MOGUO = 0x1E0100;
+    internal static object? moguo;
+    static readonly byte[] moguoCode = { 0xD6, 24, 0x7D, 16, 0, 0x1B, 0x7F };   // "variable 24 >= 16"
+    static readonly Dictionary<byte[], bool> isMoguo = new();
+
+    static void Moguo() {
+        if (frame % 30 == 0) {
+            moguo = null;
+            for (var l = Get(Get(Companion.Singleton("EventEngine"), "_context"), "activeObj"); l != null; l = Get(l, "next")) {
+                var ob = Get(l, "obj");
+                if (Get(ob, "ebData") is not byte[] code) continue;
+                if (!isMoguo.TryGetValue(code, out bool yes)) {      // each object has its own piece of the script
+                    if (isMoguo.Count > 500) isMoguo.Clear();
+                    isMoguo[code] = yes = code.AsSpan().IndexOf(moguoCode) >= 0;
+                }
+                if (yes) { moguo = ob; break; }
+            }
+        }
+        int at = (int)L(Get(moguo, "vofs")) * 4 + 24;
+        if (Get(moguo, "buffer") is byte[] b && at < b.Length) W8(MOGUO + 0xC4, b[at]);
+    }
+
+    // ---- Tetra Master: wins, losses and draws; a perfect game; all 100 cards looked at in the menu
+    static int tableWins = -1, shownWins;
+    internal static bool perfect;
+
+    internal static object? CardData => Get(Get(typeof(FF9StateSystem), "MiniGame"), "SavedData");
+
+    // at the table: the game keeps its own copy of the record, and writes it back later
+    static void CardGame() {
+        if (Get(Get(Companion.T("QuadMistDatabase"), "instance"), "data") is not object live) return;
+        int n = (int)L(Get(live, "sWin"));
+        if (tableWins >= 0 && n > tableWins) {
+            var m = Get(Get(Companion.T("QuadMistGame"), "main"), "matchResult");
+            bool all = Get(m, "perfect") is true && Get(m, "type")?.ToString() == "WIN";
+            perfect |= all;
+            if (log) Log.Info($"ra: a card game won, perfect {all}");
+        }
+        tableWins = n;
+    }
+
+    static void Cards(bool field) {
+        var d = CardData;
+        int n = (int)L(Get(d, "sWin"));
+        tableWins = -1;
+        if (!inGame) { perfect = false; shownWins = n; }
+        if (perfect && field) {
+            // whose the ten cards are (0 the player): the other hand's five at the start, none at the end
+            perfect = false;
+            for (int i = 0; i < 3; i++) { int other = i == 1 ? 1 : 0; steps.Enqueue(() => { for (int k = 0; k < 5; k++) { ram[0x1FFA04 + k * 0x3C] = 0; ram[0x1FFB30 + k * 0x3C] = (byte)other; } }); }
+            steps.Enqueue(() => { shownWins = n; W8(0x83248, n); });
+        } else if (steps.Count == 0) shownWins = n;
+        W8(0x83248, shownWins);
+        W16(0x8324A, L(Get(d, "sLose")));
+        W16(0x8324C, L(Get(d, "sDraw")));
+        // the card menu: the PlayStation's figure reaches 1000 with all 100 kinds
+        int kinds = 0;
+        if (Get(Companion.Singleton("UIManager"), "State")?.ToString() == "Card" && Get(d, "MiniGameCard") is IEnumerable cards) {
+            Span<bool> seen = stackalloc bool[256];
+            foreach (var c in cards) { int id = (int)L(Get(c, "id")); if (id is >= 0 and < 100 && !seen[id]) { seen[id] = true; kinds++; } }
+        }
+        W16(0x1F4D6C, kinds * 10);
+    }
+
+    // the sixteen buttons pressed after the ending, then the game
+    static void Blackjack() {
+        for (int i = 1; i <= 16; i++) { int k = i; steps.Enqueue(() => W8(0xAE3EC, k)); }
+        steps.Enqueue(() => W8(0x73930, 8));
     }
 
     static void Party(object ff9, object party) {
@@ -178,8 +335,32 @@ public static unsafe class RetroAchievements {
 
     const int MAX_HP = 0x1E0000;   // a spare place, for what the first enemy's record points at: its full HP
 
-    static void Battlers() {
-        if (Get(Get(Get(typeof(FF9StateSystem), "Battle"), "FF9Battle"), "btl_data") is not Array data) return;
+    static readonly long[] hpWas = new long[8];
+
+    static void Battlers(int btl) {
+        var ff9Battle = Get(Get(typeof(FF9StateSystem), "Battle"), "FF9Battle");
+        if (Get(ff9Battle, "btl_data") is not Array data) return;
+
+        // who acts, and on whom: the PlayStation keeps pointers to their records
+        var cmd = Get(ff9Battle, "cur_cmd");
+        int from = -1, to = -1;
+        if (cmd != null) {
+            var by = Get(cmd, "regist");
+            int targets = (int)L(Get(cmd, "tar_id"));
+            for (int i = 0; i < 8 && i < data.Length; i++) {
+                var b = data.GetValue(i);
+                if (b == null) continue;
+                if (ReferenceEquals(b, by)) from = i;
+                if (to < 0 && (targets & (int)L(Get(b, "btl_id"))) != 0) to = i;
+            }
+            if (from >= 0 && to >= 0) {
+                W32(0x10996C, UNIT + from * BTL_SIZE);
+                W32(0x109970, UNIT + to * BTL_SIZE);
+                W8(0x109888, from == 4 && to == 4 ? 112 : 0);      // the Black Waltz hitting itself
+            }
+        }
+
+        W16(0x1FFDCE, 0);
         for (int i = 0; i < 7 && i < data.Length; i++) {   // four of the party, then the enemies
             var b = data.GetValue(i);
             var max = Get(b, "max");
@@ -188,10 +369,51 @@ public static unsafe class RetroAchievements {
             var cur = Get(b, "cur");
             long hp = L(Get(cur, "hp"));
             int a = BTL + (i - 4) * BTL_SIZE;
-            if (i == 4) { W32(BTL, 0x80000000L + MAX_HP); W16(MAX_HP, full); }
+            if (i == 4) {
+                W32(BTL, 0x80000000L + MAX_HP);
+                W16(MAX_HP, full);
+                W8(a + 0x19, (long)(Convert.ToUInt64(Get(Get(b, "stat"), "cur")) >> 8 & 0xFF));   // KO is its first bit
+            }
+            // 9999 damage by one of the party, shown on an enemy (not with the 9999 damage booster)
+            if (hp < hpWas[i] && from is >= 0 and < 4) hitAt[i] = frame;
+            if (i >= 4 && hitAt[i] > 0 && frame - hitAt[i] < 90 && (!Booster9999() || RaTest.On) && Shown9999(ff9Battle, b)) {
+                hitAt[i] = 0;
+                W32(0x10996C, UNIT);
+                W32(0x109970, UNIT + 4 * BTL_SIZE);
+                W16(0x1FFDCE, 9999);
+            }
+            if (log && hp != hpWas[i]) Log.Info($"ra: unit {i} hp {hpWas[i]} -> {hp} of {full}, {from} on {to}, shown {Get(Get(b, "fig"), "hp")}, status {Get(Get(b, "stat"), "cur")}, result {ram[0x8B7BE]}");
+            hpWas[i] = hp;
             W16(a + 4, hp);
             W16(a + 6, L(Get(cur, "mp")));
             W16(a + 8, L(Get(cur, "at")));
         }
+
+        // Ragtime Mouse's last visit, all sixteen questions answered before it: the three's own HP, and he acts on
+        // himself. His scenes: the True and False panels either side of him
+        if (btl != lastBtl || frame - lastBattle > 1) battleSince = frame;
+        if (battleSince == frame) ragtimeLast = btl is (627 or 634 or 753 or 755 or >= 941 and <= 944) && ram[EVENT + 195] == 0xFF && ram[EVENT + 196] == 0xFF;
+        lastBtl = btl;
+        lastBattle = frame;
+        if (ragtimeLast && frame - battleSince > 60) {
+            W16(0x109264, 589);
+            W16(0x109334, 3584);
+            W16(0x109404, 594);
+            W32(0x109970, UNIT + 5 * BTL_SIZE);
+        }
     }
+
+    static int lastBtl = -1, lastBattle = -10, battleSince;
+    static bool ragtimeLast;
+    static readonly int[] hitAt = new int[8];
+
+    static bool Shown9999(object? ff9Battle, object unit) {
+        if (Get(Get(ff9Battle, "btl2d_work_set"), "Entry") is not IEnumerable shown) return false;
+        foreach (var e in shown) if (ReferenceEquals(Get(e, "BtlPtr"), unit) && L(Get(e, "NumValue")) == 9999) return true;
+        return false;
+    }
+
+    const long UNIT = 0x80108EFC;   // the first of the party's record
+
+    static bool Booster9999() => Get(Get(typeof(FF9StateSystem), "Settings"), "IsBoosterButtonActive") is bool[] b && b.Length > 3 && b[3];
 }

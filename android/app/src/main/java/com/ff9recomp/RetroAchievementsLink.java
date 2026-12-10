@@ -51,8 +51,8 @@ final class RetroAchievementsLink {
     private static final String RCHEEVOS = "12.5.0";
     // the PS1 RAM the engine fills in (Core/RetroAchievements.cs; the two lists go together): {start, end} pairs
     static final long[][] MIRRORS = mirrors();
-    // the pointers it keeps (the four of the party, the first enemy): what they lead to is filled in too
-    private static final List<Long> POINTERS = java.util.Arrays.asList(0x8B79CL, 0x8B7A0L, 0x8B7A4L, 0x8B7A8L, 0x109260L);
+    // the pointers it keeps (the four of the party, the first enemy, Moguo): what they lead to is filled in too
+    private static final List<Long> POINTERS = java.util.Arrays.asList(0x8B79CL, 0x8B7A0L, 0x8B7A4L, 0x8B7A8L, 0x109260L, 0xCE270L);
 
     private static long[][] mirrors() {
         List<long[]> m = new ArrayList<>(java.util.Arrays.asList(new long[][] {
@@ -71,8 +71,21 @@ final class RetroAchievementsLink {
                 { 0xAE4B8, 0xAE4B9 }, { 0xAE4C0, 0xAE4C1 },                          // the ending
                 { 0x109B30, 0x109B32 },          // which battle
                 { 0x108F24, 0x108F2A }, { 0x108FF4, 0x108FFA }, { 0x1090C4, 0x1090CA }, { 0x109194, 0x10919A },   // the party's HP, MP, ATB
-                { 0x109264, 0x10926A }, { 0x109334, 0x10933A },                                                     // the enemies'
+                { 0x109264, 0x10926A }, { 0x109334, 0x10933A }, { 0x109404, 0x10940A },                             // the enemies'
+                { 0x109279, 0x10927A },          // the first enemy's KO
+                { 0x10996C, 0x109974 }, { 0x109888, 0x109889 }, { 0x1FFDCE, 0x1FFDD0 },   // who acts on whom, the damage shown
+                { 0x77E78, 0x77E7A },            // Baku's question
+                { 0x77E73, 0x77E74 }, { 0x7714C, 0x7714E }, { 0x77F18, 0x77F1C },         // the Fish Man
+                { 0x77E96, 0x77E97 }, { 0x77E8F, 0x77E90 },                               // Fossil Roo, the Nero brothers
+                { 0x78008, 0x78009 }, { 0x7804C, 0x7804D },                               // Cid and the pie
+                { 0x7BB14, 0x7BB15 },            // the Gastro Fork
+                { 0x83248, 0x83249 }, { 0x8324A, 0x8324E }, { 0x1F4D6C, 0x1F4D6E },       // Tetra Master, the card menu
+                { 0xAE3EC, 0xAE3ED }, { 0x73930, 0x73931 },                               // the blackjack game
         }));
+        for (int i = 0; i < 5; i++) {            // whose each card is
+            m.add(new long[] { 0x1FFA04 + i * 0x3C, 0x1FFA05 + i * 0x3C });
+            m.add(new long[] { 0x1FFB30 + i * 0x3C, 0x1FFB31 + i * 0x3C });
+        }
         for (int i = 0; i < 8; i++) {            // each character: magic stones, equipment, AP
             long a = 0x8B28C + i * 0x90;
             m.add(new long[] { a + 0x17, a + 0x18 });
@@ -230,8 +243,7 @@ final class RetroAchievementsLink {
     /** True when every memory read is filled in (MIRRORS), or goes through one of POINTERS. A read may
      *  carry a d (delta), p (prior), b (BCD) or ~ (inverted) prefix. */
     static boolean runnable(String mem) {
-        // That Familiar Tune... waits for the music to change its tempo twice, which the engine doesn't follow
-        if (mem.isEmpty() || mem.contains("07f87a=65535")) return false;
+        if (mem.isEmpty()) return false;
         StringBuilder direct = new StringBuilder();
         boolean through = false;                                  // this condition's address is added to a pointer
         for (String c : mem.split("_|(?<![xX])S")) {              // S: between groups (0xS is a bit of a byte)

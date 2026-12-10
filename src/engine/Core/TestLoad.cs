@@ -103,6 +103,7 @@ public static class TestLoad {
         if (Clock.Frame - fieldsSince < every || Player.LastSceneLoaded != "FieldMap") return;
         Log.Info($"test fields: {fieldsDone} changes, {Memory()}");
         var maps = p[0].Split(',');
+        if (RaTest.On && fieldsDone >= maps.Length) return;   // RetroAchievements tests stay there
         short map = short.Parse(maps[fieldsAt++ % maps.Length]);
         fieldsDone++;
         fieldsSince = Clock.Frame;

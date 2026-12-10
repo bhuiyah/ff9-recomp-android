@@ -141,8 +141,7 @@ added by hand on the PC are listed too.
 Final Fantasy IX set, the one made for the PlayStation game. RetroAchievements allows ports like
 this one in Casual mode only, so unlocks never count as Hardcore. Your password goes to
 RetroAchievements once and isn't kept; only its sign-in token is, in the app's private storage.
-89 of the 104 achievements can unlock here. The other 15 read PlayStation memory that has no
-counterpart in this port yet, and the list marks them. Unlocks earned offline are sent later.
+All 104 achievements can unlock here. Unlocks earned offline are sent later.
 
 ## Steam achievements
 

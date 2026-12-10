@@ -557,7 +557,7 @@ public static class Companion {
     static readonly Dictionary<string, Type?> types = new();
     static readonly Dictionary<(Type, string), MethodInfo?> methods = new();
 
-    static Type? T(string name) {
+    internal static Type? T(string name) {
         if (!types.TryGetValue(name, out var t)) types[name] = t = Type.GetType(name + ", Assembly-CSharp");
         return t;
     }
@@ -573,7 +573,7 @@ public static class Companion {
         return m switch { FieldInfo f => f.GetValue(target), PropertyInfo p => p.GetValue(target), _ => null };
     }
 
-    static object? Call(Type? t, string name, params object?[] args) {
+    internal static object? Call(Type? t, string name, params object?[] args) {
         if (t == null) return null;
         if (!methods.TryGetValue((t, name), out var m))
             methods[(t, name)] = m = Array.Find(t.GetMethods(F), x => x.Name == name && x.GetParameters().Length == args.Length);

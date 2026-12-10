@@ -2577,8 +2577,7 @@ public class LauncherActivity extends Activity {
         } else {
             int w = ra.waiting();
             col.addView(text("Signed in as " + ra.user() + " (Casual)" + (w > 0 ? ", " + w + " waiting to be sent" : ""), 16, ACCENT));
-            col.addView(note("RetroAchievements' own set, made for the PlayStation game. Some achievements read PlayStation memory this port does not have yet; "
-                    + "the list below marks them. The set is updated each time you press Play."));
+            col.addView(note("RetroAchievements' own set, made for the PlayStation game. It is updated each time you press Play; the list is below."));
             actions.addView(button("Update now", v -> raUpdate(null)));
             actions.addView(button("Sign out", v -> ask("Sign out of RetroAchievements?", "Its achievements stop unlocking until you sign in again. Unlocks not sent yet are kept for this account.", "Sign out",
                     () -> { ra.signOut(); refresh(); focusContent(); })));

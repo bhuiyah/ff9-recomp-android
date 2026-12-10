@@ -1606,3 +1606,17 @@ The swirl stayed black. Three things, all needed:
   there). The Thor has the effects, so the pulses themselves were not felt on a device.
 - TouchControls.offsetScale: moves shrink by the buttons' own factor beside the panels, so the layout keeps its shape.
 - LauncherActivity.clickSound: an accessibility delegate sounds each click, by touch or controller, once.
+
+## Save files on the launcher's Saves page (1.0.28, GitHub #90, as FF7Recomp's Save files)
+- The page was "Save states" and showed only the Select+R1 slots, so a player with in-game saves saw ten empty slots.
+- SaveFiles.java reads SavedData_??.dat (Memoria's SharedDataBytesStorage): header 320, 150 previews of 1024, the
+  autosave's block, 150 blocks of 18432; Memoria's pages 2-10 are the same file in ExtraSave_1..9. Every part is
+  AES-256-CBC with one key and IV (PBKDF2-SHA1, 1000 rounds; the password is SecureString.ToString(), so the type's
+  name), so moving a save copies ciphertext: preview, block and SavedData_ww_Memoria_SLOT_SAVE.dat (0-based).
+- Deleting writes the game's own "NONE" preview and block; the saves go to files/save-trash for Undo (one delete deep).
+- The header's latest slot and save (the Load screen's cursor, the Cloud menu) follow a moved save, or go to the
+  newest one left.
+- No Android classes in SaveFiles: checked on the PC that moving, swapping or undoing gives back identical bytes and
+  that an emptied place equals one the game left empty. On the Thor: a moved save loads (test_load 2:0), the game's
+  Load screen agrees, and nothing changes while the game runs. test_load writes miss_seen: put it back after.
+- #91 (renderer option): the engine has one renderer, OpenGL ES 3, which is what FF7Recomp's option switches to.

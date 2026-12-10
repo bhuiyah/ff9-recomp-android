@@ -144,7 +144,7 @@ public class LauncherActivity extends Activity {
         menu.addView(menuItem("Mods", "mods"));
         menu.addView(menuItem("Get mods", "catalog"));
         menu.addView(menuItem("Downloads", "downloads"));
-        menu.addView(menuItem("Save states", "states"));
+        menu.addView(menuItem("Saves", "states"));
         menu.addView(menuItem("Achievements", "achievements"));
         menu.addView(menuItem("Settings  \u203A", "settings"));   // › : a page of its own
         menu.addView(menuItem("Game files", "game"));
@@ -845,7 +845,7 @@ public class LauncherActivity extends Activity {
         hk.setPadding(0, dp(14), 0, dp(4));
         col.addView(hk);
         col.addView(note("Hold Select and press:\n"
-                + "  R1: keep a save state of where you are (Save states on the main page load it)\n"
+                + "  R1: keep a save state of where you are (Saves on the main page loads it)\n"
                 + "  R2: High Speed booster on or off (fast-forward; L3 also does it)\n"
                 + "  L1: on two-screen devices, the guide or the party panels on the second screen\n"
                 + "  Start (hold for a second): leave the game\n"
@@ -2496,7 +2496,10 @@ public class LauncherActivity extends Activity {
 
     private View statesPage() {
         LinearLayout col = column();
-        col.addView(heading("Save states"));
+        saveFilesSection(col);
+        TextView h = heading("Save states");
+        h.setPadding(0, dp(18), 0, dp(4));
+        col.addView(h);
         col.addView(note("In game, Select+R1 keeps the place the party is in. \"Play from here\" starts the game there (at the start of that place); Y or Delete removes a slot."));
         for (int i = 1; i <= SaveStates.SLOTS; i++) {
             int slot = i;
@@ -2517,6 +2520,163 @@ public class LauncherActivity extends Activity {
             col.addView(r);
         }
         return col;
+    }
+
+    /** Import saves and Export saves, on the Saves page and under Game files. */
+    private ViewGroup saveFileButtons() {
+        ViewGroup sv = buttons();
+        sv.addView(button("Import saves", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK_SAVE)));
+        sv.addView(button("Export saves", v -> startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "FF9Recomp-saves-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date()) + ".zip"), EXPORT_SAVES)));
+        return sv;
+    }
+
+    private SaveFiles saveFiles() { return new SaveFiles(Reports.savesDir(this), new File(install.files, "save-trash")); }
+
+    /** The slot whose saves are listed (its number as the game shows it), or 0. */
+    private int openSlot;
+
+    /** The game's own saves (GitHub #90, as FF7Recomp's Save files): what each slot holds; move, delete, import, export. */
+    private void saveFilesSection(LinearLayout col) {
+        col.addView(heading("Save files"));
+        col.addView(note("The saves you make in the game, in the slots its Load screen shows. Press a slot to see the saves in it. "
+                + "Move puts a slot or a save somewhere else; if something is there already, the two change places."));
+        ViewGroup io = saveFileButtons();
+        SaveFiles sf = saveFiles();
+        java.util.List<SaveFiles.Place> gone = sf.deleted();
+        if (!gone.isEmpty()) {
+            Button un = button("Undo the last delete", v -> changeSaves(() -> {
+                sf.undelete();
+                return gone.size() == 1 ? gone.get(0) + " is back." : gone.size() + " saves are back in Slot " + gone.get(0).slotNumber() + ".";
+            }));
+            un.setTag("focus:undelete");
+            io.addView(un);
+        }
+        col.addView(io);
+        java.util.Map<Integer, java.util.List<SaveFiles.Info>> slots = new java.util.TreeMap<>();
+        try {
+            for (SaveFiles.Info n : sf.list()) slots.computeIfAbsent(n.at.slotNumber(), k -> new java.util.ArrayList<>()).add(n);
+        } catch (Exception e) {
+            col.addView(text("The saves cannot be read: " + e.getMessage(), 15, TEXT));
+            return;
+        }
+        if (slots.isEmpty()) col.addView(text("No saves yet. Save at a Moogle or on the world map, or import saves.", 15, TEXT));
+        for (java.util.Map.Entry<Integer, java.util.List<SaveFiles.Info>> e : slots.entrySet()) {
+            int number = e.getKey();
+            java.util.List<SaveFiles.Info> in = e.getValue();
+            SaveFiles.Info newest = in.get(0);
+            for (SaveFiles.Info n : in) if (n.savedAt > newest.savedAt) newest = n;
+            boolean open = openSlot == number;
+            SaveFiles.Place at = in.get(0).at;
+            col.addView(saveRow("Slot " + number, in.size() + (in.size() == 1 ? " save" : " saves") + (open ? "" : "  ·  " + describe(newest)), 0, "slot" + number,
+                    v -> { openSlot = open ? 0 : number; refresh(); },
+                    v -> moveSlot(at, slots),
+                    v -> ask("Delete Slot " + number + "?", in.size() == 1 ? "Its save: " + describe(in.get(0)) + deleteNote() : "All " + in.size() + " saves in it." + deleteNote(), "Delete", () -> {
+                        java.util.List<SaveFiles.Place> l = new java.util.ArrayList<>();
+                        for (SaveFiles.Info n : in) l.add(n.at);
+                        deleteSaves(l, "Slot " + number);
+                    })));
+            if (open) for (SaveFiles.Info n : in)
+                col.addView(saveRow("File " + (n.at.save + 1), describe(n), dp(24), "save" + number + "_" + n.at.save, null,
+                        v -> moveSave(n, slots),
+                        v -> ask("Delete " + n.at + "?", describe(n) + deleteNote(), "Delete", () -> deleteSaves(java.util.Collections.singletonList(n.at), n.at.toString()))));
+        }
+    }
+
+    private LinearLayout saveRow(String name, String about, int indent, String tag, View.OnClickListener open, View.OnClickListener move, View.OnClickListener delete) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(indent, 0, 0, 0);
+        Button b = listRow(withNote(name, about), open != null ? open : move);
+        b.setTag("focus:" + tag);
+        r.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button m = small("Move", move);
+        m.setTag("focus:move:" + tag);
+        r.addView(m);
+        Button d = small("Delete", delete);
+        d.setTag("focus:delete:" + tag);
+        r.addView(d);
+        return r;
+    }
+
+    private static String describe(SaveFiles.Info n) {
+        if (n.damaged) return "cannot be read";
+        StringBuilder s = new StringBuilder(n.location.isEmpty() ? "?" : n.location);
+        if (!n.party.isEmpty()) s.append("  ·  ").append(n.party.get(0)).append(" Lv ").append(n.level);
+        s.append("  ·  ").append(n.playTime());
+        if (n.savedAt > 0) {
+            boolean recent = Math.abs(System.currentTimeMillis() - n.savedAt) < 180L * 86400000;
+            s.append("  ·  ").append(new java.text.SimpleDateFormat(recent ? "d MMM HH:mm" : "d MMM yyyy", java.util.Locale.US).format(new java.util.Date(n.savedAt)).replace(' ', '\u00A0'));   // on one line
+        }
+        return s.toString();
+    }
+
+    private String deleteNote() { return "\n\n\"Undo the last delete\" on this page brings it back, until you delete something else."; }
+
+    private interface SaveChange { String run() throws Exception; }
+
+    /** Runs a change to the save files, never while the game has them open. */
+    private void changeSaves(SaveChange c) {
+        if (TestControl.gamePid(this) > 0) { status.setText("Leave the game first (Select+Start)."); return; }
+        if (busy) { status.setText("Wait for the launcher to finish first."); return; }
+        String m;
+        try { m = c.run(); } catch (Exception e) { m = "Nothing done: " + e.getMessage(); }
+        refresh();
+        status.setText(m);
+    }
+
+    private void deleteSaves(java.util.List<SaveFiles.Place> l, String name) {
+        changeSaves(() -> { saveFiles().delete(l); return name + " deleted."; });
+    }
+
+    /** "Move Slot N to": every slot of the pages there are. */
+    private void moveSlot(SaveFiles.Place from, java.util.Map<Integer, java.util.List<SaveFiles.Info>> slots) {
+        pickSlot("Move Slot " + from.slotNumber() + " to", from.slotNumber(), slots, to -> changeSaves(() -> {
+            boolean swap = slots.containsKey(to.slotNumber());
+            saveFiles().moveSlot(from, to);
+            if (openSlot == from.slotNumber()) openSlot = to.slotNumber();
+            return swap ? "Slot " + from.slotNumber() + " and Slot " + to.slotNumber() + " changed places." : "Moved to Slot " + to.slotNumber() + ".";
+        }));
+    }
+
+    /** A save to another slot, then to a file in it. */
+    private void moveSave(SaveFiles.Info n, java.util.Map<Integer, java.util.List<SaveFiles.Info>> slots) {
+        pickSlot("Move " + n.at + " to", 0, slots, to -> {
+            java.util.Map<Integer, SaveFiles.Info> used = new java.util.HashMap<>();
+            java.util.List<SaveFiles.Info> in = slots.get(to.slotNumber());
+            if (in != null) for (SaveFiles.Info x : in) used.put(x.at.save, x);
+            java.util.List<String> names = new java.util.ArrayList<>();
+            java.util.List<SaveFiles.Place> places = new java.util.ArrayList<>();
+            for (int i = 0; i < SaveFiles.SAVES; i++) {
+                if (to.slotNumber() == n.at.slotNumber() && i == n.at.save) continue;
+                SaveFiles.Info x = used.get(i);
+                names.add("File " + (i + 1) + (x == null ? "  (empty)" : "  (change places with " + (x.damaged ? "it" : x.location) + ")"));
+                places.add(new SaveFiles.Place(to.page, to.slot, i));
+            }
+            styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Move it to which file of Slot " + to.slotNumber() + "?")
+                    .setItems(names.toArray(new String[0]), (d, w) -> changeSaves(() -> {
+                        SaveFiles.Place p = places.get(w);
+                        saveFiles().move(n.at, p);
+                        openSlot = p.slotNumber();
+                        return used.containsKey(p.save) ? n.at + " and " + p + " changed places." : "Moved to " + p + ".";
+                    })).setNegativeButton("Cancel", null).show());
+        });
+    }
+
+    private void pickSlot(String title, int not, java.util.Map<Integer, java.util.List<SaveFiles.Info>> slots, java.util.function.Consumer<SaveFiles.Place> then) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.List<SaveFiles.Place> places = new java.util.ArrayList<>();
+        for (int page : saveFiles().pages())
+            for (int s = 0; s < SaveFiles.SLOTS; s++) {
+                SaveFiles.Place p = new SaveFiles.Place(page, s, 0);
+                if (p.slotNumber() == not) continue;
+                java.util.List<SaveFiles.Info> in = slots.get(p.slotNumber());
+                names.add("Slot " + p.slotNumber() + (in == null ? "  (empty)" : "  (" + in.size() + (in.size() == 1 ? " save" : " saves") + (not > 0 ? ", changes places" : "") + ")"));
+                places.add(p);
+            }
+        styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title)
+                .setItems(names.toArray(new String[0]), (d, w) -> then.accept(places.get(w))).setNegativeButton("Cancel", null).show());
     }
 
     private void deleteState(int slot) {
@@ -2778,12 +2938,7 @@ public class LauncherActivity extends Activity {
         col.addView(note("Bring your PC saves: in the PC's AppData/LocalLow/SquareEnix/FINAL FANTASY IX/Steam/EncryptedSavedData, pick all the files at once "
                 + "(SavedData_ww.dat and Memoria's SavedData_ww_Memoria_... files), or a zip of them. The saves here are put aside as a backup first. "
                 + "Export puts every save here in one zip, to keep, or to bring back later with Import."));
-        ViewGroup sv = buttons();
-        sv.addView(button("Import saves", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK_SAVE)));
-        sv.addView(button("Export saves", v -> startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
-                .putExtra(Intent.EXTRA_TITLE, "FF9Recomp-saves-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date()) + ".zip"), EXPORT_SAVES)));
-        col.addView(sv);
+        col.addView(saveFileButtons());
         cloudSavesSection(col);
 
         TextView h = heading("Storage");
@@ -3460,6 +3615,7 @@ public class LauncherActivity extends Activity {
                 out.getParentFile().mkdirs();
                 java.nio.file.Files.write(out.toPath(), e.getValue());
             }
+            if (page.equals("states")) refresh();      // the list of saves
             status.setText(files.size() + " save file" + (files.size() == 1 ? "" : "s") + " imported: Load Game on the title screen shows them."
                     + (backup.isDirectory() ? " The earlier ones are kept in the saves folder's " + backup.getName() + "." : ""));
         } catch (Exception e) {

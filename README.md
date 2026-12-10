@@ -79,6 +79,8 @@ and I would rather you know before you install it.
 - The same panels on one screen: beside the game (**Side by side**), under it (**Portrait**), or over it,
   opened by a small button or a controller button.
 - Save states: Select+R1 in game keeps your place, in 10 slots.
+- Save files: the launcher's **Saves** page lists your saves slot by slot, and moves, deletes, imports and
+  exports them.
 - Steam achievements, sent to your Steam account when you sign in with a QR code.
 - RetroAchievements (Casual mode), with your own account.
 

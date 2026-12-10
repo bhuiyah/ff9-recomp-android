@@ -1578,3 +1578,11 @@ The swirl stayed black. Three things, all needed:
 - An object's own variables start at buffer[vofs * 4]; its ebData is only its own piece of the script.
 - FF9_TEST_RA=name (Core/RaTest.cs) brings each about. Thor: all 15 unlocked; a lost pie, a Waltz beaten by the
   party and a card game won but not perfect did not. Set the saves back first: entering a field autosaves.
+
+## RetroAchievements: unlocks are never lost on the way (1.0.26, as FF7Recomp 2.0.39)
+- sync() drops an unlock only when RA has it or refuses that achievement itself. 429, 5xx and 401 keep it. A refused
+  sign-in (RA: HTTP 401, code invalid_credentials) leaves retroachievements.txt.expired: nothing more is asked until
+  the player signs in again, and the Achievements page and Play say so.
+- Another account signing in: the first one's waiting unlocks go to ra-waiting-NAME.txt and come back with it (they
+  were deleted). retroachievements.txt.last says whose they are, also after a sign-out.
+- A refused startsession no longer empties ra-unlocks.txt. Tested on a PC against a local server playing each case.

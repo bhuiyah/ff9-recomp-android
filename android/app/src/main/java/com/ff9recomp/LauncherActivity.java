@@ -681,7 +681,12 @@ public class LauncherActivity extends Activity {
                 android.util.Log.w(RetroAchievementsLink.TAG, "offline: " + e.getMessage());
                 try { ra.writeRunnable(); } catch (Exception ignored) { }
             }
-            runOnUiThread(() -> { busy = false; status.setText(""); then.run(); });
+            runOnUiThread(() -> {
+                busy = false;
+                status.setText("");
+                if (ra.signInExpired()) android.widget.Toast.makeText(this, "RetroAchievements: sign in again (Achievements page). Your unlocks are kept until then.", android.widget.Toast.LENGTH_LONG).show();
+                then.run();
+            });
         }).start();
     }
 
@@ -2577,6 +2582,10 @@ public class LauncherActivity extends Activity {
         } else {
             int w = ra.waiting();
             col.addView(text("Signed in as " + ra.user() + " (Casual)" + (w > 0 ? ", " + w + " waiting to be sent" : ""), 16, ACCENT));
+            if (ra.signInExpired()) {
+                col.addView(note("RetroAchievements no longer accepts this sign-in (it expired, or the password changed). You can keep playing: your unlocks wait here until you sign in again."));
+                actions.addView(button("Sign in again", v -> raSignIn()));
+            }
             col.addView(note("RetroAchievements' own set, made for the PlayStation game. It is updated each time you press Play; the list is below."));
             actions.addView(button("Update now", v -> raUpdate(null)));
             actions.addView(button("Sign out", v -> ask("Sign out of RetroAchievements?", "Its achievements stop unlocking until you sign in again. Unlocks not sent yet are kept for this account.", "Sign out",

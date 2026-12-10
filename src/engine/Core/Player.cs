@@ -244,7 +244,7 @@ public static class Player {
     // The behaviours with an Update, LateUpdate or FixedUpdate, in the same order: some 9,000 of the
     // game's have none, and three walks over all of them each frame took 3 ms on the Thor (GitHub #91).
     // New arrays when a behaviour comes or goes, so a walk under way isn't disturbed.
-    static NMonoBehaviour[] withUpdate = Array.Empty<NMonoBehaviour>(), withLate = withUpdate, withFixed = withUpdate;
+    static NMonoBehaviour[] withUpdate = Array.Empty<NMonoBehaviour>(), withLate = withUpdate, withFixed = withUpdate, withGui = withUpdate;
     static int listVersion, builtVersion = -1;
     static void BuildPhases() {
         if (builtVersion == listVersion) return;
@@ -253,9 +253,11 @@ public static class Player {
         withUpdate = l.Where(b => b.Methods.Update != null).ToArray();
         withLate = l.Where(b => b.Methods.LateUpdate != null).ToArray();
         withFixed = l.Where(b => b.Methods.FixedUpdate != null).ToArray();
+        withGui = l.Where(b => b.Methods.OnGUI != null).ToArray();
     }
     static NMonoBehaviour[] WithUpdate { get { BuildPhases(); return withUpdate; } }
     static NMonoBehaviour[] WithLate { get { BuildPhases(); return withLate; } }
+    public static NMonoBehaviour[] WithGui { get { BuildPhases(); return withGui; } }
     static NMonoBehaviour[] WithFixed { get { BuildPhases(); return withFixed; } }
 
     static NMonoBehaviour[] Snapshot() => Behaviours.ToArray();

@@ -111,8 +111,3 @@ public static class FixedFunctionGlsl {
         return new Vector4(p.ElementAtOrDefault(0), p.ElementAtOrDefault(1), p.ElementAtOrDefault(2), p.Length > 3 ? p[3] : 1);
     }
 }
-
-/// IMGUI (OnGUI): run after cameras; drawing comes later with the GUI internal calls.
-public static class Gui {
-    public static void OnGUI() { }
-}

@@ -1644,3 +1644,18 @@ The swirl stayed black. Three things, all needed:
   variants and programs are looked up once (ConstInfo, GlState, NMaterial.Variants); constants are sent when they differ.
 - SendToCamera looked for OnPreCull etc. by reflection per camera and frame. The update loops walk only the behaviours
   that have the method (9,000 of the game's have none). FF9_TRACE_DRAWLOG=frame is FF9_DRAWLOG for env.txt.
+
+## OnGUI for mods (1.0.30, GitHub #92)
+- IfaMods 2.3's multiplayer overlay (Memoria.Coop.CoopOverlay) draws with Unity's IMGUI, which did nothing here. GUI,
+  GUILayout, TextEditor are C# in the game's UnityEngine.dll; Gfx/Imgui.cs (events, clip, ids, windows, the loop),
+  Gfx/ImguiDraw.cs (styles, text, default skin) and Icalls/ImguiIcalls.cs are the player below them.
+- Each frame: Layout before every event, the touches, Repaint, to each behaviour with an OnGUI, except Memoria's own debug
+  views (Gui.Own, by class name): those never ran here and stay off. Nothing runs without such a mod.
+- Control ids have to be the same from event to event: State.Ids, found by hint from the last one on (as Unity).
+- Style states are normal, hover, active, focused, onNormal... (GetStyleStatePtr's index), not the order of the properties.
+- Touches on the game's picture had never reached the engine (GameActivity.touchGame -> ff9_touch_put/take). They go to
+  OnGUI only, not to UnityEngine.Input, so the game's own menus don't change. No hover without a finger.
+- A GUI.TextField opens the naming screen's keyboard box, also with a controller (\u0002 before the text); OK types it as
+  key events with Enter at the end.
+- FF9_TEST_IMGUI=1 shows a page with one of each control (tested on the Thor by `input tap`). Not tested with IfaMods.
+  Missing: bold, italic and size in rich text, keys from a hardware keyboard, GUIStyles and GUISkins saved in assets.

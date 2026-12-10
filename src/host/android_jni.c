@@ -139,6 +139,9 @@ JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeTextReply(JNIEnv *e
     (*env)->ReleaseStringUTFChars(env, s, u);
 }
 
+void ff9_touch_put(float x, float y, int what);
+JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativeTouch(JNIEnv *env, jclass cls, jfloat x, jfloat y, jint what) { ff9_touch_put(x, y, what); }
+
 JNIEXPORT void JNICALL Java_com_ff9recomp_GameActivity_nativePad(JNIEnv *env, jclass cls, jint buttons, jint lt, jint rt, jint lx, jint ly, jint rx, jint ry) {
     static int last = -1;
     if (buttons != last) { __android_log_print(ANDROID_LOG_INFO, "FF9", "pad buttons %04x", buttons); last = buttons; }

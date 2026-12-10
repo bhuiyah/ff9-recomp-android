@@ -48,6 +48,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         android.content.SharedPreferences prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         root = new GameFrame(this);
         SurfaceView v = new SurfaceView(this);
+        gameView = v;
         v.getHolder().addCallback(this);
         // The surface's buffer, from the size the view is laid out at:
         // - Settings > Resolution: a smaller buffer, scaled up by the display hardware (no cost)
@@ -570,7 +571,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 }
                 // a text field selected (a character's name): Android's keyboard when there is no controller
                 String text = nativeTextRequest();
-                if (text != null && (touchMode == 1 || !gamepadConnected())) showTextDialog(text);
+                boolean mod = text != null && text.startsWith("\u0002");     // a mod's field (OnGUI): a controller can't type in it
+                if (text != null && (mod || touchMode == 1 || !gamepadConnected())) showTextDialog(mod ? text.substring(1) : text, mod);
                 if (textDialog != null && !nativeTextOpen()) { textDialog.dismiss(); textDialog = null; }
                 if (rumble != 0) {
                     int r = nativeRumble();
@@ -586,24 +588,53 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static native String nativeTextRequest();
     static native boolean nativeTextOpen();
     static native void nativeTextReply(String text);
+
+    // ---- touches on the game's picture, for mods that draw with OnGUI (GitHub #92); on-screen buttons get them as before
+    static native void nativeTouch(float x, float y, int what);     // 0 to 1 from the top left; 0 down, 1 move, 2 up
+    private android.view.View gameView;
+    private int touchId = -1;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        try { touchGame(e); } catch (UnsatisfiedLinkError ignored) { }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private void touchGame(android.view.MotionEvent e) {
+        if (gameView == null || gameView.getWidth() == 0) return;
+        int act = e.getActionMasked();
+        boolean down = act == android.view.MotionEvent.ACTION_DOWN || act == android.view.MotionEvent.ACTION_POINTER_DOWN;
+        int i = down ? e.getActionIndex() : touchId < 0 ? -1 : e.findPointerIndex(touchId);
+        if (i < 0) return;
+        int[] at = new int[2];
+        gameView.getLocationInWindow(at);
+        float x = (e.getX(i) - at[0]) / gameView.getWidth(), y = (e.getY(i) - at[1]) / gameView.getHeight();
+        if (down) {
+            if (x < 0 || y < 0 || x > 1 || y > 1) return;
+            if (touchId >= 0) nativeTouch(x, y, 2);     // the newest finger is the one that points
+            touchId = e.getPointerId(i);
+            nativeTouch(x, y, 0);
+        } else if (act == android.view.MotionEvent.ACTION_MOVE) nativeTouch(x, y, 1);
+        else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL || e.getPointerId(e.getActionIndex()) == touchId) { nativeTouch(x, y, 2); touchId = -1; }
+    }
     private android.app.AlertDialog textDialog;
 
     /** Android's keyboard for the game's selected text field. OK puts the text in the field and
      *  confirms it (GitHub issue 6); Cancel keeps what was there (Cancel in the game opens this again). */
-    private void showTextDialog(String current) {
+    private void showTextDialog(String current, boolean mod) {
         if (textDialog != null) textDialog.dismiss();
         android.widget.EditText e = new android.widget.EditText(this);
         e.setSingleLine(true);
         e.setText(current);
         e.setSelection(current.length());
-        e.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(12) });
+        e.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(mod ? 250 : 12) });
         e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         int pad = (int) (20 * getResources().getDisplayMetrics().density);
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(e);
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Name")
+                .setTitle(mod ? "Text" : "Name")
                 .setView(box)
                 .setPositiveButton("OK", (x, w) -> nativeTextReply("" + e.getText().toString()))   // : OK confirms the name
                 .setNegativeButton("Cancel", (x, w) -> nativeTextReply(current))

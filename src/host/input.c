@@ -1,5 +1,6 @@
 /* Gamepad: the game reads XInput through XInputDotNetPure (XInputInterface.dll on PC). The
  * platform layer (the APK's input code, or evdev in the headless host) fills ff9_pad. */
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,6 +80,29 @@ void ff9_pad_set(uint16_t buttons, uint8_t lt, uint8_t rt, int16_t lx, int16_t l
 
 /* scripted input for headless tests: FF9_PAD_SCRIPT="from-to:buttons,..." with buttons as XInput
    bits in hex, e.g. "900-905:1000" presses A on frames 900..905 (driven by FF9Engine each frame) */
+/* Touches on the game's picture, for mods' OnGUI (Gfx/Imgui.cs, GitHub #92); the game itself doesn't get
+   them. A queue, so that a tap shorter than a frame is not lost. x and y go from 0 to 1, from the top left;
+   what: 0 down, 1 move, 2 up. */
+static struct { float x, y; int what; } touch_q[64];
+static int touch_n;
+static pthread_mutex_t touch_lock = PTHREAD_MUTEX_INITIALIZER;
+void ff9_touch_put(float x, float y, int what) {
+    pthread_mutex_lock(&touch_lock);
+    if (what == 1 && touch_n > 0 && touch_q[touch_n - 1].what == 1) touch_n--;      /* only the last of several moves */
+    if (touch_n == 64) touch_n = 0;                                                 /* nobody reads them */
+    touch_q[touch_n].x = x; touch_q[touch_n].y = y; touch_q[touch_n].what = what;
+    touch_n++;
+    pthread_mutex_unlock(&touch_lock);
+}
+EXPORT int ff9_touch_take(float *xy_what, int max) {
+    pthread_mutex_lock(&touch_lock);
+    int n = touch_n < max ? touch_n : max;
+    for (int i = 0; i < n; i++) { xy_what[i * 3] = touch_q[i].x; xy_what[i * 3 + 1] = touch_q[i].y; xy_what[i * 3 + 2] = (float)touch_q[i].what; }
+    touch_n = 0;
+    pthread_mutex_unlock(&touch_lock);
+    return n;
+}
+
 EXPORT void ff9_pad_frame(int frame) {
     static char *script;
     static int loaded;

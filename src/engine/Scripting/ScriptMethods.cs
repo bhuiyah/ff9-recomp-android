@@ -72,6 +72,7 @@ public sealed class ScriptMethods {
         try {
             object? r = Invoker(mi)(mb.Managed, arg);
             if (r is IEnumerator e) Coroutines.Start(mb, e);
+        } catch (Exception ex) when (ex.GetType().Name == "ExitGUIException") {     // GUIUtility.ExitGUI: ends this event's OnGUI
         } catch (Exception ex) {
             Log.Exception(ex is TargetInvocationException t ? t.InnerException ?? ex : ex, $"{mb.Managed!.GetType().Name}.{mi.Name}");
         }

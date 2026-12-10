@@ -564,7 +564,7 @@ public static class Companion {
 
     static bool lastCine;
 
-    static object? Get(object? o, string name) {
+    internal static object? Get(object? o, string name) {
         if (o == null) return null;
         var t = o as Type ?? o.GetType();
         var target = o is Type ? null : o;
@@ -580,7 +580,9 @@ public static class Companion {
         return m?.Invoke(null, args);
     }
 
-    static object? CallOn(object? o, string name, params object?[] args) {
+    internal static object? Singleton(string type) => Get(typeof(PersistenSingleton<>).MakeGenericType(T(type)!), "Instance");
+
+    internal static object? CallOn(object? o, string name, params object?[] args) {
         if (o == null) return null;
         var t = o.GetType();
         if (!methods.TryGetValue((t, name), out var m))
@@ -588,7 +590,7 @@ public static class Companion {
         return m?.Invoke(o, args);
     }
 
-    static long L(object? v) => v == null ? 0 : Convert.ToInt64(v);
+    internal static long L(object? v) => v == null ? 0 : Convert.ToInt64(v);
     static string S(object? v) => v as string ?? "";
 
     public static void Tick() {

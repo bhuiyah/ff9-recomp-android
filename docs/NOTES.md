@@ -1535,3 +1535,23 @@ The swirl stayed black. Three things, all needed:
   7:17 is the great bell, 6:14 the answering bells. FF9_TEST_SOUNDS=6:60:127,127,127,127:stream plays a
   stream again and again (565's object 5 isn't there late in the story). FF9_TEST_REUSE_STOPPING=1 is the old way.
 - Thor: before, strikes ended at 0.1 s every other time; after, each rings until the next, both streams.
+
+## RetroAchievements, Casual mode (1.0.24, as FF7Recomp 2.0.33)
+- RetroAchievementsLink.java: sign-in (login2; the token in app-private storage, never the password), RA's set
+  11247 and the player's unlocks before each Play (patch, startsession), unlocks sent with h=0 always. Every
+  request says FF9Recomp/<version> (Android N) rcheevos/<version>. Files in files/achievements: ra-all.txt (the
+  set), ra-set.txt (what runs here), ra-unlocks.txt, ra-pending.txt. src/host/ra.c evaluates it with rcheevos.
+- The set reads PS1 RAM. Core/RetroAchievements.cs fills a virtual PS1 RAM, and MIRRORS says what is filled in:
+  an achievement reading anything else doesn't run. 89 of 104 run. How the addresses were identified:
+  - 0x7AEF0 event variables (gEventGlobal, 2048 bytes): chocographs are bytes 187-189 on both; then each flag the
+    set names is set by the PC script of the very field it names (164, 303, 1104, 1807, 1903, 2204, 2513, ...).
+  - 0x8B28C + 0x90*n player records (equipment +0x39, AP +0x58, magic stones +0x17/+0x1F): the party pointers the
+    set compares are 0x90 apart, and "all abilities" wants an AP sum of 17614, the sum of the PC's ability tables.
+  - 0x8B9C4 key items, two bits each (26 King of Jump Rope, 27 Athlete Queen, 67 and 68 fit the scripts' ids).
+  - 0x8B25A a number per place, 0x8B25C field, 0x8B25E battle scene; 0x8B79C party; 0x8B7B0 gil; 0x8B7BE btl_result.
+  - 0x109264 + 0xD0*n the enemies' HP, MP, ATB (the party's four before them); 0x109B30 a value per battle, matched
+    to the PC's scenes by the boss's HP. Gizamaluke, Zorn and Thorn, and Kraken count down from 65535 there.
+  - 0x8980C the disc, one bit each (here from the story's counter); 0xBD990 field, battle, world map or ending;
+    0x7F87A the music's tempo (BPM * 65536 / 300); 0x76F74 the countdown and 0x8B02C the play time in 1/60 s.
+- FF9_TEST_RA_DIR=<folder> (files/env.txt): a ra-set.txt of its own, unlocks written there and never sent; the
+  values are logged as they change.

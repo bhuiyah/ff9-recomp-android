@@ -88,7 +88,8 @@ static void RC_CCONV on_event(const rc_runtime_event_t *e) {
 
 /* The virtual PS1 RAM for the engine to fill in, or NULL when there is nothing to run. */
 EXPORT uint8_t *ff9_ra_init(void) {
-    const char *d = getenv("FF9_RA_DIR");
+    const char *d = getenv("FF9_TEST_RA_DIR");   /* adb tests: a set of their own, its unlocks never sent */
+    if (!d) d = getenv("FF9_RA_DIR");
     if (ram || !d || !*d) return ram;
     snprintf(dir, sizeof dir, "%s", d);
     char *text = slurp("ra-set.txt");

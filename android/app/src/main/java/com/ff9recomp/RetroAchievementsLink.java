@@ -50,7 +50,38 @@ final class RetroAchievementsLink {
     private static final String HOST = "https://retroachievements.org/dorequest.php";
     private static final String RCHEEVOS = "12.5.0";
     // the PS1 RAM the engine fills in (Core/RetroAchievements.cs; the two lists go together): {start, end} pairs
-    static final long[][] MIRRORS = { };
+    static final long[][] MIRRORS = mirrors();
+    // the pointers it keeps (the four of the party, the first enemy): what they lead to is filled in too
+    private static final List<Long> POINTERS = java.util.Arrays.asList(0x8B79CL, 0x8B7A0L, 0x8B7A4L, 0x8B7A8L, 0x109260L);
+
+    private static long[][] mirrors() {
+        List<long[]> m = new ArrayList<>(java.util.Arrays.asList(new long[][] {
+                { 0xBD990, 0xBD992 },            // field, world map, battle or ending
+                { 0x7AEF0, 0x7B6F0 },            // the event variables
+                { 0x8980C, 0x8980D },            // the disc
+                { 0x8B25A, 0x8B260 },            // the place, the field, the battle
+                { 0x7F87A, 0x7F87C },            // the music's tempo
+                { 0x8B79C, 0x8B7B4 },            // the party, gil
+                { 0x8B7B8, 0x8B7B9 },            // frogs
+                { 0x8B7BE, 0x8B7BF },            // how the battle ended
+                { 0x8B9C4, 0x8BA04 },            // key items
+                { 0x8B02C, 0x8B030 },            // play time
+                { 0x76F74, 0x76F78 },            // the countdown
+                { 0x7BBB0, 0x7BBB2 }, { 0x7BBA8, 0x7BBA9 }, { 0x77E8A, 0x77E8B },   // rope jumps, the sword fight
+                { 0xAE4B8, 0xAE4B9 }, { 0xAE4C0, 0xAE4C1 },                          // the ending
+                { 0x109B30, 0x109B32 },          // which battle
+                { 0x108F24, 0x108F2A }, { 0x108FF4, 0x108FFA }, { 0x1090C4, 0x1090CA }, { 0x109194, 0x10919A },   // the party's HP, MP, ATB
+                { 0x109264, 0x10926A }, { 0x109334, 0x10933A },                                                     // the enemies'
+        }));
+        for (int i = 0; i < 8; i++) {            // each character: magic stones, equipment, AP
+            long a = 0x8B28C + i * 0x90;
+            m.add(new long[] { a + 0x17, a + 0x18 });
+            m.add(new long[] { a + 0x1F, a + 0x20 });
+            m.add(new long[] { a + 0x39, a + 0x3E });
+            m.add(new long[] { a + 0x58, a + 0x88 });
+        }
+        return m.toArray(new long[0][]);
+    }
 
     private final Context ctx;
     private final File account, dir;
@@ -196,11 +227,23 @@ final class RetroAchievementsLink {
         return out;
     }
 
-    /** True when every memory read is a fixed address filled in (MIRRORS). A read may
+    /** True when every memory read is filled in (MIRRORS), or goes through one of POINTERS. A read may
      *  carry a d (delta), p (prior), b (BCD) or ~ (inverted) prefix. */
     static boolean runnable(String mem) {
-        if (mem.isEmpty()) return false;
-        if (Pattern.compile("(^|[_S])I:", Pattern.CASE_INSENSITIVE).matcher(mem).find()) return false;   // AddAddress: a pointer
+        // That Familiar Tune... waits for the music to change its tempo twice, which the engine doesn't follow
+        if (mem.isEmpty() || mem.contains("07f87a=65535")) return false;
+        StringBuilder direct = new StringBuilder();
+        boolean through = false;                                  // this condition's address is added to a pointer
+        for (String c : mem.split("_|(?<![xX])S")) {              // S: between groups (0xS is a bit of a byte)
+            if (through) { through = false; continue; }
+            Matcher p = Pattern.compile("(?i)I:0x[ HXW]?([0-9a-f]+)(=0xH0+)?").matcher(c);
+            if (p.matches()) {
+                if (!POINTERS.contains(Long.parseLong(p.group(1), 16))) return false;
+                through = true;
+            } else if (c.regionMatches(true, 0, "I:", 0, 2)) return false;
+            else direct.append(c).append('_');
+        }
+        mem = direct.toString();
         Matcher m = Pattern.compile("(?<![0-9A-Za-z])[dpb~]?(0x[ HXLUMNOPQRSTKWIJG]?|f[FBHIMX])([0-9a-fA-F]+)", Pattern.CASE_INSENSITIVE).matcher(mem);
         boolean any = false;
         while (m.find()) {
@@ -209,7 +252,7 @@ final class RetroAchievementsLink {
             int bytes = "HMNOPQRSTLUK".indexOf(size) >= 0 ? 1 : "WJ".indexOf(size) >= 0 ? 3 : "XG".indexOf(size) >= 0 || Character.toLowerCase(k.charAt(0)) == 'f' ? 4 : 2;
             long addr;
             try { addr = Long.parseLong(m.group(2), 16); } catch (NumberFormatException e) { return false; }
-            boolean in = false;
+            boolean in = addr == 0;                                // "=0xH000000": an old way to write "nothing to compare"
             for (long[] r : MIRRORS) in |= addr >= r[0] && addr + bytes <= r[1];
             if (!in) return false;
             any = true;

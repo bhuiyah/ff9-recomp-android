@@ -80,6 +80,7 @@ and I would rather you know before you install it.
   opened by a small button or a controller button.
 - Save states: Select+R1 in game keeps your place, in 10 slots.
 - Steam achievements, sent to your Steam account when you sign in with a QR code.
+- RetroAchievements (Casual mode), with your own account.
 
 ## Screenshots
 
@@ -133,6 +134,15 @@ page shows its preview, release notes, size and the mods it doesn't work with.
 **Mods** lists what you have, in Memoria's load order: when two mods change the same thing, the
 higher one wins. Turn mods on and off, move them with ▲▼, or update and remove them. Mods you
 added by hand on the PC are listed too.
+
+## RetroAchievements
+
+**Achievements** → **Sign in to RetroAchievements**. The game then earns RetroAchievements' own
+Final Fantasy IX set, the one made for the PlayStation game. RetroAchievements allows ports like
+this one in Casual mode only, so unlocks never count as Hardcore. Your password goes to
+RetroAchievements once and isn't kept; only its sign-in token is, in the app's private storage.
+89 of the 104 achievements can unlock here. The other 15 read PlayStation memory that has no
+counterpart in this port yet, and the list marks them. Unlocks earned offline are sent later.
 
 ## Steam achievements
 
@@ -225,6 +235,7 @@ the [LZMA SDK](https://www.7-zip.org/sdk.html) (public domain),
 [librashader](https://github.com/SnowflakePowered/librashader) (MPL-2.0) for RetroArch shader presets
 (libretro's slang shaders are downloaded from libretro, not shipped), and Timothy Lottes' public-domain
 CRT shader for the CRT filter's styles.
+[rcheevos](https://github.com/RetroAchievements/rcheevos) (MIT) evaluates RetroAchievements' set.
 For Steam: [JavaSteam](https://github.com/Longi94/JavaSteam) (MIT) with protobuf (BSD-3),
 kotlinx.coroutines (Apache-2.0), [Bouncy Castle](https://www.bouncycastle.org/) (MIT),
 [XZ for Java](https://tukaani.org/xz/java.html) (public domain) and

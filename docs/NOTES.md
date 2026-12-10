@@ -1550,8 +1550,12 @@ The swirl stayed black. Three things, all needed:
   - 0x8B9C4 key items, two bits each (26 King of Jump Rope, 27 Athlete Queen, 67 and 68 fit the scripts' ids).
   - 0x8B25A a number per place, 0x8B25C field, 0x8B25E battle scene; 0x8B79C party; 0x8B7B0 gil; 0x8B7BE btl_result.
   - 0x109264 + 0xD0*n the enemies' HP, MP, ATB (the party's four before them); 0x109B30 a value per battle, matched
-    to the PC's scenes by the boss's HP. Gizamaluke, Zorn and Thorn, and Kraken count down from 65535 there.
+    to the PC's scenes by the boss's HP. Gizamaluke, Zorn and Thorn, and Kraken start at 65535 on both.
   - 0x8980C the disc, one bit each (here from the story's counter); 0xBD990 field, battle, world map or ending;
     0x7F87A the music's tempo (BPM * 65536 / 300); 0x76F74 the countdown and 0x8B02C the play time in 1/60 s.
 - FF9_TEST_RA_DIR=<folder> (files/env.txt): a ra-set.txt of its own, unlocks written there and never sent; the
   values are logged as they change.
+- FF9_TEST_RA_POKE=field:address:bit,... with FF9_TEST_FIELDS and FF9_TEST_SC sets an event flag in its field, as
+  the chest or talk there does. Thor, in a test folder: 23 boss fights (FF9_TEST_IMMORTAL=2, all four discs) and 8 of 9
+  flags unlocked the right achievement (3100 also wants its key item gone); none unlocked on the wrong disc or from
+  a load. All the per-frame ticks together take 0.4 ms. The sending was not tried with a real unlock: it is FF7Recomp's code.

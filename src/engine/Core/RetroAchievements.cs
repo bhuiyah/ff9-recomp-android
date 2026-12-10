@@ -55,8 +55,6 @@ public static unsafe class RetroAchievements {
         // Grand Dragons of the world map
         { 278, 61388 }, { 277, 61388 }, { 280, 61388 }, { 622, 61388 }, { 625, 61388 }, { 624, 61388 }, { 621, 61388 }, { 620, 61388 },
         { 617, 61388 }, { 262, 61388 }, { 763, 61388 } };
-    // there the PlayStation counts the enemies' HP down from 65535, the PC from what they have
-    static readonly HashSet<int> FromTop = new() { 326, 74, 934 };
 
     static void W8(int a, long v) => ram[a] = (byte)v;
     static void W16(int a, long v) => *(ushort*)(ram + a) = (ushort)Math.Clamp(v, 0, 65535);
@@ -76,13 +74,14 @@ public static unsafe class RetroAchievements {
         var ev = Get(Get(ss, "EventState"), "gEventGlobal") as byte[];
         var party = Get(ff9, "party");
         if (ff9 == null || ev == null || ev.Length < 0x800 || party == null) return false;
+        Poke(ev, (int)L(Get(ff9, "fldMapNo")));
         bool field = scene == "FieldMap", battle = scene == "BattleMap";
         int map = (int)L(Get(ff9, "fldMapNo")), btl = (int)L(Get(ff9, "btlMapNo"));
 
         W16(0xBD990, scene == "Ending" ? ENDING : battle ? BATTLE : field ? FIELD : WORLD);
         Marshal.Copy(ev, 0, (IntPtr)(ram + EVENT), 0x800);
         // the disc in the drive, as the story changes it: after Burmecia, at Alexandria's ceremony, at Memoria
-        int sc = ev[0] | ev[1] << 8;
+        int sc = Companion.testSc > 0 ? Companion.testSc : ev[0] | ev[1] << 8;   // FF9_TEST_SC (tests)
         W8(0x8980C, 1 << (sc >= 11100 ? 3 : sc >= 7010 ? 2 : sc >= 3900 ? 1 : 0));
         W16(0x8B25A, scene == "Ending" ? 675 : Place.GetValueOrDefault(map));
         W16(0x8B25C, map);
@@ -116,18 +115,33 @@ public static unsafe class RetroAchievements {
             else { int o = map == 103 ? 43 : 59; W16(0x7BBB0, mv[o] | mv[o + 1] << 8 | mv[o + 2] << 16); }
         }
 
-        long hp0 = 0;
         if (battle) {
             W16(0x109B30, Battle.GetValueOrDefault(btl));
-            hp0 = Battlers(btl);
+            Battlers();
         }
         if (log) {
-            string now = $"{scene} map {map} btl {btl} sc {sc} disc {ram[0x8980C]} result {ram[0x8B7BE]} enemies {*(ushort*)(ram + 0x109264)},{*(ushort*)(ram + 0x109334)} (game {hp0}) at {*(ushort*)(ram + 0x109268)}"
+            string now = $"{scene} map {map} btl {btl} sc {sc} disc {ram[0x8980C]} result {ram[0x8B7BE]} enemies {*(ushort*)(ram + 0x109264)},{*(ushort*)(ram + 0x109334)} at {*(ushort*)(ram + 0x109268)}"
                 + $" party hp {*(ushort*)(ram + 0x108F24)},{*(ushort*)(ram + 0x108FF4)},{*(ushort*)(ram + 0x1090C4)},{*(ushort*)(ram + 0x109194)} timer {*(uint*)(ram + 0x76F74) / 60}";
             if (now != last && frame % 10 == 0) { last = now; Log.Info("ra: " + now); }
         }
         frame++;
         return true;
+    }
+
+    // FF9_TEST_RA_POKE=field:address:bit,... (tests, with FF9_TEST_FIELDS): sets that event flag once the field has been
+    // up for 200 frames, as its script does when the chest is opened or the talk is had (address: the PlayStation's, hex).
+    static readonly string? poke = Environment.GetEnvironmentVariable("FF9_TEST_RA_POKE");
+    static int pokeField, pokeFrames;
+    static void Poke(byte[] ev, int map) {
+        if (poke == null) return;
+        if (map != pokeField) { pokeField = map; pokeFrames = 0; }
+        if (++pokeFrames != 200) return;
+        foreach (var q in poke.Split(',')) {
+            var f = q.Split(':');
+            if (int.Parse(f[0]) != map) continue;
+            ev[Convert.ToInt32(f[1], 16) - EVENT] |= (byte)(1 << int.Parse(f[2]));
+            Log.Info("ra: test flag " + q);
+        }
     }
 
     static void Party(object ff9, object party) {
@@ -164,9 +178,8 @@ public static unsafe class RetroAchievements {
 
     const int MAX_HP = 0x1E0000;   // a spare place, for what the first enemy's record points at: its full HP
 
-    static long Battlers(int btl) {
-        if (Get(Get(Get(typeof(FF9StateSystem), "Battle"), "FF9Battle"), "btl_data") is not Array data) return 0;
-        long hp0 = 0;
+    static void Battlers() {
+        if (Get(Get(Get(typeof(FF9StateSystem), "Battle"), "FF9Battle"), "btl_data") is not Array data) return;
         for (int i = 0; i < 7 && i < data.Length; i++) {   // four of the party, then the enemies
             var b = data.GetValue(i);
             var max = Get(b, "max");
@@ -175,11 +188,10 @@ public static unsafe class RetroAchievements {
             var cur = Get(b, "cur");
             long hp = L(Get(cur, "hp"));
             int a = BTL + (i - 4) * BTL_SIZE;
-            if (i == 4) { hp0 = hp; W32(BTL, 0x80000000L + MAX_HP); W16(MAX_HP, full); }
-            W16(a + 4, i >= 4 && FromTop.Contains(btl) ? 65535 - Math.Max(0, full - hp) : hp);
+            if (i == 4) { W32(BTL, 0x80000000L + MAX_HP); W16(MAX_HP, full); }
+            W16(a + 4, hp);
             W16(a + 6, L(Get(cur, "mp")));
             W16(a + 8, L(Get(cur, "at")));
         }
-        return hp0;
     }
 }

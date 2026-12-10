@@ -710,7 +710,7 @@ public static class Companion {
     /// the panels): the atlas of the status screen's portrait, which is where the newer getter
     /// takes it from too.
     /// FF9_TEST_SC=n: the panels are told the story is at n (only the panels: the game's own counter is untouched).
-    static readonly int testSc = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_SC"), out int tsc) ? tsc : 0;
+    internal static readonly int testSc = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_SC"), out int tsc) ? tsc : 0;
     static readonly bool faceFallbackTest = Environment.GetEnvironmentVariable("FF9_TEST_FACE_FALLBACK") == "1";
 
     static object? StatusFaceAtlas() {

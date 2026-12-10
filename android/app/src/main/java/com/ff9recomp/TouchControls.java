@@ -375,6 +375,26 @@ final class TouchControls extends View {
         if (btn != null) btn.r.offset(dx, dy);
     }
 
+    /**
+     * GitHub #88, as FF7Recomp's #99: what one unit of a group's or button's offset is in pixels.
+     * Offsets are fractions of the window the layout was made in (Size and layout, full screen).
+     * Beside the panels (Side by side) the pad covers only the smaller picture, whose width shrinks
+     * more than its height, while the buttons' sizes follow the shorter side: offsets taken from the
+     * picture's own width and height pulled a layout made one button at a time apart. They shrink
+     * by the buttons' factor instead, so the layout keeps its shape.
+     */
+    private float offW = 1, offH = 1;
+    private void offsetScale(int w, int h) {
+        offW = w; offH = h;
+        View content = getRootView() != null ? getRootView().findViewById(android.R.id.content) : null;
+        if (content == null) return;
+        int rw = content.getWidth(), rh = content.getHeight();
+        if (w <= 0 || h <= 0 || rw <= rh || w < h || w > rw || h > rh || (w == rw && h == rh)) return;   // held upright: as before
+        float k = h / (float) rh;
+        offW = rw * k;
+        offH = rh * k;
+    }
+
     /** place(): each item's own move and size, after the groups, kept on the screen. */
     private void placeItems(int w, int h) {
         for (java.util.Map.Entry<String, float[]> en : items.entrySet()) {
@@ -388,12 +408,15 @@ final class TouchControls extends View {
                 float cx = btn.r.centerX(), cy = btn.r.centerY(), hw = btn.r.width() / 2 * v[2], hh = btn.r.height() / 2 * v[2];
                 btn.r.set(cx - hw, cy - hh, cx + hw, cy + hh);
             }
-            moveItem(name, v[0] * w, v[1] * h);
+            moveItem(name, v[0] * offW, v[1] * offH);
             RectF r = itemBounds(name);
             if (r == null) continue;
             float dx = r.left < 0 ? -r.left : r.right > w ? w - r.right : 0;
             float dy = r.top < 0 ? -r.top : r.bottom > h ? h - r.bottom : 0;
-            if (dx != 0 || dy != 0) { moveItem(name, dx, dy); v[0] += dx / w; v[1] += dy / h; }
+            if (dx != 0 || dy != 0) {
+                moveItem(name, dx, dy);
+                if (editing) { v[0] += dx / offW; v[1] += dy / offH; }   // in a game the panels come and go: the layout stays as saved
+            }
         }
     }
 
@@ -484,16 +507,19 @@ final class TouchControls extends View {
         lStick.homeX = padX;
         lStick.homeY = padY - padR - unit * 0.35f - lStick.r;
         // each group moved by its offset, then kept on the screen (a bigger size can push it off)
+        offsetScale(w, h);
         for (int gi = 0; gi < GROUPS; gi++) {
-            shift(gi, groupOff[2 * gi] * w, groupOff[2 * gi + 1] * h);
+            shift(gi, groupOff[2 * gi] * offW, groupOff[2 * gi + 1] * offH);
             RectF r = bounds(gi);
             if (r == null) continue;
             float dx = r.left < 0 ? -r.left : r.right > w ? w - r.right : 0;
             float dy = r.top < 0 ? -r.top : r.bottom > h ? h - r.bottom : 0;
             if (dx != 0 || dy != 0) {
                 shift(gi, dx, dy);
-                groupOff[2 * gi] += dx / w;
-                groupOff[2 * gi + 1] += dy / h;
+                if (editing) {
+                    groupOff[2 * gi] += dx / offW;
+                    groupOff[2 * gi + 1] += dy / offH;
+                }
             }
         }
         placeItems(w, h);

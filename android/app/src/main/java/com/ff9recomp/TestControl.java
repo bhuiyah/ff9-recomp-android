@@ -52,10 +52,11 @@ public class TestControl extends BroadcastReceiver {
         for (String k : GameActivity.HOTKEYS) TYPES.put(k, Integer.class);   // key codes, 0 = none
         TYPES.put("touch_left_stick", Boolean.class);
         TYPES.put("touch_vibrate", Boolean.class);
-        for (String k : new String[] { "touch_lstick", "touch_float_l", "touch_float_r", "touch_haptic", "touch_autohide", "touch_grid" })
+        for (String k : new String[] { "touch_lstick", "touch_float_l", "touch_float_r", "touch_haptic", "touch_haptic_strength", "touch_autohide", "touch_grid" })
             TYPES.put(k, Integer.class);
         TYPES.put("touch_float", Boolean.class);
         TYPES.put("touch_single", Boolean.class);
+        TYPES.put("touch_layout", String.class);
         // Side by side: the panels hidden by their button (GameActivity reads it when the game starts)
         TYPES.put("side_hidden", Boolean.class);
         // the panels' missable warnings: the stretch last opened by itself (0 = none)

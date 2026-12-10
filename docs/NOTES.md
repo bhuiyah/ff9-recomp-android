@@ -1586,3 +1586,23 @@ The swirl stayed black. Three things, all needed:
 - Another account signing in: the first one's waiting unlocks go to ra-waiting-NAME.txt and come back with it (they
   were deleted). retroachievements.txt.last says whose they are, also after a sign-out.
 - A refused startsession no longer empties ra-unlocks.txt. Tested on a PC against a local server playing each case.
+
+## The picture changes shape while the game runs (1.0.27, GitHub #87)
+- Core/ScreenShape.cs. Screen.width/height used to stay what they were at the start, while the camera followed the
+  window: after turning the phone or hiding the side panel, characters slid off the field's background. Now Screen
+  follows the window and what Memoria works out once from it is worked out again (field widths, the menus' width,
+  Dialog's limits, the loaded field's offset, scroll, background and walkmesh).
+- Static readonly fields that have to change lose InitOnly before anything using them is compiled (Unlock). Ask for
+  FieldInfo.FieldType first: Mono fills in MonoClassField.type lazily, and it is null before that.
+- MapWidths: Memoria holds a field's width against 220 lines to lay it out and against 224 to call it narrow. Between
+  the two the two halves disagreed: the first room (map 50, 480 wide) on a 19.5:9 screen had its light 82 to the
+  left of Zidane, also when started in that shape. Only screens wider than 2:1 are touched; 16:9 keeps Memoria's list.
+- Tested on the Thor with wm size 2340x1080 set while the game ran and before it started (both must look the same),
+  back to 16:9, and by hiding the side panel: maps 50, 100, 101, save 1:1, menu, world map, battle 336.
+  FF9_TEST_FIELDS=50:1800 with test_load 1:1 gets to the candle room.
+
+## Vibration strength, moved buttons beside the panels, touch sounds (1.0.27, GitHub #88, #89)
+- Haptics: motors without a click effect of their own get a 25 to 70 ms pulse (EFFECT_CLICK falls back to about 10 ms
+  there). The Thor has the effects, so the pulses themselves were not felt on a device.
+- TouchControls.offsetScale: moves shrink by the buttons' own factor beside the panels, so the layout keeps its shape.
+- LauncherActivity.clickSound: an accessibility delegate sounds each click, by touch or controller, once.

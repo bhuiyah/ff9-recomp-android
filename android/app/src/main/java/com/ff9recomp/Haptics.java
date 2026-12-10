@@ -28,6 +28,14 @@ final class Haptics {
     static int mode() { return mode; }
     private static Vibrator vibrator;
 
+    /** Settings > On-screen controls > Vibration strength (GitHub #88, as FF7Recomp's #99). */
+    static final int LIGHT = 0, MEDIUM = 1, FIRM = 2, STRONG = 3;
+    private static volatile int strength = MEDIUM;
+    static void setStrength(int s) {
+        int n = s >= LIGHT && s <= STRONG ? s : MEDIUM;
+        if (n != strength) { strength = n; click = null; }
+    }
+
     private static Vibrator vibrator(Context app) {
         if (vibrator != null) return vibrator;
         Vibrator v = null;
@@ -38,6 +46,32 @@ final class Haptics {
         if (v == null) v = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
         if (v != null && v.hasVibrator()) vibrator = v;
         return vibrator;
+    }
+
+    private static VibrationEffect click;
+
+    /**
+     * GitHub #88, as FF7Recomp's #99 (Galaxy A15): EFFECT_CLICK is only a crisp click on vibrators
+     * that play it natively (the Thor's, Pixels'). Elsewhere Android falls back to a pulse of about
+     * 10 ms, too short for a plain motor to spin up: one press was hardly felt. Those vibrators get
+     * a longer pulse instead.
+     */
+    private static VibrationEffect clickFor(Vibrator vib) {
+        VibrationEffect e = click;
+        if (e != null) return e;
+        boolean nativeClick = false;
+        try { nativeClick = vib.areAllEffectsSupported(VibrationEffect.EFFECT_CLICK) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES; }
+        catch (RuntimeException ignored) { }
+        int st = strength;
+        if (nativeClick) {
+            // the motor's own effects; there are only these three
+            int effect = st == LIGHT ? VibrationEffect.EFFECT_TICK : st == MEDIUM ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_HEAVY_CLICK;
+            try { e = VibrationEffect.createPredefined(effect); } catch (RuntimeException ignored) { }
+        }
+        if (e == null)   // plain motors: Light at about half strength, the others at full
+            e = VibrationEffect.createOneShot(new int[] { 25, 35, 50, 70 }[st],
+                    !vib.hasAmplitudeControl() ? VibrationEffect.DEFAULT_AMPLITUDE : st == LIGHT ? 140 : 255);
+        return click = e;
     }
 
     /** The launcher's "touch_haptic" setting, or the older "touch_vibrate" tick (GitHub #44: off = Off). */
@@ -61,16 +95,14 @@ final class Haptics {
         }
         Vibrator vib = vibrator(app);
         if (vib == null) { v.performHapticFeedback(constant); return; }
-        VibrationEffect click;
-        try { click = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK); }
-        catch (RuntimeException e) { click = VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE); }
+        VibrationEffect press = clickFor(vib);
         try {
             if (Build.VERSION.SDK_INT >= 33)
-                vib.vibrate(click, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_PHYSICAL_EMULATION));
+                vib.vibrate(press, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_PHYSICAL_EMULATION));
             else
-                vib.vibrate(click);
+                vib.vibrate(press);
         } catch (RuntimeException e) {
-            try { vib.vibrate(VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (RuntimeException ignored) { }
+            try { vib.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (RuntimeException ignored) { }
         }
     }
 }

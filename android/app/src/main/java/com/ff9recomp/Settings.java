@@ -77,6 +77,9 @@ final class Settings {
         // as FF7Recomp's GitHub #98
         new Option("touch_haptic", "Vibrate when pressed", "The on-screen buttons and the panels' buttons. System follows Android's touch vibration setting, which many phones have off.", 0,
                 "System", "Always", "Off"),
+        // GitHub #88, as FF7Recomp's #99 (Haptics)
+        new Option("touch_haptic_strength", "Vibration strength", "How hard a press vibrates.", 1,
+                "Light", "Medium", "Firm", "Strong"),
         new Option("touch_autohide", "Hide the touch controls after", "With no touch for that long they fade out (for movies or a clean screenshot); touch the screen to bring them back.", 0,
                 "Never", "3 seconds", "5 seconds", "10 seconds"),
         new Option("rumble", "Rumble", "The game's vibration on the controller, or on the device.", 1, "Off", "Light", "Strong"),

@@ -83,6 +83,7 @@ public static class Player {
     public static int Main(string[] args) {
         Native.DllImports.Install();
         Native.Compat.Install();
+        ScreenShape.Unlock();
         Native.Compat.TestThreadStart();
         Native.HarmonyCompat.Watch();
         // FF9_TRACE_EXCEPTIONS=1 (files/env.txt): every exception as it is thrown, caught or not
@@ -226,6 +227,7 @@ public static class Player {
         TestLoad.Tick();
         ControllerMapFix.Tick();
         TextInput.Tick();
+        ScreenShape.Tick();
         Widescreen.Tick();
         if (memEvery > 0 && Clock.Frame % memEvery == 0) MemStat();
         Prof.Part(9, ref ps);

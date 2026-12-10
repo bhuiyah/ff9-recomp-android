@@ -95,6 +95,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         // Settings > Hotkeys: a button of the player's own for each hotkey (GitHub #51)
         touchMode = prefs.getInt("touch_controls", 0);
         Haptics.setMode(Haptics.saved(prefs));   // Vibrate when pressed (as FF7Recomp's GitHub #98)
+        Haptics.setStrength(prefs.getInt("touch_haptic_strength", Haptics.MEDIUM));   // GitHub #88
         if (touchMode != 2) {
             touch = new TouchControls(this, (tb, tl, tr, tlx, tly, trx, try_) -> { touchButtons = tb; touchLt = tl; touchRt = tr; touchLx = tlx; touchLy = tly; touchRx = trx; touchRy = try_; send(); });
             touch.setExtra(prefs.getBoolean("touch_extra", false));   // right stick, L3, R3 (as FF7Recomp's GitHub #62)

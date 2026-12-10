@@ -722,7 +722,7 @@ public class LauncherActivity extends Activity {
         { "Frame rate", "fps" },
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "show_fps", "launcher_rotation" },
         { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "turbo_dialog" },
-        { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_autohide", "panel_key", "rumble" },
+        { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
@@ -794,7 +794,7 @@ public class LauncherActivity extends Activity {
                     c.setOnCheckedChangeListener((x, on) -> { Settings.set(this, o, on ? 1 : 0); updateStatus(); });
                     col.addView(c);
                     if (o.key.equals("crt_filter")) crtOptions(col, c);
-                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) {
+                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("touch_haptic_strength") || o.key.equals("speed_steps")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
                     if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
                     RadioGroup rg = new RadioGroup(this);
@@ -810,6 +810,11 @@ public class LauncherActivity extends Activity {
                             if (!on) return;
                             Settings.set(this, o, val);
                             updateStatus();
+                            if (o.key.equals("touch_haptic_strength") || o.key.equals("touch_haptic")) {   // felt as it is picked
+                                Haptics.setMode(Haptics.saved(Settings.prefs(this)));
+                                Haptics.setStrength(Settings.prefs(this).getInt("touch_haptic_strength", Haptics.MEDIUM));
+                                Haptics.tap(x, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                            }
                             if (o.key.equals("launcher_rotation")) { applyRotation(); content.post(this::relayoutIfTurned); }
                         });
                     }
@@ -1650,6 +1655,7 @@ public class LauncherActivity extends Activity {
     /** A category in Get mods: its name and count; the one shown is lit. */
     private Button category(String label, int count, boolean on, View.OnClickListener l) {
         Button b = new Button(this);
+        sounds(b);
         android.text.SpannableString t = new android.text.SpannableString(label + "  " + count);
         t.setSpan(new ForegroundColorSpan(on ? TEXT : DIM), label.length(), t.length(), 0);
         t.setSpan(new RelativeSizeSpan(0.8f), label.length(), t.length(), 0);
@@ -3512,7 +3518,12 @@ public class LauncherActivity extends Activity {
         View f = getCurrentFocus();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         if (code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER) {
-            if (down && e.getRepeatCount() == 0 && f != null) { Sfx.play(this, f.isEnabled() ? Sfx.CURSOR : Sfx.BUZZER); f.performClick(); }
+            if (down && e.getRepeatCount() == 0 && f != null) {
+                // a themed view sounds by itself (clickSound)
+                if (!f.isEnabled()) Sfx.play(this, Sfx.BUZZER);
+                else if (f.getAccessibilityDelegate() != clickSound) Sfx.play(this, Sfx.CURSOR);
+                f.performClick();
+            }
             return true;
         }
         if (down && (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK) && e.getRepeatCount() == 0 && inContent(f)) Sfx.play(this, Sfx.CANCEL);
@@ -3664,6 +3675,7 @@ public class LauncherActivity extends Activity {
             String name = h.getText().toString();
             if (!seen.add(name)) continue;   // a heading used twice is listed once
             Button b = new Button(this);
+            sounds(b);
             b.setText(name);
             b.setAllCaps(false);
             b.setTextSize(smallScreen ? 13 : 15);
@@ -3752,6 +3764,7 @@ public class LauncherActivity extends Activity {
     /** A command in the command window: plain text, the hand cursor points at it. */
     private Button menuItem(String label, String which) {
         Button b = new Button(this);
+        sounds(b);
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(16);
@@ -3785,6 +3798,7 @@ public class LauncherActivity extends Activity {
 
     private Button button(String label, View.OnClickListener l) {
         Button b = new Button(this);
+        sounds(b);
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(smallScreen ? 14 : 16);
@@ -3837,6 +3851,7 @@ public class LauncherActivity extends Activity {
     /** A line in a list (mods, save states, a scale setting): full width, lit under the cursor. */
     private Button listRow(CharSequence label, View.OnClickListener l) {
         Button b = new Button(this);
+        sounds(b);
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(16);
@@ -3853,8 +3868,31 @@ public class LauncherActivity extends Activity {
         return b;
     }
 
+    /** On every click of a view sounds() passed, by touch or by the controller (GitHub #89, as FF7Recomp):
+     *  the game's cursor sound. Android calls a view's accessibility delegate on each performClick,
+     *  with accessibility on or off. */
+    private final View.AccessibilityDelegate clickSound = new View.AccessibilityDelegate() {
+        @Override public void sendAccessibilityEvent(View host, int type) {
+            if (type == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED && host.isEnabled()) Sfx.play(LauncherActivity.this, Sfx.CURSOR);
+            super.sendAccessibilityEvent(host, type);
+        }
+    };
+
+    private void sounds(View v) {
+        v.setSoundEffectsEnabled(false);   // not Android's own click too
+        v.setAccessibilityDelegate(clickSound);
+    }
+
     /** Checkboxes and radio buttons in the window colours; the focused one lit like a button. */
     private void theme(View v) {
+        if (v.isClickable() || v instanceof Button) sounds(v);
+        if (v instanceof android.widget.AbsListView) {     // a dialog's list makes its rows later; its taps aren't the rows' clicks
+            final android.widget.AbsListView list = (android.widget.AbsListView) v;
+            list.setSoundEffectsEnabled(false);
+            final android.widget.AdapterView.OnItemClickListener was = list.getOnItemClickListener();
+            if (was != null) list.setOnItemClickListener((p, row, pos, id) -> { Sfx.play(this, Sfx.CURSOR); was.onItemClick(p, row, pos, id); });
+            return;
+        }
         if (v instanceof CheckBox || v instanceof RadioButton) {
             CompoundButton c = (CompoundButton) v;
             c.setButtonTintList(new android.content.res.ColorStateList(

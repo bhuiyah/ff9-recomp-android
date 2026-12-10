@@ -31,9 +31,16 @@ final class Sfx {
         }
     }
 
+    private static long last;
+
     static void play(Context c, int id) {
         if (!Settings.prefs(c).getBoolean("menu_sounds", true)) return;
         Integer s = ids.get(id);
+        if (id == CURSOR) {   // one press can ask twice (a click that opens a message); a held D-pad is not a click per step
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - last < 45) return;
+            last = now;
+        }
         if (pool != null && s != null) pool.play(s, 0.8f, 0.8f, 1, 0, 1f);
     }
 }

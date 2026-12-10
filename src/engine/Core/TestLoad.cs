@@ -130,6 +130,27 @@ public static class TestLoad {
         return $"RSS {rss}, objects {Registry.Count}, textures {tex} ({texMB >> 20} MB at 4 bytes a pixel), meshes {mesh}, managed {GC.GetTotalMemory(false) >> 20} MB; most: {string.Join(" ", names)}";
     }
 
+    // FF9_TEST_SOUNDS=id:frames:vol,vol,... (tests, GitHub #86): once a field has been up for 300 frames, plays
+    // that effect as a field script's RunSoundCode3 does, so many frames apart, at each volume (0-127) in
+    // turn. The bell of Gizamaluke's Grotto: 1314:12:125,95,75,55,45,35,26
+    static readonly string? soundsSpec = Environment.GetEnvironmentVariable("FF9_TEST_SOUNDS");
+    static long soundsSince = -1;
+    static int soundsAt;
+
+    static void TestSounds() {
+        if (soundsSpec == null) return;
+        if (Player.LastSceneLoaded != "FieldMap") { soundsSince = -1; return; }
+        if (soundsSince < 0) { soundsSince = Clock.Frame; return; }
+        var p = soundsSpec.Split(':');
+        var vols = p[2].Split(',');
+        if (soundsAt >= vols.Length || Clock.Frame - soundsSince < 300 + soundsAt * int.Parse(p[1])) return;
+        try {
+            var play = T("FF9Snd").GetMethods(F).First(m => m.Name == "FF9Sound" && m.GetParameters().Length == 5);
+            Log.Info($"test sounds: {p[0]} at volume {vols[soundsAt]}, f{Clock.Frame}");
+            play.Invoke(null, new object[] { 53248, int.Parse(p[0]), 0, 128, int.Parse(vols[soundsAt++]) });
+        } catch (Exception e) { soundsAt = int.MaxValue; Log.Warn("test sounds failed: " + e); }
+    }
+
     // FF9_TEST_WORLD=x,z/x,z/...[:frames[:scenario]] (tests, GitHub #85): once the world map is up, puts the player at
     // each place in turn (the units of Memoria's Environment.txt), staying so many frames (default 600), and logs
     // the weather there. scenario: the story counter set when a save is loaded (the effects depend on it).
@@ -162,6 +183,7 @@ public static class TestLoad {
 
     public static void Tick() {
         TestWorld();
+        TestSounds();
         TestFields();
         TestSave();
         TestQuadMist();

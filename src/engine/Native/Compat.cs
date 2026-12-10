@@ -142,6 +142,56 @@ public static class Compat {
             return;
         }
         Detour(start, M(nameof(SoloudStart)));
+        if (Environment.GetEnvironmentVariable("FF9_TEST_NO_EFFECT_VOICES") == null) InstallEffectVoices(so!);
+    }
+
+    // A one-shot effect played again while it still rings gets a voice of its own, over the first
+    // (GitHub issue 86). Memoria up to 2025 made a voice for every play, as the PlayStation did; since
+    // 2026 (a leak fix) SoundPlayer.StaticCreateSound keeps the profile's voice while it exists, and
+    // the next start cuts the sound off and begins it again. Gizamaluke's Grotto plays its hand bell
+    // (sound 1314, 1.5 s) seven times 0.2 s apart, each quieter, to ring over one another: only the
+    // last, faint one rang out. Effects that loop keep their one voice (it would never be stopped),
+    // and so does music, voice acting and the battle effects, whose player counts on it.
+    static FieldInfo? spSoundID, spBankID, spType;
+    static MethodInfo? slLooping, sdCreate;
+    static PropertyInfo? sdInstance;
+    static object? effectType;
+
+    static void InstallEffectVoices(Type soloud) {
+        const BindingFlags I = BindingFlags.Instance | BindingFlags.Public, S = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var profile = Type.GetType("SoundProfile, Assembly-CSharp");
+        var create = profile == null ? null : Type.GetType("SoundPlayer, Assembly-CSharp")?.GetMethod("StaticCreateSound", S, null, new[] { profile }, null);
+        spSoundID = profile?.GetField("SoundID", I);
+        spBankID = profile?.GetField("BankID", I);
+        spType = profile?.GetField("SoundProfileType", I);
+        slLooping = soloud.GetMethod("getLooping", I, null, new[] { typeof(uint) }, null);
+        sdInstance = Type.GetType("ISdLibAPIProxy, Assembly-CSharp")?.GetProperty("Instance", S);
+        sdCreate = sdInstance?.PropertyType.GetMethod("SdSoundSystem_CreateSound", I | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
+        if (create == null || create.ReturnType != typeof(void) || spSoundID?.FieldType != typeof(int) || spBankID?.FieldType != typeof(int)
+            || spType == null || !spType.FieldType.IsEnum || !Enum.IsDefined(spType.FieldType, "SoundEffect") || slLooping == null || sdCreate == null) {
+            Log.Warn("effect voices: this Memoria's SoundPlayer differs; left as it is");
+            return;
+        }
+        effectType = Enum.Parse(spType.FieldType, "SoundEffect");
+        Detour(create, M(nameof(CreateSound)));
+    }
+
+    static void CreateSound(object profile) {
+        int id = (int)spSoundID!.GetValue(profile)!;
+        if (id > 0) {
+            uint h = (uint)id;
+            object so = slSoloud!.GetValue(null)!;
+            int Int(MethodInfo m) => Convert.ToInt32(m.Invoke(so, new object[] { h }));
+            if (Int(slValid!) != 0) {
+                bool ringing = spType!.GetValue(profile)!.Equals(effectType) && Int(slGetPause!) == 0 && Int(slLooping!) == 0;
+                // started a frame or two ago: the same sound asked for twice (issue 53), see SoloudStart
+                bool soon = slStartFrame.TryGetValue(h, out long f0) && Core.Clock.Frame - f0 <= RestartMinFrames;
+                if (!ringing || soon) return;
+            }
+            spSoundID.SetValue(profile, 0);
+        }
+        int made = (int)sdCreate!.Invoke(sdInstance!.GetValue(null), new[] { spBankID!.GetValue(profile) })!;
+        if (made > 0) spSoundID.SetValue(profile, made);
     }
 
     static int SoloudStart(object self, int soundID, int offsetTimeMSec) {
@@ -154,8 +204,8 @@ public static class Compat {
         uint h = (uint)soundID;
         // started before: a voice is made paused (SdSoundSystem_CreateSound) and unpaused here
         bool again = Int(slValid!, h) != 0 && Int(slGetPause!, h) == 0;
-        // as Memoria: the other voices of this sound that have only just started stop; with two or
-        // more playing, the one furthest along fades out
+        // as Memoria: the other voices of this sound that have only just started stop. Memoria fades
+        // out the one furthest along with two playing; that cut a bell's first, loudest rings (issue 86)
         var others = new System.Collections.Generic.List<uint>();
         foreach (System.Collections.DictionaryEntry e in sounds) {
             uint k = Convert.ToUInt32(e.Key);
@@ -170,7 +220,7 @@ public static class Compat {
             playing++;
             if (time > oldestTime) { oldest = k; oldestTime = time; }
         }
-        if (playing >= 2) {
+        if (playing >= MaxSameEffect) {
             slFade!.Invoke(so, new object[] { oldest, 0f, 0.1 });
             slSchedStop!.Invoke(so, new object[] { oldest, 0.1 });
         }
@@ -193,6 +243,7 @@ public static class Compat {
 
     static readonly bool traceSfx = Environment.GetEnvironmentVariable("FF9_TRACE_SFX") != null;
     static readonly System.Collections.Generic.Dictionary<uint, long> slStartFrame = new();
+    const int MaxSameEffect = 8;
     static readonly int RestartMinFrames =
         int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_SFX_RESTART_FRAMES"), out int n) ? n : 2;
 

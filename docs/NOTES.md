@@ -1509,3 +1509,16 @@ The swirl stayed black. Three things, all needed:
   the desert at Cleyra are weather 0 (daylight), next to Treno weather 1, closer weather 2.
 - FF9_TEST_WORLD=x,z/x,z/...[:frames[:scenario]] (files/env.txt, with test_load 1:2) puts the player at each
   place and logs the weather. A scenario also moves the launcher's miss_seen: put it back afterwards.
+
+## Effects played again ring over themselves (1.0.22, GitHub #86)
+- Gizamaluke's Grotto's bell (event scripts of 702-704) is sound 1314 (se070003, 1.53 s) played seven times,
+  0.2 s apart, volume 125 down to 26. Memoria made a voice per play until February 2026; its leak fix (#1354,
+  #1388) has SoundPlayer.StaticCreateSound keep the profile's voice while it exists, so each strike restarted
+  the one voice (our #48 restart; SaXAudio on the PC does the same) and only the faintest rang out.
+- Compat.CreateSound replaces StaticCreateSound: a one-shot SoundProfileType.SoundEffect still ringing gets a
+  new voice, unless it started within 2 frames (#53). Loops, music, voices and battle effects (Sfx) keep one.
+  SoloudStart fades the oldest of the same sound at 8 voices (Memoria: 2, which cut the first, loudest ring).
+- FF9_TEST_SOUNDS=id:frames:vol,vol,... (files/env.txt, with test_load 1:1) plays an effect as a field script
+  does; FF9_TEST_NO_EFFECT_VOICES=1 is the old way. Thor, 1314:12:125,95,75,55,45,35,26: one voice sought
+  back six times before, seven voices each played to 1.5 s after. Blk Mag still opens with one select sound.
+- The Lindblum hideout's looping sounds (1595, 1610) are hums, not bells: the reporter's bell there not found.

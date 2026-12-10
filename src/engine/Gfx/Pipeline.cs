@@ -18,8 +18,12 @@ public sealed class GpuProgram {
     public int VcCount, PcCount;
     public SubProgram? Vp, Fp;
     public FixedFunction? FF;
-    public readonly List<(int loc, int unit, string name)> Samplers = new();
+    public readonly List<(int loc, int unit, string name, int id)> Samplers = new();
     public bool Failed;
+    public float[]? SentV, SentP;       // the constants it holds
+    readonly Dictionary<string, int> locs = new();
+    /// A uniform's place, asked of GL once.
+    public int Loc(string name) { if (!locs.TryGetValue(name, out int l)) locs[name] = l = GL.UniformLocation(Id, name); return l; }
 }
 
 public static class Pipeline {
@@ -88,12 +92,12 @@ public static class Pipeline {
             if (fp != null) {
                 foreach (var (reg, name, dim) in fp.Textures) {
                     int loc = GL.UniformLocation(p, "s" + reg);
-                    if (loc >= 0) { GL.glUniform1i(loc, reg); gp.Samplers.Add((loc, reg, name)); }
+                    if (loc >= 0) { GL.glUniform1i(loc, reg); gp.Samplers.Add((loc, reg, name, PropIds.Id(name))); }
                 }
             } else if (pass.FF != null) {
                 for (int i = 0; i < pass.FF.Stages.Count; i++) {
                     int loc = GL.UniformLocation(p, "s" + i);
-                    if (loc >= 0) { GL.glUniform1i(loc, i); gp.Samplers.Add((loc, i, pass.FF.Stages[i].tex)); }
+                    if (loc >= 0) { GL.glUniform1i(loc, i); gp.Samplers.Add((loc, i, pass.FF.Stages[i].tex, PropIds.Id(pass.FF.Stages[i].tex))); }
                 }
             }
         } catch (Exception e) {
@@ -136,9 +140,30 @@ public static class Pipeline {
 
     sealed class DrawCtx {
         public NMaterial? Mat;
+        public NShader? Sh;         // Mat's
         public NMaterialBlock? Block;
-        public Matrix4x4 M, V, P;
+        public Matrix4x4 V, P;
+        Matrix4x4 m, mv, mvp;
+        bool hasMv, hasMvp;
+        public Matrix4x4 M { get => m; set { m = value; hasMv = hasMvp = false; } }
+        public Matrix4x4 MV { get { if (!hasMv) { mv = Core.M.Mul(V, m); hasMv = true; } return mv; } }
+        public Matrix4x4 MVP { get { if (!hasMvp) { mvp = Core.M.Mul(P, MV); hasMvp = true; } return mvp; } }
     }
+
+    /// A shader constant with its name looked up once: draws went through a dozen string
+    /// comparisons and hashes for each (GitHub #91: 780 draws in the first room).
+    public sealed class ConstInfo {
+        public bool Matrix, MaybeBuiltin;
+        public int Reg, Rows, Id, MatrixCode;
+        public string Name = "";
+        public int StId, TexelId;       // "_MainTex_ST", "_MainTex_TexelSize": the texture's id
+        public int Stamp;               // the camera's draw loop Cached is from
+        public Vector4 Cached;
+    }
+
+    // While a camera's draws run no script does, so a built-in value (the time, the fog...) is
+    // worked out once for all of them. 0 outside.
+    static int drawStamp, stamps;
 
     static Vector4 Builtin(string name, DrawCtx c, out bool found) {
         found = true;
@@ -184,26 +209,29 @@ public static class Pipeline {
         return default;
     }
 
-    static bool MatrixFor(string name, DrawCtx c, out Matrix4x4 m) {
-        switch (name) {
-            case "glstate_matrix_mvp": m = M.Mul(c.P, M.Mul(c.V, c.M)); return true;
-            case "glstate_matrix_modelview0": m = M.Mul(c.V, c.M); return true;
-            case "glstate_matrix_projection": m = c.P; return true;
-            case "glstate_matrix_invtrans_modelview0": m = Transpose(M.Inverse(M.Mul(c.V, c.M))); return true;
-            case "glstate_matrix_transpose_modelview0": m = Transpose(M.Mul(c.V, c.M)); return true;
-            case "_Object2World": m = c.M; return true;
-            case "_World2Object": m = M.Inverse(c.M); return true;
-            case "unity_MatrixV": m = c.V; return true;
-            case "unity_MatrixVP": m = M.Mul(c.P, c.V); return true;
-            case "glstate_matrix_texture0": case "glstate_matrix_texture1": case "glstate_matrix_texture2": case "glstate_matrix_texture3":
-                m = M.Identity; return true;
+    static readonly string[] matrixNames = {
+        "", "glstate_matrix_mvp", "glstate_matrix_modelview0", "glstate_matrix_projection", "glstate_matrix_invtrans_modelview0",
+        "glstate_matrix_transpose_modelview0", "_Object2World", "_World2Object", "unity_MatrixV", "unity_MatrixVP",
+        "glstate_matrix_texture0", "glstate_matrix_texture1", "glstate_matrix_texture2", "glstate_matrix_texture3" };
+
+    static void MatrixFor(ConstInfo k, DrawCtx c, out Matrix4x4 m) {
+        switch (k.MatrixCode) {
+            case 1: m = c.MVP; return;
+            case 2: m = c.MV; return;
+            case 3: m = c.P; return;
+            case 4: m = Transpose(M.Inverse(c.MV)); return;
+            case 5: m = Transpose(c.MV); return;
+            case 6: m = c.M; return;
+            case 7: m = M.Inverse(c.M); return;
+            case 8: m = c.V; return;
+            case 9: m = M.Mul(c.P, c.V); return;
+            case >= 10: m = M.Identity; return;
         }
-        if (c.Block != null && c.Block.Matrices.TryGetValue(PropIds.Id(name), out m)) return true;
-        if (c.Mat?.Shader is { } msh && !msh.Properties.ContainsKey(name) && Globals.Matrices.TryGetValue(PropIds.Id(name), out m)) return true;
-        if (c.Mat != null && c.Mat.Matrices.TryGetValue(PropIds.Id(name), out m)) return true;
-        if (Globals.Matrices.TryGetValue(PropIds.Id(name), out m)) return true;
+        if (c.Block != null && c.Block.Matrices.TryGetValue(k.Id, out m)) return;
+        if (c.Sh != null && !c.Sh.HasProperty(k.Id) && Globals.Matrices.TryGetValue(k.Id, out m)) return;
+        if (c.Mat != null && c.Mat.Matrices.TryGetValue(k.Id, out m)) return;
+        if (Globals.Matrices.TryGetValue(k.Id, out m)) return;
         m = M.Identity;
-        return false;
     }
 
     static Matrix4x4 Transpose(Matrix4x4 a) {
@@ -212,30 +240,29 @@ public static class Pipeline {
         return r;
     }
 
-    static Vector4 VectorFor(string name, DrawCtx c) => VectorFor(name, PropIds.Id(name), true, c);
-
-    static Vector4 VectorFor(string name, int id, bool maybeBuiltin, DrawCtx c) {
-        if (maybeBuiltin) {
-            var b = Builtin(name, c, out bool found);
-            if (found) return b;
+    static Vector4 VectorFor(ConstInfo k, DrawCtx c) {
+        if (k.MaybeBuiltin) {
+            if (drawStamp != 0 && k.Stamp == drawStamp) return k.Cached;
+            var b = Builtin(k.Name, c, out bool found);
+            if (found) { k.Cached = b; k.Stamp = drawStamp; return b; }
         }
+        int id = k.Id;
         // materials read before their shader was parsed get the Properties defaults on first use
         if (c.Mat != null && !c.Mat.DefaultsApplied) c.Mat.ApplyShaderDefaults();
         if (c.Block != null && c.Block.Vectors.TryGetValue(id, out var bv)) return bv;
         // a value the shader doesn't declare in Properties comes from the globals (Shader.SetGlobal*)
         // when one is set: a material's saved copy is stale (the field fades read their colours so)
-        if (c.Mat?.Shader is { } msh && !msh.Properties.ContainsKey(name) && Globals.Vectors.TryGetValue(id, out var gv0)) return gv0;
+        if (c.Sh != null && !c.Sh.HasProperty(id) && Globals.Vectors.TryGetValue(id, out var gv0)) return gv0;
         if (c.Mat != null) {
             if (c.Mat.Vectors.TryGetValue(id, out var mv)) return mv;
             if (c.Mat.Floats.TryGetValue(id, out var mf)) return new Vector4(mf, mf, mf, mf);
         }
-        if (name.EndsWith("_ST")) {
-            int tid = PropIds.Id(name[..^3]);
-            if (c.Mat != null && c.Mat.TexST.TryGetValue(tid, out var st)) return st;
+        if (k.StId != 0) {
+            if (c.Mat != null && c.Mat.TexST.TryGetValue(k.StId, out var st)) return st;
             return new Vector4(1, 1, 0, 0);
         }
-        if (name.EndsWith("_TexelSize")) {
-            var tex = TextureFor(name[..^10], c);
+        if (k.TexelId != 0) {
+            var tex = TextureFor(k.TexelId, c);
             if (tex != null) return new Vector4(1f / tex.Width, 1f / tex.Height, tex.Width, tex.Height);
             return new Vector4(1, 1, 1, 1);
         }
@@ -243,43 +270,42 @@ public static class Pipeline {
         return default;
     }
 
-    static NTexture? TextureFor(string name, DrawCtx c) {
-        int id = PropIds.Id(name);
+    static NTexture? TextureFor(int id, DrawCtx c) {
         Texture? t = null;
         if (c.Block != null && c.Block.Textures.TryGetValue(id, out var bt)) t = bt;
         else if (c.Mat != null && c.Mat.Textures.TryGetValue(id, out var mt)) t = mt;
         else if (Globals.Textures.TryGetValue(id, out var gt)) t = gt;
-        var n = Textures.OfOrNull(t);
-        return n;
+        return Textures.OfOrNull(t);
+    }
+
+    static ConstInfo[] Infos(SubProgram sp) {
+        var l = new ConstInfo[sp.Consts.Count];
+        for (int i = 0; i < l.Length; i++) {
+            var (kind, reg, n, rows) = sp.Consts[i];
+            var k = l[i] = new ConstInfo { Matrix = kind == "Matrix", Reg = reg, Rows = rows, Name = n, Id = PropIds.Id(n) };
+            k.MatrixCode = Math.Max(0, Array.IndexOf(matrixNames, n));
+            try { Builtin(n, new DrawCtx(), out k.MaybeBuiltin); } catch { k.MaybeBuiltin = true; }    // a name the built-in table knows
+            if (n.EndsWith("_ST", StringComparison.Ordinal)) k.StId = PropIds.Id(n[..^3]);
+            else if (n.EndsWith("_TexelSize", StringComparison.Ordinal)) k.TexelId = PropIds.Id(n[..^10]);
+        }
+        return l;
     }
 
     [ThreadStatic] public static bool LogConsts;
     static unsafe void FillConsts(SubProgram sp, float[] buf, int count, DrawCtx c) {
         Array.Clear(buf, 0, count * 4);
-        if (sp.ConstIds == null) {
-            var ids = new int[sp.Consts.Count];
-            var bi = new bool[sp.Consts.Count];
-            for (int i = 0; i < ids.Length; i++) {
-                string n = sp.Consts[i].name;
-                ids[i] = PropIds.Id(n);
-                try { Builtin(n, new DrawCtx(), out bi[i]); } catch { bi[i] = true; }    // a name the built-in table knows
-            }
-            sp.ConstMaybeBuiltin = bi;
-            sp.ConstIds = ids;
-        }
-        int ci = -1;
-        foreach (var (kind, reg, name, rows) in sp.Consts) {
-            ci++;
-            if (kind == "Matrix") {
-                MatrixFor(name, c, out var m);
-                for (int r = 0; r < rows && reg + r < count; r++) {
-                    int o = (reg + r) * 4;
-                    buf[o] = m[r, 0]; buf[o + 1] = m[r, 1]; buf[o + 2] = m[r, 2]; buf[o + 3] = m[r, 3];
+        foreach (var k in sp.Infos ??= Infos(sp)) {
+            if (k.Matrix) {
+                MatrixFor(k, c, out var mm);
+                float* m = (float*)&mm;     // column by column
+                for (int r = 0; r < k.Rows && k.Reg + r < count; r++) {
+                    int o = (k.Reg + r) * 4;
+                    buf[o] = m[r]; buf[o + 1] = m[r + 4]; buf[o + 2] = m[r + 8]; buf[o + 3] = m[r + 12];
                 }
-            } else if (reg < count) {
-                var v = VectorFor(name, sp.ConstIds[ci], sp.ConstMaybeBuiltin![ci], c);
-                if (LogConsts) Log.Info($"    const {kind} c{reg} {name} = {v}");
-                int o = reg * 4;
+            } else if (k.Reg < count) {
+                var v = VectorFor(k, c);
+                if (LogConsts) Log.Info($"    const c{k.Reg} {k.Name} = {v}");
+                int o = k.Reg * 4;
                 buf[o] = v.x; buf[o + 1] = v.y; buf[o + 2] = v.z; buf[o + 3] = v.w;
             }
         }
@@ -308,60 +334,93 @@ public static class Pipeline {
     // the GL state last set by ApplyState, so unchanged state is not sent again; Reset() whenever
     // other code may have touched GL (each camera's draw loop starts with it)
     static class Shadow {
-        public static int Cull, DepthMask, DepthFunc, Blend, Sc, Dc, Sa, Da, Op, Mask, Offset, Stencil, Program;
+        public static int Cull, DepthMask, DepthFunc, Blend, Sc, Dc, Sa, Da, Op, Mask, Offset, Stencil, Program, Unit;
+        public static readonly uint[] Tex = new uint[16];       // per unit, uint.MaxValue: not known
         public static float OffF, OffU;
-        public static void Reset() { Cull = DepthMask = DepthFunc = Blend = Sc = Dc = Sa = Da = Op = Mask = Offset = Stencil = Program = -1; }
+        public static void Reset() { Cull = DepthMask = DepthFunc = Blend = Sc = Dc = Sa = Da = Op = Mask = Offset = Stencil = Program = Unit = -1; Array.Fill(Tex, uint.MaxValue); }
     }
 
-    static void ApplyState(PassState s, NMaterial? m) {
+    static GlState ResolveState(PassState s, NMaterial? m) {
+        var g = new GlState();
         string cull = s.Cull.Resolve(m);
-        int cullV = Is(cull, "off") || cull == "0" ? 0 : Is(cull, "front") || cull == "1" ? 1 : 2;
-        if (cullV != Shadow.Cull) {
-            if (cullV == 0) GL.glDisable(GL.CULL_FACE);
-            else { GL.glEnable(GL.CULL_FACE); GL.glCullFace(cullV == 1 ? GL.FRONT : GL.BACK); }
-            if (Shadow.Cull == -1) GL.glFrontFace(GL.CW);
-            Shadow.Cull = cullV;
-        }
+        g.Cull = Is(cull, "off") || cull == "0" ? 0 : Is(cull, "front") || cull == "1" ? 1 : 2;
         string zw = s.ZWrite.Resolve(m);
-        int zwV = Is(zw, "off") || zw == "0" ? 0 : 1;
-        if (zwV != Shadow.DepthMask) { GL.glDepthMask((byte)zwV); Shadow.DepthMask = zwV; }
-        int zf = (int)CompareFunc(s.ZTest.Resolve(m));
-        if (zf != Shadow.DepthFunc) {
-            if (Shadow.DepthFunc == -1) GL.glEnable(GL.DEPTH_TEST);
-            GL.glDepthFunc((uint)zf);
-            Shadow.DepthFunc = zf;
-        }
-        int blendOn = 0, sc = 0, dc = 0, sa = 0, da = 0, op = 0;
+        g.DepthMask = Is(zw, "off") || zw == "0" ? 0 : 1;
+        g.DepthFunc = (int)CompareFunc(s.ZTest.Resolve(m));
         if (s.Blend != null) {
-            sc = (int)BlendFactor(s.Blend[0].Resolve(m)); dc = (int)BlendFactor(s.Blend[1].Resolve(m));
-            sa = s.Blend.Length > 2 ? (int)BlendFactor(s.Blend[2].Resolve(m)) : sc; da = s.Blend.Length > 2 ? (int)BlendFactor(s.Blend[3].Resolve(m)) : dc;
-            blendOn = sc == GL.ONE && dc == GL.ZERO && sa == GL.ONE && da == GL.ZERO ? 0 : 1;
+            g.Sc = (int)BlendFactor(s.Blend[0].Resolve(m)); g.Dc = (int)BlendFactor(s.Blend[1].Resolve(m));
+            g.Sa = s.Blend.Length > 2 ? (int)BlendFactor(s.Blend[2].Resolve(m)) : g.Sc; g.Da = s.Blend.Length > 2 ? (int)BlendFactor(s.Blend[3].Resolve(m)) : g.Dc;
+            g.Blend = g.Sc == GL.ONE && g.Dc == GL.ZERO && g.Sa == GL.ONE && g.Da == GL.ZERO ? 0 : 1;
             string bo = s.BlendOp.Resolve(m);
-            op = (int)(Is(bo, "sub") || bo == "1" ? GL.FUNC_SUBTRACT : Is(bo, "revsub") || bo == "2" ? GL.FUNC_REVERSE_SUBTRACT : Is(bo, "min") || bo == "3" ? GL.MIN : Is(bo, "max") || bo == "4" ? GL.MAX : GL.FUNC_ADD);
+            g.Op = (int)(Is(bo, "sub") || bo == "1" ? GL.FUNC_SUBTRACT : Is(bo, "revsub") || bo == "2" ? GL.FUNC_REVERSE_SUBTRACT : Is(bo, "min") || bo == "3" ? GL.MIN : Is(bo, "max") || bo == "4" ? GL.MAX : GL.FUNC_ADD);
         }
-        if (blendOn != Shadow.Blend) { if (blendOn == 0) GL.glDisable(GL.BLEND); else GL.glEnable(GL.BLEND); Shadow.Blend = blendOn; }
-        if (blendOn == 1 && (sc != Shadow.Sc || dc != Shadow.Dc || sa != Shadow.Sa || da != Shadow.Da)) {
-            GL.glBlendFuncSeparate((uint)sc, (uint)dc, (uint)sa, (uint)da);
-            Shadow.Sc = sc; Shadow.Dc = dc; Shadow.Sa = sa; Shadow.Da = da;
-        }
-        if (blendOn == 1 && op != Shadow.Op) { GL.glBlendEquationSeparate((uint)op, (uint)op); Shadow.Op = op; }
         string cm = s.ColorMask;
-        int mask = cm == "0" ? 0 : (cm.Contains('R') || cm.Contains('r') ? 1 : 0) | (cm.Contains('G') || cm.Contains('g') ? 2 : 0) | (cm.Contains('B') || cm.Contains('b') ? 4 : 0) | (cm.Contains('A') || cm.Contains('a') ? 8 : 0);
-        if (mask != Shadow.Mask) { GL.glColorMask((byte)(mask & 1), (byte)(mask >> 1 & 1), (byte)(mask >> 2 & 1), (byte)(mask >> 3 & 1)); Shadow.Mask = mask; }
-        int off = s.HasOffset ? 1 : 0;
-        if (off != Shadow.Offset || (off == 1 && (s.OffsetFactor != Shadow.OffF || s.OffsetUnits != Shadow.OffU))) {
-            if (off == 1) { GL.glEnable(GL.POLYGON_OFFSET_FILL); GL.glPolygonOffset(s.OffsetFactor, s.OffsetUnits); }
-            else GL.glDisable(GL.POLYGON_OFFSET_FILL);
-            Shadow.Offset = off; Shadow.OffF = s.OffsetFactor; Shadow.OffU = s.OffsetUnits;
+        g.Mask = cm == "0" ? 0 : (cm.Contains('R') || cm.Contains('r') ? 1 : 0) | (cm.Contains('G') || cm.Contains('g') ? 2 : 0) | (cm.Contains('B') || cm.Contains('b') ? 4 : 0) | (cm.Contains('A') || cm.Contains('a') ? 8 : 0);
+        g.Offset = s.HasOffset ? 1 : 0; g.OffF = s.OffsetFactor; g.OffU = s.OffsetUnits;
+        g.Stencil = s.StencilEnabled;
+        if (g.Stencil) {
+            g.StRef = (int)float.Parse(s.StencilRef.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
+            g.StRead = (uint)float.Parse(s.StencilReadMask.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
+            g.StWrite = (uint)float.Parse(s.StencilWriteMask.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
+            g.StFunc = CompareFunc(s.StencilComp.Resolve(m));
+            g.StFail = StencilOp(s.StencilFail.Resolve(m)); g.StZFail = StencilOp(s.StencilZFail.Resolve(m)); g.StPass = StencilOp(s.StencilPass.Resolve(m));
         }
-        if (s.StencilEnabled) {
+        return g;
+    }
+
+    static float PropValue(NMaterial? m, int id) => m?.GetFloat(id) ?? Globals.Float(id);
+
+    /// A pass's state for a material: worked out again only when a property it hangs on has changed.
+    static GlState StateFor(PassState s, NMaterial? m, Variant v) {
+        if (s.UsedProps == null) {
+            var l = new List<int>();
+            foreach (var sv in new[] { s.Cull, s.ZWrite, s.ZTest, s.BlendOp, s.StencilRef, s.StencilComp, s.StencilPass, s.StencilFail, s.StencilZFail, s.StencilReadMask, s.StencilWriteMask }.Concat(s.Blend ?? Array.Empty<StateValue>()))
+                if (sv.Prop != null) l.Add(PropIds.Id(sv.Prop));
+            s.UsedProps = l.Distinct().ToArray();
+        }
+        var used = s.UsedProps;
+        if (used.Length == 0) return s.Fixed ??= ResolveState(s, null);
+        bool same = v.State != null;
+        v.PropVals ??= new float[used.Length];
+        for (int i = 0; i < used.Length; i++) {
+            float f = PropValue(m, used[i]);
+            if (f != v.PropVals[i]) { v.PropVals[i] = f; same = false; }
+        }
+        if (!same) v.State = ResolveState(s, m);
+        return v.State!;
+    }
+
+    static void ApplyState(GlState s) {
+        if (s.Cull != Shadow.Cull) {
+            if (s.Cull == 0) GL.glDisable(GL.CULL_FACE);
+            else { GL.glEnable(GL.CULL_FACE); GL.glCullFace(s.Cull == 1 ? GL.FRONT : GL.BACK); }
+            if (Shadow.Cull == -1) GL.glFrontFace(GL.CW);
+            Shadow.Cull = s.Cull;
+        }
+        if (s.DepthMask != Shadow.DepthMask) { GL.glDepthMask((byte)s.DepthMask); Shadow.DepthMask = s.DepthMask; }
+        if (s.DepthFunc != Shadow.DepthFunc) {
+            if (Shadow.DepthFunc == -1) GL.glEnable(GL.DEPTH_TEST);
+            GL.glDepthFunc((uint)s.DepthFunc);
+            Shadow.DepthFunc = s.DepthFunc;
+        }
+        if (s.Blend != Shadow.Blend) { if (s.Blend == 0) GL.glDisable(GL.BLEND); else GL.glEnable(GL.BLEND); Shadow.Blend = s.Blend; }
+        if (s.Blend == 1 && (s.Sc != Shadow.Sc || s.Dc != Shadow.Dc || s.Sa != Shadow.Sa || s.Da != Shadow.Da)) {
+            GL.glBlendFuncSeparate((uint)s.Sc, (uint)s.Dc, (uint)s.Sa, (uint)s.Da);
+            Shadow.Sc = s.Sc; Shadow.Dc = s.Dc; Shadow.Sa = s.Sa; Shadow.Da = s.Da;
+        }
+        if (s.Blend == 1 && s.Op != Shadow.Op) { GL.glBlendEquationSeparate((uint)s.Op, (uint)s.Op); Shadow.Op = s.Op; }
+        int mask = s.Mask;
+        if (mask != Shadow.Mask) { GL.glColorMask((byte)(mask & 1), (byte)(mask >> 1 & 1), (byte)(mask >> 2 & 1), (byte)(mask >> 3 & 1)); Shadow.Mask = mask; }
+        if (s.Offset != Shadow.Offset || (s.Offset == 1 && (s.OffF != Shadow.OffF || s.OffU != Shadow.OffU))) {
+            if (s.Offset == 1) { GL.glEnable(GL.POLYGON_OFFSET_FILL); GL.glPolygonOffset(s.OffF, s.OffU); }
+            else GL.glDisable(GL.POLYGON_OFFSET_FILL);
+            Shadow.Offset = s.Offset; Shadow.OffF = s.OffF; Shadow.OffU = s.OffU;
+        }
+        if (s.Stencil) {
             GL.glEnable(GL.STENCIL_TEST);
-            int rf = (int)float.Parse(s.StencilRef.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
-            uint rm = (uint)float.Parse(s.StencilReadMask.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
-            uint wm = (uint)float.Parse(s.StencilWriteMask.Resolve(m), System.Globalization.CultureInfo.InvariantCulture);
-            GL.glStencilFunc(CompareFunc(s.StencilComp.Resolve(m)), rf, rm);
-            GL.glStencilOp(StencilOp(s.StencilFail.Resolve(m)), StencilOp(s.StencilZFail.Resolve(m)), StencilOp(s.StencilPass.Resolve(m)));
-            GL.glStencilMask(wm);
+            GL.glStencilFunc(s.StFunc, s.StRef, s.StRead);
+            GL.glStencilOp(s.StFail, s.StZFail, s.StPass);
+            GL.glStencilMask(s.StWrite);
             Shadow.Stencil = 1;
         } else if (Shadow.Stencil != 0) { GL.glDisable(GL.STENCIL_TEST); Shadow.Stencil = 0; }
     }
@@ -373,6 +432,11 @@ public static class Pipeline {
     }
 
     static bool PassRuns(ShaderPass p) {
+        if (p.Runs < 0) p.Runs = Runs(p) ? 1 : 0;
+        return p.Runs == 1;
+    }
+
+    static bool Runs(ShaderPass p) {
         if (p.IsGrabPass) return false;
         if (!p.Tags.TryGetValue("LightMode", out var lm)) return true;
         return lm.ToLowerInvariant() switch {
@@ -382,57 +446,66 @@ public static class Pipeline {
     }
 
     /// Binds a pass's program, state, textures and constants. Returns false when it can't draw.
-    // the variant chosen for a pass and material, kept while their keywords stay the same
-    sealed class Variant { public SubProgram? Vp, Fp; public int Sig = int.MinValue; }
-    static readonly Dictionary<(ShaderPass, NMaterial?), Variant> variants = new();
-
-    /// Drops the variants of materials that are gone (destroyed or unloaded): the table held every
-    /// material ever drawn, and with them their textures.
-    public static int ForgetDeadMaterials() {
-        var dead = variants.Keys.Where(k => k.Item2 is { Gone: true }).ToList();
-        foreach (var k in dead) variants.Remove(k);
-        if (passMat is { Gone: true }) passMat = null;
-        return dead.Count;
+    // the variant chosen for a pass and material, kept while their keywords stay the same (in the
+    // material, so it goes with it), with its program and render state
+    public sealed class Variant {
+        public SubProgram? Vp, Fp;
+        public int Sig = int.MinValue;
+        public GpuProgram Program = null!;
+        public GlState? State;
+        public float[]? PropVals;
     }
+    static readonly Dictionary<ShaderPass, Variant> noMaterial = new(ReferenceEqualityComparer.Instance);
 
-    static int KeywordSig(NMaterial? m) {
-        int h = Globals.Keywords.Count * 7919;
-        foreach (var k in Globals.Keywords) h ^= k.GetHashCode();
-        if (m != null) { h += m.Keywords.Count * 104729; foreach (var k in m.Keywords) h ^= k.GetHashCode() * 31; }
-        return h;
-    }
+    /// The pass set last (Material.SetPass) lets go of a material that is gone.
+    public static void ForgetDeadMaterials() { if (passMat is { Gone: true }) passMat = null; }
 
     static unsafe bool BindPass(NMaterial? mat, NShader sh, ShaderPass pass, DrawCtx ctx) {
-        int sig = KeywordSig(mat);
-        if (!variants.TryGetValue((pass, mat), out var vr)) variants[(pass, mat)] = vr = new Variant();
-        if (vr.Sig != sig) {
+        int sig = Globals.Keywords.Sig * 31 + (mat?.Keywords.Sig ?? 0);
+        var kept = mat?.Variants ?? noMaterial;
+        if (!kept.TryGetValue(pass, out var vr)) kept[pass] = vr = new Variant();
+        var state = pass.State;
+        if (vr.Sig != sig || vr.Program == null) {
             var kw = ActiveKeywords(mat);
             vr.Vp = pass.Vp.Count > 0 ? Shaders.Choose(pass.Vp, kw) : null;
             vr.Fp = pass.Fp.Count > 0 ? Shaders.Choose(pass.Fp, kw) : null;
+            string? alpha = state.AlphaTestFunc;
+            if (alpha != null && alpha.ToLowerInvariant() == "always") alpha = null;
+            vr.Program = GetProgram(pass, vr.Vp, vr.Fp, alpha);
             vr.Sig = sig;
         }
         var vp = vr.Vp;
         var fp = vr.Fp;
-        string? alpha = pass.State.AlphaTestFunc;
-        if (alpha != null && alpha.ToLowerInvariant() == "always") alpha = null;
-        var gp = GetProgram(pass, vp, fp, alpha);
+        var gp = vr.Program;
         if (gp.Failed || gp.Id == 0) return false;
+        ctx.Sh = mat?.Shader;
         if (Shadow.Program != (int)gp.Id) { GL.glUseProgram(gp.Id); Shadow.Program = (int)gp.Id; }
-        ApplyState(pass.State, mat);
+        ApplyState(StateFor(state, mat, vr));
         if (gp.AlphaRefLoc >= 0) {
-            float aref = float.TryParse(pass.State.AlphaTestRef.Resolve(mat), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ar) ? ar : 0;
+            float aref = state.AlphaTestRef.Prop is { } ap ? PropValue(mat, PropIds.Id(ap))
+                : state.AlphaRefConst ??= float.TryParse(state.AlphaTestRef.Const, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ar) ? ar : 0;
             Uniform1f(gp.AlphaRefLoc, aref);
         }
-        if (vp != null && gp.VcLoc >= 0) { FillConsts(vp, vbuf, gp.VcCount, ctx); fixed (float* p = vbuf) GL.glUniform4fv(gp.VcLoc, gp.VcCount, p); }
-        if (fp != null && gp.PcLoc >= 0) { FillConsts(fp, pbuf, gp.PcCount, ctx); fixed (float* p = pbuf) GL.glUniform4fv(gp.PcLoc, gp.PcCount, p); }
-        if (gp.FF != null) FixedFunctionGlsl.SetUniforms(gp, ctx.Mat, M.Mul(ctx.P, M.Mul(ctx.V, ctx.M)));
-        foreach (var (loc, unit, name) in gp.Samplers) {
-            GL.glActiveTexture(GL.TEXTURE0 + (uint)unit);
-            var tex = TextureFor(name, ctx) ?? (name == "_MainTex" || name.Length == 0 ? Textures.White : DefaultTexture(sh, name));
-            GL.glBindTexture(GL.TEXTURE_2D, tex.Bind());
+        if (vp != null && gp.VcLoc >= 0) { FillConsts(vp, vbuf, gp.VcCount, ctx); Send(gp.VcLoc, vbuf, gp.VcCount, ref gp.SentV); }
+        if (fp != null && gp.PcLoc >= 0) { FillConsts(fp, pbuf, gp.PcCount, ctx); Send(gp.PcLoc, pbuf, gp.PcCount, ref gp.SentP); }
+        if (gp.FF != null) FixedFunctionGlsl.SetUniforms(gp, ctx.Mat, ctx.MVP);
+        foreach (var (loc, unit, name, id) in gp.Samplers) {
+            var tex = TextureFor(id, ctx) ?? (name == "_MainTex" || name.Length == 0 ? Textures.White : DefaultTexture(sh, name));
+            if (Shadow.Unit != unit) { GL.glActiveTexture(GL.TEXTURE0 + (uint)unit); Shadow.Unit = unit; }
+            uint gl = tex.Bind(out bool touched);
+            if (touched || unit >= 16 || Shadow.Tex[unit] != gl) { GL.glBindTexture(GL.TEXTURE_2D, gl); if (unit < 16) Shadow.Tex[unit] = gl; }
         }
-        GL.glActiveTexture(GL.TEXTURE0);
+        if (Shadow.Unit != 0) { GL.glActiveTexture(GL.TEXTURE0); Shadow.Unit = 0; }
         return true;
+    }
+
+    /// The program in use keeps its constants: sent only when they differ from what it has.
+    static unsafe void Send(int loc, float[] buf, int count, ref float[]? sent) {
+        var now = buf.AsSpan(0, count * 4);
+        if (sent != null && System.Runtime.InteropServices.MemoryMarshal.AsBytes(now).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(sent.AsSpan()))) return;
+        sent ??= new float[count * 4];
+        now.CopyTo(sent);
+        fixed (float* p = buf) GL.glUniform4fv(loc, count, p);
     }
 
     static NTexture DefaultTexture(NShader sh, string name) {
@@ -449,50 +522,47 @@ public static class Pipeline {
     static void Uniform1f(int loc, float v) => glUniform1f(loc, v);
 
     // ---- camera rendering ----
+    static readonly List<DrawItem> itemPool = new(), items = new();     // kept from frame to frame
+    static int visibleLast;
+
     sealed class DrawItem { public NRenderer R = null!; public NMesh Mesh = null!; public int Sub; public NMaterial Mat = null!; public int Queue; public float Dist; public int Order; public int Seq; public Matrix4x4 Model; }
 
     // Field background layers at the same depth: the later one is drawn first, so the earlier one is
     // on top, as on the PSX (Cleyra's trunk drew its sky over the tree, GitHub #63).
     // FF9_TEST_LAYERTIES=1: in creation order, as before.
     static readonly bool OldLayerTies = Environment.GetEnvironmentVariable("FF9_TEST_LAYERTIES") == "1";
-    static bool FieldLayer(NMaterial m) => !OldLayerTies && m.Shader?.Name is { } n && n.StartsWith("PSX/FieldMap_Abr", StringComparison.Ordinal);
+    static bool FieldLayer(NMaterial m) => !OldLayerTies && m.Shader is { IsFieldLayer: true };
 
     static readonly int SkipQueue = int.TryParse(Environment.GetEnvironmentVariable("FF9_SKIP_Q"), out var sq) ? sq : -1;
     static readonly int OnlyQueue = int.TryParse(Environment.GetEnvironmentVariable("FF9_ONLY_Q"), out var oq) ? oq : -1;
     static readonly string? SkipShader = Environment.GetEnvironmentVariable("FF9_SKIP_SHADER");
     static readonly string? SkipCamera = Environment.GetEnvironmentVariable("FF9_SKIP_CAMERA");   // "Name@depth" substring
     public static readonly bool DumpGlsl = Environment.GetEnvironmentVariable("FF9_DUMP_GLSL") != null;
-    public static readonly int DrawLogFrame = int.TryParse(Environment.GetEnvironmentVariable("FF9_DRAWLOG"), out var f) ? f : -1;
+    public static readonly int DrawLogFrame = int.TryParse(Environment.GetEnvironmentVariable("FF9_DRAWLOG") ?? Environment.GetEnvironmentVariable("FF9_TRACE_DRAWLOG"), out var f) ? f : -1;
 
     static readonly bool NoCull = Environment.GetEnvironmentVariable("FF9_NO_CULL") != null;
     static int culled;
     public static int LastCulled;
 
-    /// All eight corners of the mesh's bounds outside one clip plane (in clip space: x < -w,
-    /// x > w, y < -w, y > w, z < -w (GL near), z > w (far)).
+    /// All of the mesh's bounds outside one clip plane (in clip space: x < -w, x > w, y < -w, y > w,
+    /// z < -w (GL near), z > w (far)): the corner furthest inside decides, the centre's distance plus
+    /// the extents' shares of it.
     static bool Outside(NMesh mesh, Matrix4x4 model, Matrix4x4 viewProj) {
         var b = mesh.Bounds;
-        if (b.size.x == 0 && b.size.y == 0 && b.size.z == 0) return false;
-        var mvp = M.Mul(viewProj, model);
-        Vector3 mn = b.min, mx = b.max;
-        int all = 0x3F;
-        for (int i = 0; i < 8; i++) {
-            float x = (i & 1) != 0 ? mx.x : mn.x, y = (i & 2) != 0 ? mx.y : mn.y, z = (i & 4) != 0 ? mx.z : mn.z;
-            float cx = mvp.m00 * x + mvp.m01 * y + mvp.m02 * z + mvp.m03;
-            float cy = mvp.m10 * x + mvp.m11 * y + mvp.m12 * z + mvp.m13;
-            float cz = mvp.m20 * x + mvp.m21 * y + mvp.m22 * z + mvp.m23;
-            float cw = mvp.m30 * x + mvp.m31 * y + mvp.m32 * z + mvp.m33;
-            int o = 0;
-            if (cx < -cw) o |= 1; if (cx > cw) o |= 2;
-            if (cy < -cw) o |= 4; if (cy > cw) o |= 8;
-            if (cz < -cw) o |= 16; if (cz > cw) o |= 32;
-            all &= o;
-            if (all == 0) return false;
-        }
-        return all != 0;
+        Vector3 c = b.center, e = b.extents;
+        if (e.x == 0 && e.y == 0 && e.z == 0) return false;
+        var m = M.Mul(viewProj, model);
+        float wx = m.m30, wy = m.m31, wz = m.m32, w = wx * c.x + wy * c.y + wz * c.z + m.m33;
+        static float Reach(float x, float y, float z, Vector3 e) => Math.Abs(x) * e.x + Math.Abs(y) * e.y + Math.Abs(z) * e.z;
+        float d = m.m00 * c.x + m.m01 * c.y + m.m02 * c.z + m.m03;
+        if (w + d + Reach(wx + m.m00, wy + m.m01, wz + m.m02, e) < 0 || w - d + Reach(wx - m.m00, wy - m.m01, wz - m.m02, e) < 0) return true;
+        d = m.m10 * c.x + m.m11 * c.y + m.m12 * c.z + m.m13;
+        if (w + d + Reach(wx + m.m10, wy + m.m11, wz + m.m12, e) < 0 || w - d + Reach(wx - m.m10, wy - m.m11, wz - m.m12, e) < 0) return true;
+        d = m.m20 * c.x + m.m21 * c.y + m.m22 * c.z + m.m23;
+        return w + d + Reach(wx + m.m20, wy + m.m21, wz + m.m22, e) < 0 || w - d + Reach(wx - m.m20, wy - m.m21, wz - m.m22, e) < 0;
     }
 
-    public static long ProfBind, ProfDraw, ProfGather;
+    public static long ProfBind, ProfDraw, ProfGather, ProfMesh;
     // DrawMeshNow (Material.SetPass + Graphics.DrawMeshNow, GL immediate mode): bind, mesh upload, draw, calls
     public static long ProfNowBind, ProfNowUpload, ProfNowDraw, ProfNowCalls, ProfNowVerts;
     static int epoch;
@@ -570,8 +640,8 @@ public static class Pipeline {
 
     static void SendToCamera(NCamera c, string message) {
         foreach (var comp in c.GameObject.Components.ToArray())
-            if (comp is NMonoBehaviour mb && mb.Enabled && mb.Managed != null) {
-                var mi = ScriptMethods.Find(mb.Managed.GetType(), message);
+            if (comp is NMonoBehaviour mb && mb.Enabled && mb.Managed != null && mb.Methods is { } ms) {
+                var mi = message switch { "OnPreCull" => ms.OnPreCull, "OnPreRender" => ms.OnPreRender, "OnPostRender" => ms.OnPostRender, _ => ScriptMethods.Find(mb.Managed.GetType(), message) };
                 if (mi != null) ScriptMethods.Call(mb, mi);
             }
     }
@@ -790,15 +860,16 @@ public static class Pipeline {
 
         long g0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var viewProj = M.Mul(Proj, View);
-        RendererComponents.All.RemoveAll(r => r.Managed == null || Registry.Get(r.Managed) != r);
+        if (epoch % 64 == 0) RendererComponents.All.RemoveAll(r => r.Managed == null || Registry.Get(r.Managed) != r);
         // the renderers this camera sees, then their scripts' OnWillRenderObject, as Unity calls it
         // before drawing them: NGUI's UIDrawCall sets a clipped panel's clip range and softness
         // there (without it the clip shaders got zeros and drew nothing)
-        var visible = new List<(NRenderer r, NMesh mesh, Matrix4x4 model)>();
+        var visible = new List<(NRenderer r, NMesh mesh, Matrix4x4 model)>(visibleLast);
+        NTransform.CacheEpoch = ++epoch == 0 ? ++epoch : epoch;
         foreach (var r in RendererComponents.All) {
             r.IsVisible = false;
-            if (!r.Enabled || r.IsAsset || !r.GameObject.ActiveInHierarchy) continue;
-            if ((cam.CullingMask & (1 << r.GameObject.Layer)) == 0) continue;
+            if (!r.Enabled || r.IsAsset || (cam.CullingMask & (1 << r.GameObject.Layer)) == 0) continue;
+            if (!r.GameObject.ActiveInHierarchy || r.Managed == null || Registry.Get(r.Managed) != r) continue;
             var mesh = r.DrawMesh;
             if (mesh == null || mesh.Vertices.Length == 0) continue;
             // off the camera's view: skipped, as Unity culls by bounds (the world map's blocks
@@ -809,12 +880,14 @@ public static class Pipeline {
             r.IsVisible = true;
             visible.Add((r, mesh, model));
         }
+        NTransform.CacheEpoch = 0;
         foreach (var (r, _, _) in visible)
             foreach (var comp in r.GameObject.Components)
                 if (comp is NMonoBehaviour mb && mb.Enabled && mb.Managed != null && mb.Methods?.OnWillRenderObject is { } will)
                     ScriptMethods.Call(mb, will);
         NTransform.CacheEpoch = ++epoch == 0 ? ++epoch : epoch;   // no script runs until the sort is done
-        var items = new List<DrawItem>();
+        visibleLast = visible.Count;
+        items.Clear();
         int seq = 0;
         foreach (var (r, mesh, model) in visible) {
             var pos = r.GameObject.Transform.Position;
@@ -823,7 +896,10 @@ public static class Pipeline {
                 var mat = i < r.Materials.Length ? Materials.Of(r.Materials[i]) : null;
                 if (mat == null) continue;
                 int sub = Math.Min(i, mesh.SubMeshes.Count - 1);
-                items.Add(new DrawItem { R = r, Mesh = mesh, Sub = sub, Mat = mat, Queue = mat.RenderQueue, Dist = -vpos.z, Order = r.SortingOrder, Seq = FieldLayer(mat) ? -seq++ : seq++, Model = model });
+                if (items.Count == itemPool.Count) itemPool.Add(new DrawItem());
+                var d = itemPool[items.Count];
+                d.R = r; d.Mesh = mesh; d.Sub = sub; d.Mat = mat; d.Queue = mat.RenderQueue; d.Dist = -vpos.z; d.Order = r.SortingOrder; d.Seq = FieldLayer(mat) ? -seq++ : seq++; d.Model = model;
+                items.Add(d);
             }
         }
         items.Sort((a, b) => {
@@ -835,15 +911,63 @@ public static class Pipeline {
             c = b.Dist.CompareTo(a.Dist);
             return c != 0 ? c : a.Seq.CompareTo(b.Seq);
         });
-        NTransform.CacheEpoch = 0;
         ProfGather += System.Diagnostics.Stopwatch.GetTimestamp() - g0;
         Shadow.Reset();
         var ctx = new DrawCtx { V = View, P = Proj };
+        if (++stamps == 0) ++stamps;
+        drawStamp = stamps;
+        try { DrawItems(cam, items, ctx); }
+        finally { drawStamp = 0; NTransform.CacheEpoch = 0; }
+        SendToCamera(cam, "OnPostRender");
+        Cameras.Current = null;
+        Camera = null;
+    }
+
+    // Without Moguri a field's background is hundreds of 16-pixel tiles, each a renderer of its own:
+    // 760 of the first room's 780 draws (GitHub #91). Tiles that follow each other with one material
+    // go as one draw, placed in the world here; their shaders take the position, colour and UV only.
+    // FF9_TEST_NOBATCH=1: each by itself, as before.
+    static readonly bool noBatch = Environment.GetEnvironmentVariable("FF9_TEST_NOBATCH") == "1";
+    static readonly List<NMesh> joinedMeshes = new();
+    static int meshesUsed;
+
+    static bool Tile(DrawItem it) => !noBatch && it.R is NMeshRenderer && it.R.Block == null && it.Mesh.Vertices.Length <= 16
+        && it.Mesh.SubMeshes.Count == 1 && it.Mesh.SubMeshes[0].Topology == MeshTopology.Triangles
+        && it.Mat.Shader is { IsFieldLayer: true, Supported: true } && SkipShader == null && OnlyQueue < 0 && it.Queue != SkipQueue;
+
+    static void DrawTiles(List<DrawItem> items, int from, int to, DrawCtx ctx) {
+        long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        NMesh.JoinStart();
+        for (int i = from; i < to; i++) NMesh.Join(items[i].Mesh, items[i].Model);
+        if (meshesUsed == joinedMeshes.Count) joinedMeshes.Add(new NMesh());
+        var mesh = joinedMeshes[meshesUsed++];
+        int count = mesh.JoinEnd();
+        long b0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        ProfMesh += b0 - m0;
+        ctx.Mat = items[from].Mat; ctx.Block = null; ctx.M = M.Identity;
+        var sh = ctx.Mat.Shader!;
+        foreach (var pass in sh.Passes) {
+            if (!PassRuns(pass) || !BindPass(ctx.Mat, sh, pass, ctx)) continue;
+            mesh.DrawJoined(count);
+            drawCount++;
+        }
+        ProfBind += System.Diagnostics.Stopwatch.GetTimestamp() - b0;
+    }
+
+    /// Draws a camera's sorted renderers; no script runs meanwhile.
+    static void DrawItems(NCamera cam, List<DrawItem> items, DrawCtx ctx) {
         bool log = DrawLogFrame == Clock.Frame;
         if (log && cam.Depth >= 2) foreach (var kv in Globals.Vectors) Log.Info($"  global {PropIds.Name(kv.Key)} = {kv.Value}");
         if (log && cam.Depth >= 2) foreach (var kv in Globals.Matrices) Log.Info($"  global matrix {PropIds.Name(kv.Key)} = {kv.Value.ToString().Replace("\n", " | ")}");
         if (log) Log.Info($"camera '{cam.GameObject.Name}' tag={cam.GameObject.Tag} enabled={cam.Enabled} depth={cam.Depth} mask={cam.CullingMask:x} ortho={cam.Orthographic} size={cam.OrthoSize} clear={cam.ClearFlags} bg={cam.Background} rect={cam.PixelRect} items={items.Count} near={cam.Near} far={cam.Far} fov={cam.Fov} customProj={cam.CustomProj != null} customView={cam.CustomView != null} pos={cam.GameObject.Transform.Position}");
-        foreach (var it in items) {
+        meshesUsed = 0;
+        for (int at = 0; at < items.Count; at++) {
+            var it = items[at];
+            if (!log && Tile(it)) {
+                int end = at + 1;
+                while (end < items.Count && ReferenceEquals(items[end].Mat, it.Mat) && Tile(items[end])) end++;
+                if (end - at > 1) { DrawTiles(items, at, end, ctx); at = end - 1; continue; }
+            }
             if (log) {
                 var mvp = M.Mul(Proj, M.Mul(View, it.R.DrawMatrix));
                 var v0 = it.Mesh.Vertices[0];
@@ -859,7 +983,9 @@ public static class Pipeline {
             if (SkipShader != null && sh.Name.Contains(SkipShader)) continue;
             if (OnlyQueue >= 0 && it.Queue != OnlyQueue) continue;
             if (it.Queue == SkipQueue) continue;
+            long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (it.R is NSkinnedMeshRenderer sk) sk.Skin(); else it.Mesh.Upload();
+            ProfMesh += System.Diagnostics.Stopwatch.GetTimestamp() - m0;
             ctx.Mat = it.Mat;
             ctx.Block = it.R.Block;
             ctx.M = it.R is NSkinnedMeshRenderer ? it.R.DrawMatrix : it.Model;   // skinning may change it
@@ -879,8 +1005,8 @@ public static class Pipeline {
                 it.Mesh.Draw(it.Sub);
                 ProfDraw += System.Diagnostics.Stopwatch.GetTimestamp() - b1;
                 drawCount++;
-                if (log && it.R is NSkinnedMeshRenderer skr && skr.SkinnedPositions is { Length: > 0 } sp)
-                    Log.Info($"    skinned v0={sp[0]} v1={sp[Math.Min(100, sp.Length - 1)]} bones={skr.Bones.Length} go={skr.GameObject.Transform.Position} scale={skr.GameObject.Transform.LossyScale}");
+                if (log && it.R is NSkinnedMeshRenderer skr)
+                    Log.Info($"    skinned v0={it.Mesh.SkinnedPosition(0)} v1={it.Mesh.SkinnedPosition(100)} bones={skr.Bones.Length} go={skr.GameObject.Transform.Position} scale={skr.GameObject.Transform.LossyScale}");
                 if (log) {
                     var tx = Textures.OfOrNull(it.Mat.Textures.GetValueOrDefault(PropIds.Id("_MainTex")));
                     Log.Info($"    drawn: glerr={GL.glGetError():x} tex gl={tx?.GlTex} {tx?.Width}x{tx?.Height} fmt={tx?.Format} mips={tx?.MipCount} px={(tx?.Pixels != null)} blend={(pass.State.Blend == null ? "off" : string.Join("/", pass.State.Blend.Select(b => b.Resolve(it.Mat))))} cmask={pass.State.ColorMask} zt={pass.State.ZTest.Const} alpha={pass.State.AlphaTestFunc}");
@@ -891,9 +1017,6 @@ public static class Pipeline {
                 }
             }
         }
-        SendToCamera(cam, "OnPostRender");
-        Cameras.Current = null;
-        Camera = null;
     }
 
     // ---- Material.SetPass + GL immediate mode / DrawMeshNow ----

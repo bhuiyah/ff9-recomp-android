@@ -1620,3 +1620,27 @@ The swirl stayed black. Three things, all needed:
   that an emptied place equals one the game left empty. On the Thor: a moved save loads (test_load 2:0), the game's
   Load screen agrees, and nothing changes while the game runs. test_load writes miss_seen: put it back after.
 - #91 (renderer option): the engine has one renderer, OpenGL ES 3, which is what FF7Recomp's option switches to.
+
+## Frozen at the logo after a resize (1.0.29, GitHub #93)
+- 1.0.27's ScreenShape asked for PersistenSingleton<UIManager>.Instance when the window changed shape. In the first
+  seconds (scenes 0 and 1) there is none yet: Instance makes an empty one, the Bundle scene's real one removes itself, and
+  every frame throws in UIManager.get_IsPause. Now it waits (UiUp) until the real one is there. Reproduced on the Thor
+  with `wm size 1080x1440` as soon as ff9.log says "scene 0"; the resize has to land before "scene 1".
+
+## The flame on Garnet's hood (1.0.29, GitHub #78)
+- Map 67 (EVT_ALEX1_TS_STAGE_2C): effects 129 and 128 hang on object 3, the burning hood; its script plays the hood flying
+  off (animation 1049) and deletes the object, never the effects. AnimStop puts the hood back in its idle pose for the one
+  frame before, so the effects stayed beside Garnet. Core/FieldEffects.cs: an effect whose object is destroyed goes out.
+  In all field scripts only four others delete an object with an effect on it, and they switch it off themselves.
+- FF9_TRACE_SPS=1 logs the effects. Field scripts: p0data7.bin is uncompressed, the .eb files can be cut out by name.
+
+## CPU time per frame (1.0.29, GitHub #91)
+- A Helio G99 phone had 16-20 FPS in the first room at any resolution: the time went to the CPU. Thor, map 50 without
+  Moguri, FF9_TRACE_PROFILE=120: 28.6 ms a frame, now under 16.7 (60 FPS, waiting for the display); map 67 20.4 -> 13.6
+  before the tiles were joined. (Below 16.7 ms the Thor lowers its clock, so the parts' times stop falling.)
+- Field background tiles that follow each other with one material are one draw (Pipeline.DrawTiles): 780 draws -> 78 in
+  map 50, 489 -> 12 in save 1:1. FF9_TEST_NOBATCH=1 is the old way. Compared on 12 maps, with 1009, 1015 and 2850 (#63).
+- Skinning is C (src/host/skin.c), and a pose the buffer already holds is not sent again. Shader constants, render state,
+  variants and programs are looked up once (ConstInfo, GlState, NMaterial.Variants); constants are sent when they differ.
+- SendToCamera looked for OnPreCull etc. by reflection per camera and frame. The update loops walk only the behaviours
+  that have the method (9,000 of the game's have none). FF9_TRACE_DRAWLOG=frame is FF9_DRAWLOG for env.txt.

@@ -28,10 +28,14 @@ public sealed class NMeshFilter : NComponent {
 }
 
 public sealed class NMeshRenderer : NRenderer {
+    NMeshFilter? filter;
     public override NMesh? DrawMesh {
         get {
-            foreach (var c in GameObject.Components) if (c is NMeshFilter f) return Meshes.Of(f.Mesh);
-            return null;
+            if (filter == null || filter.Gone || filter.GameObject != GameObject) {
+                filter = null;
+                foreach (var c in GameObject.Components) if (c is NMeshFilter f) { filter = f; break; }
+            }
+            return filter == null ? null : Meshes.Of(filter.Mesh);
         }
     }
 }
@@ -67,39 +71,28 @@ public sealed class NSkinnedMeshRenderer : NRenderer {
     public Transform?[] Bones = Array.Empty<Transform?>();
     public Transform? RootBone;
     public Bounds LocalBounds;
-    Vector3[]? skinned, skinnedN;
-    public Vector3[]? SkinnedPositions => skinned;
-
     public override NMesh? DrawMesh => Meshes.Of(Mesh);
 
     // vertices are skinned into world space; drawn with an identity matrix
     public override Matrix4x4 DrawMatrix => Bones.Length > 0 && Meshes.Of(Mesh)?.BoneWeights != null ? M.Identity : GameObject.Transform.LocalToWorld;
 
+    Matrix4x4[] mats = Array.Empty<Matrix4x4>(), last = Array.Empty<Matrix4x4>();
+
+    /// The mesh posed by its bones, in its vertex buffer. A pose that buffer already holds (the next
+    /// camera, the mesh's next material) is not worked out and sent again.
     public void Skin() {
         var m = Meshes.Of(Mesh);
         if (m?.BoneWeights == null || m.BindPoses == null || Bones.Length == 0) return;
-        var mats = new Matrix4x4[Bones.Length];
+        if (mats.Length != Bones.Length) { mats = new Matrix4x4[Bones.Length]; last = new Matrix4x4[Bones.Length]; m.SkinnedBy = null; }
         for (int i = 0; i < Bones.Length; i++) {
             var bt = Registry.Get(Bones[i]) as NTransform;
             var bw = bt?.LocalToWorld ?? M.Identity;
             mats[i] = i < m.BindPoses.Length ? M.Mul(bw, m.BindPoses[i]) : bw;
         }
-        int n = m.Vertices.Length;
-        if (skinned == null || skinned.Length != n) { skinned = new Vector3[n]; skinnedN = new Vector3[n]; }
-        for (int v = 0; v < n; v++) {
-            var w = v < m.BoneWeights.Length ? m.BoneWeights[v] : default;
-            Vector3 p = default, nn = default;
-            void Acc(int bi, float wt) {
-                if (wt <= 0 || bi < 0 || bi >= mats.Length) return;
-                var q = M.MulPoint(mats[bi], m.Vertices[v]);
-                p = new Vector3(p.x + q.x * wt, p.y + q.y * wt, p.z + q.z * wt);
-                if (m.Normals != null) { var qn = M.MulVector(mats[bi], m.Normals[v]); nn = new Vector3(nn.x + qn.x * wt, nn.y + qn.y * wt, nn.z + qn.z * wt); }
-            }
-            Acc(w.boneIndex0, w.weight0); Acc(w.boneIndex1, w.weight1); Acc(w.boneIndex2, w.weight2); Acc(w.boneIndex3, w.weight3);
-            skinned[v] = p;
-            skinnedN![v] = nn;
-        }
-        m.Upload(skinned, m.Normals != null ? skinnedN : null);
+        if (m.SkinnedBy == this && !m.Dirty && System.Runtime.InteropServices.MemoryMarshal.AsBytes(mats.AsSpan()).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(last.AsSpan()))) return;
+        m.UploadSkinned(mats);
+        m.SkinnedBy = this;
+        (mats, last) = (last, mats);
     }
 }
 

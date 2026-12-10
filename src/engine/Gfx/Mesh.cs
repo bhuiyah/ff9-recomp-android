@@ -36,18 +36,22 @@ public sealed class NMesh : NObject, ICloneable {
     public uint[] Ibo = Array.Empty<uint>();
     public int Stride;
     public bool Dynamic;
+    /// The renderer whose pose the vertex buffer holds (NSkinnedMeshRenderer.Skin).
+    public NSkinnedMeshRenderer? SkinnedBy;
+    GpuVertex[]? posed;     // the vertices as sent, with that pose; the rest of them from the mesh
 
     public override void FreeGpu() {
         GL.DeleteBuffer(Vbo);
         foreach (var b in Ibo) GL.DeleteBuffer(b);
         GL.DeleteVertexArray(Vao);
-        Vbo = Vao = 0; Ibo = Array.Empty<uint>(); Dirty = true;
+        Vbo = Vao = 0; Ibo = Array.Empty<uint>(); Dirty = true; SkinnedBy = null;
     }
 
-    public override void ForgetGpu() { Vbo = Vao = 0; Ibo = Array.Empty<uint>(); Dirty = true; }
+    public override void ForgetGpu() { SkinnedBy = null; Vbo = Vao = 0; Ibo = Array.Empty<uint>(); Dirty = true; }
 
     public object Clone() {
         var m = (NMesh)MemberwiseClone();
+        m.SkinnedBy = null; m.posed = null;
         m.Vbo = 0; m.Vao = 0; m.Ibo = Array.Empty<uint>(); m.Dirty = true;
         m.Vertices = (Vector3[])Vertices.Clone();
         m.Normals = (Vector3[]?)Normals?.Clone(); m.Tangents = (Vector4[]?)Tangents?.Clone();
@@ -79,8 +83,93 @@ public sealed class NMesh : NObject, ICloneable {
     static readonly bool traceVao = Environment.GetEnvironmentVariable("FF9_TRACE_VAO") != null;
     static GpuVertex[] staging = new GpuVertex[1024];
 
-    public unsafe void Upload(Vector3[]? skinnedPos = null, Vector3[]? skinnedNormals = null) {
-        if (!Dirty && skinnedPos == null && Vbo != 0 && Ibo.Length == SubMeshes.Count) return;
+    public Vector3 SkinnedPosition(int i) => posed is { Length: > 0 } p ? p[Math.Min(i, p.Length - 1)].P : default;
+
+    [DllImport("__Internal")] static extern unsafe void ff9_skin(GpuVertex* to, int n, Vector3* pos, Vector3* normals, BoneWeight* weights, Matrix4x4* bones, int boneCount);
+
+    /// The vertices posed by the bones (src/host/skin.c: in C#, a closure call for every bone of every
+    /// vertex was a third of a field's frame, GitHub #91), then sent.
+    public unsafe void UploadSkinned(Matrix4x4[] bones) {
+        int n = Vertices.Length;
+        if (n == 0) return;
+        if (posed == null || posed.Length != n || Dirty) { if (posed == null || posed.Length != n) posed = new GpuVertex[n]; Fill(posed, n); }
+        int nw = Math.Min(n, BoneWeights!.Length);
+        bool normals = Normals != null && Normals.Length >= n;
+        fixed (GpuVertex* to = posed) fixed (Vector3* p = Vertices) fixed (Vector3* nr = normals ? Normals : null) fixed (BoneWeight* w = BoneWeights) fixed (Matrix4x4* b = bones)
+            ff9_skin(to, nw, p, nr, w, b, bones.Length);
+        for (int i = nw; i < n; i++) posed[i].P = posed[i].N = default;
+        Upload(posed);
+    }
+
+    void Fill(GpuVertex[] buf, int n) {
+        var white = new Color32(255, 255, 255, 255);
+        for (int i = 0; i < n; i++) {
+            buf[i].P = Vertices[i];
+            buf[i].N = Normals != null && i < Normals.Length ? Normals[i] : default;
+            buf[i].C = Colors != null && i < Colors.Length ? Colors[i] : white;
+            buf[i].T0 = UV != null && i < UV.Length ? UV[i] : default;
+            buf[i].T1 = UV2 != null && i < UV2.Length ? UV2[i] : default;
+            buf[i].Tan = Tangents != null && i < Tangents.Length ? Tangents[i] : default;
+        }
+    }
+
+    // ---- several small meshes as one (Pipeline.DrawTiles) ----
+    static GpuVertex[] joined = new GpuVertex[4096];
+    static int[] joinedIdx = new int[6144];
+    static int joinedV, joinedI;
+
+    public static void JoinStart() => joinedV = joinedI = 0;
+
+    /// Adds a mesh in its place in the world: position, colour and first UV (all the field's layers use).
+    public static void Join(NMesh m, in Matrix4x4 at) {
+        int n = m.Vertices.Length;
+        var idx = m.SubMeshes[0].Indices;
+        if (joinedV + n > joined.Length) Array.Resize(ref joined, joined.Length * 2);
+        if (joinedI + idx.Length > joinedIdx.Length) Array.Resize(ref joinedIdx, joinedIdx.Length * 2);
+        foreach (int i in idx) joinedIdx[joinedI++] = joinedV + i;
+        var white = new Color32(255, 255, 255, 255);
+        for (int i = 0; i < n; i++) {
+            ref var o = ref joined[joinedV++];
+            var v = m.Vertices[i];
+            o.P = new Vector3(at.m00 * v.x + at.m01 * v.y + at.m02 * v.z + at.m03, at.m10 * v.x + at.m11 * v.y + at.m12 * v.z + at.m13, at.m20 * v.x + at.m21 * v.y + at.m22 * v.z + at.m23);
+            o.C = m.Colors != null && i < m.Colors.Length ? m.Colors[i] : white;
+            o.T0 = m.UV != null && i < m.UV.Length ? m.UV[i] : default;
+        }
+    }
+
+    /// Makes this mesh the joined ones, on the GPU only. Returns how many indices to draw.
+    public unsafe int JoinEnd() {
+        if (Vao == 0) {
+            Vao = GL.GenVertexArray(); Vbo = GL.GenBuffer(); Ibo = new[] { GL.GenBuffer() };
+            GL.glBindVertexArray(Vao);
+            GL.glBindBuffer(GL.ARRAY_BUFFER, Vbo);
+            Layout();
+            GL.glBindBuffer(GL.ELEMENT_ARRAY_BUFFER, Ibo[0]);
+        } else { GL.glBindVertexArray(Vao); GL.glBindBuffer(GL.ARRAY_BUFFER, Vbo); GL.glBindBuffer(GL.ELEMENT_ARRAY_BUFFER, Ibo[0]); }
+        fixed (GpuVertex* p = joined) GL.glBufferData(GL.ARRAY_BUFFER, joinedV * VStride, p, GL.DYNAMIC_DRAW);
+        fixed (int* p = joinedIdx) GL.glBufferData(GL.ELEMENT_ARRAY_BUFFER, joinedI * 4, p, GL.DYNAMIC_DRAW);
+        return joinedI;
+    }
+
+    public void DrawJoined(int count) {
+        GL.glBindVertexArray(Vao);
+        GL.glDrawElements(GL.TRIANGLES, count, GL.UNSIGNED_INT, IntPtr.Zero);
+    }
+
+    static void Layout() {
+        GL.glEnableVertexAttribArray(AttrPos); GL.glVertexAttribPointer(AttrPos, 3, GL.FLOAT, 0, VStride, 0);
+        GL.glEnableVertexAttribArray(AttrNormal); GL.glVertexAttribPointer(AttrNormal, 3, GL.FLOAT, 0, VStride, 12);
+        GL.glEnableVertexAttribArray(AttrColor); GL.glVertexAttribPointer(AttrColor, 4, GL.UNSIGNED_BYTE, 1, VStride, 24);
+        GL.glEnableVertexAttribArray(AttrUV0); GL.glVertexAttribPointer(AttrUV0, 2, GL.FLOAT, 0, VStride, 28);
+        GL.glEnableVertexAttribArray(AttrUV1); GL.glVertexAttribPointer(AttrUV1, 2, GL.FLOAT, 0, VStride, 36);
+        GL.glEnableVertexAttribArray(AttrTangent); GL.glVertexAttribPointer(AttrTangent, 4, GL.FLOAT, 0, VStride, 44);
+    }
+
+    public void Upload() => Upload(null);
+
+    unsafe void Upload(GpuVertex[]? ready) {
+        if (!Dirty && ready == null && Vbo != 0 && Ibo.Length == SubMeshes.Count) return;
+        if (ready == null) { SkinnedBy = null; posed = null; }
         if (Vao == 0 && traceVao) Log.Info($"new VAO f{Core.Clock.Frame}: {this} n={Vertices.Length} registered={Core.Registry.ById(Id) == this}");
         if (Vao == 0) Vao = GL.GenVertexArray();
         if (Vbo == 0) Vbo = GL.GenBuffer();
@@ -88,28 +177,15 @@ public sealed class NMesh : NObject, ICloneable {
         int n = Vertices.Length;
         // one staging array for all uploads (GL copies it in glBufferData): a new one per upload was
         // ~800 KB per SFX mesh, many times a frame, and the large-object garbage forced full GCs
-        if (staging.Length < n) staging = new GpuVertex[Math.Max(n, staging.Length * 2)];
-        var buf = staging;
-        var pos = skinnedPos ?? Vertices;
-        var nor = skinnedNormals ?? Normals;
-        var white = new Color32(255, 255, 255, 255);
-        for (int i = 0; i < n; i++) {
-            buf[i].P = pos[i];
-            buf[i].N = nor != null && i < nor.Length ? nor[i] : default;
-            buf[i].C = Colors != null && i < Colors.Length ? Colors[i] : white;
-            buf[i].T0 = UV != null && i < UV.Length ? UV[i] : default;
-            buf[i].T1 = UV2 != null && i < UV2.Length ? UV2[i] : default;
-            buf[i].Tan = Tangents != null && i < Tangents.Length ? Tangents[i] : default;
+        if (ready == null) {
+            if (staging.Length < n) staging = new GpuVertex[Math.Max(n, staging.Length * 2)];
+            Fill(staging, n);
         }
+        var buf = ready ?? staging;
         Core.GpuStats.VboUploads++;
         GL.glBindBuffer(GL.ARRAY_BUFFER, Vbo);
-        fixed (GpuVertex* p = buf) GL.glBufferData(GL.ARRAY_BUFFER, n * VStride, p, Dynamic || skinnedPos != null ? GL.DYNAMIC_DRAW : GL.STATIC_DRAW);
-        GL.glEnableVertexAttribArray(AttrPos); GL.glVertexAttribPointer(AttrPos, 3, GL.FLOAT, 0, VStride, 0);
-        GL.glEnableVertexAttribArray(AttrNormal); GL.glVertexAttribPointer(AttrNormal, 3, GL.FLOAT, 0, VStride, 12);
-        GL.glEnableVertexAttribArray(AttrColor); GL.glVertexAttribPointer(AttrColor, 4, GL.UNSIGNED_BYTE, 1, VStride, 24);
-        GL.glEnableVertexAttribArray(AttrUV0); GL.glVertexAttribPointer(AttrUV0, 2, GL.FLOAT, 0, VStride, 28);
-        GL.glEnableVertexAttribArray(AttrUV1); GL.glVertexAttribPointer(AttrUV1, 2, GL.FLOAT, 0, VStride, 36);
-        GL.glEnableVertexAttribArray(AttrTangent); GL.glVertexAttribPointer(AttrTangent, 4, GL.FLOAT, 0, VStride, 44);
+        fixed (GpuVertex* p = buf) GL.glBufferData(GL.ARRAY_BUFFER, n * VStride, p, Dynamic || ready != null ? GL.DYNAMIC_DRAW : GL.STATIC_DRAW);
+        Layout();
         if (Dirty || Ibo.Length != SubMeshes.Count) {
             Core.GpuStats.IboUploads++;
             if (Ibo.Length != SubMeshes.Count) {

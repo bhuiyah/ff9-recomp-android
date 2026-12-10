@@ -177,13 +177,13 @@ public static class Player {
         // FixedUpdate at a fixed rate
         while (Clock.FixedTime + Clock.FixedDelta <= Clock.Now) {
             Clock.FixedTime += Clock.FixedDelta;
-            foreach (var b in Snapshot()) if (Runs(b)) ScriptMethods.Call(b, b.Methods.FixedUpdate);
+            foreach (var b in WithFixed) if (Runs(b)) ScriptMethods.Call(b, b.Methods.FixedUpdate);
             Coroutines.Run(Coroutines.Phase.Fixed);
         }
         Prof.Part(1, ref ps);
         Native.Compat.FieldTick();
         RunStarts();
-        foreach (var b in Snapshot()) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.Update);
+        foreach (var b in WithUpdate) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.Update);
         DebugDump.TraceChoco("update");
         Prof.Part(2, ref ps);
         // Behaviours enabled during Update get Start this frame, before yield-null coroutines and
@@ -200,9 +200,10 @@ public static class Player {
         AsyncOps.Tick();
         AnimationTick?.Invoke(Clock.Delta);
         Prof.Part(4, ref ps);
-        foreach (var b in Snapshot()) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate);
+        foreach (var b in WithLate) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate);
         DebugDump.TraceChoco("late");
         Prof.Part(5, ref ps);
+        FieldEffects.Tick();
         Render?.Invoke();
         Prof.Part(6, ref ps);
         // Behaviours enabled during LateUpdate (or by the yield-null coroutines) get Start before the
@@ -239,6 +240,23 @@ public static class Player {
             r.Op?.Complete();
         }
     }
+
+    // The behaviours with an Update, LateUpdate or FixedUpdate, in the same order: some 9,000 of the
+    // game's have none, and three walks over all of them each frame took 3 ms on the Thor (GitHub #91).
+    // New arrays when a behaviour comes or goes, so a walk under way isn't disturbed.
+    static NMonoBehaviour[] withUpdate = Array.Empty<NMonoBehaviour>(), withLate = withUpdate, withFixed = withUpdate;
+    static int listVersion, builtVersion = -1;
+    static void BuildPhases() {
+        if (builtVersion == listVersion) return;
+        builtVersion = listVersion;
+        var l = Behaviours;
+        withUpdate = l.Where(b => b.Methods.Update != null).ToArray();
+        withLate = l.Where(b => b.Methods.LateUpdate != null).ToArray();
+        withFixed = l.Where(b => b.Methods.FixedUpdate != null).ToArray();
+    }
+    static NMonoBehaviour[] WithUpdate { get { BuildPhases(); return withUpdate; } }
+    static NMonoBehaviour[] WithLate { get { BuildPhases(); return withLate; } }
+    static NMonoBehaviour[] WithFixed { get { BuildPhases(); return withFixed; } }
 
     static NMonoBehaviour[] Snapshot() => Behaviours.ToArray();
 
@@ -292,6 +310,7 @@ public static class Player {
     /// GitHub #47).
     public static void Forget(NMonoBehaviour b) {
         forgotten.Add(b);
+        listVersion++;
         if (pendingSet.Remove(b)) pendingStart.Remove(b);
     }
 
@@ -320,6 +339,7 @@ public static class Player {
     /// Registers a newly created MonoBehaviour (scene load, AddComponent, Instantiate).
     public static void AddBehaviour(NMonoBehaviour b) {
         b.Methods = ScriptMethods.For(b.Managed!.GetType());
+        listVersion++;
         behaviours.Add(b);   // new, so never in `forgotten`: no compaction needed
     }
 
@@ -406,6 +426,7 @@ public static class Destroyer {
         if (Registry.ById(o.Id) != o) return;
         switch (o) {
             case NGameObject go:
+                FieldEffects.ObjectGone = true;
                 if (DeactivatedEarly.Remove(go))
                     foreach (var c in go.Components.ToArray())
                         if (c is NMonoBehaviour bgs && bgs.Managed is ButtonGroupState && bgs.Awoken && !bgs.EnabledCalled)
@@ -478,8 +499,8 @@ public static class Prof {
         total += ticksAll; worst = Math.Max(worst, ticksAll); frames++;
         if (frames < every) return;
         double ms(long t) => t * 1000.0 / Stopwatch.Frequency / frames;
-        Log.Info($"prof parts: gather+sort {ms(Gfx.Pipeline.ProfGather):F2}, bind {ms(Gfx.Pipeline.ProfBind):F2}, draw {ms(Gfx.Pipeline.ProfDraw):F2} ms");
-        Gfx.Pipeline.ProfGather = Gfx.Pipeline.ProfBind = Gfx.Pipeline.ProfDraw = 0;
+        Log.Info($"prof parts: gather+sort {ms(Gfx.Pipeline.ProfGather):F2}, bind {ms(Gfx.Pipeline.ProfBind):F2}, draw {ms(Gfx.Pipeline.ProfDraw):F2}, skin+upload {ms(Gfx.Pipeline.ProfMesh):F2} ms");
+        Gfx.Pipeline.ProfMesh = Gfx.Pipeline.ProfGather = Gfx.Pipeline.ProfBind = Gfx.Pipeline.ProfDraw = 0;
         Log.Info($"prof now: {Gfx.Pipeline.ProfNowCalls / (double)frames:F1} calls, {Gfx.Pipeline.ProfNowVerts / (double)frames:F0} verts per frame; bind {ms(Gfx.Pipeline.ProfNowBind):F2}, upload {ms(Gfx.Pipeline.ProfNowUpload):F2}, draw {ms(Gfx.Pipeline.ProfNowDraw):F2} ms; texture uploads {Gfx.NTexture.ProfUploads / (double)frames:F1}, {ms(Gfx.NTexture.ProfUpload):F2} ms; ReadPixels {Gfx.NTexture.ProfReads / (double)frames:F1}, {ms(Gfx.NTexture.ProfRead):F2} ms");
         unsafe {
             ulong* o = stackalloc ulong[16];

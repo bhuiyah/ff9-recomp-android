@@ -18,7 +18,9 @@ public sealed class NMaterial : NObject, ICloneable {
     public readonly Dictionary<int, Texture?> Textures = new();
     public readonly Dictionary<int, Vector4> TexST = new();     // (scale.x, scale.y, offset.x, offset.y)
     public readonly Dictionary<int, Matrix4x4> Matrices = new();
-    public readonly HashSet<string> Keywords = new();
+    public readonly KeywordSet Keywords = new();
+    /// The variant of each of its shader's passes it was last drawn with (Pipeline.BindPass).
+    public readonly Dictionary<ShaderPass, Pipeline.Variant> Variants = new(ReferenceEqualityComparer.Instance);
     public int CustomQueue = -1;
 
     public NShader? Shader => Shaders.Of(ShaderObj);

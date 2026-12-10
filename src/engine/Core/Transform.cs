@@ -216,12 +216,13 @@ public static class M {
     public static unsafe Matrix4x4 Mul(Matrix4x4 a, Matrix4x4 b) {
         var r = new Matrix4x4();
         float* pa = (float*)&a, pb = (float*)&b, pr = (float*)&r;   // column-major: [col*4+row]
-        for (int c = 0; c < 4; c++)
-            for (int row = 0; row < 4; row++) {
-                float s = 0;
-                for (int k = 0; k < 4; k++) s += pa[k * 4 + row] * pb[c * 4 + k];
-                pr[c * 4 + row] = s;
-            }
+        for (int c = 0; c < 4; c++, pb += 4, pr += 4) {
+            float x = pb[0], y = pb[1], z = pb[2], w = pb[3];
+            pr[0] = pa[0] * x + pa[4] * y + pa[8] * z + pa[12] * w;
+            pr[1] = pa[1] * x + pa[5] * y + pa[9] * z + pa[13] * w;
+            pr[2] = pa[2] * x + pa[6] * y + pa[10] * z + pa[14] * w;
+            pr[3] = pa[3] * x + pa[7] * y + pa[11] * z + pa[15] * w;
+        }
         return r;
     }
 

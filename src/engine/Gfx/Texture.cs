@@ -38,6 +38,14 @@ public class NTexture : NObject {
         return GlTex;
     }
 
+    /// Bind, and whether that made or sent the texture (which binds it, and leaves other GL state touched).
+    public uint Bind(out bool touched) {
+        int was = Core.GpuStats.TexUploads + Core.GpuStats.RtCreates;
+        uint gl = Bind();
+        touched = was != Core.GpuStats.TexUploads + Core.GpuStats.RtCreates;
+        return gl;
+    }
+
     static readonly string? dumpTex = Environment.GetEnvironmentVariable("FF9_DUMP_TEX");
 
     public static long ProfUpload, ProfUploads, ProfRead, ProfReads;

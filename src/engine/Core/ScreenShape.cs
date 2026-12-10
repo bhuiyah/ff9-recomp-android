@@ -47,12 +47,19 @@ public static unsafe class ScreenShape {
             try { MapWidths(w, h); }
             catch (Exception e) { Log.Warn("screen: field widths: " + (e.InnerException ?? e)); }
         }
-        if (w == Display.Width && h == Display.Height || w < 2 || h < 2 || !Gfx.Device.Ready) return;
+        if (w == Display.Width && h == Display.Height || w < 2 || h < 2 || !Gfx.Device.Ready || !UiUp()) return;
         int ow = Display.Width, oh = Display.Height;
         Display.Width = w; Display.Height = h;
         try { Changed(ow, oh); }
         catch (Exception e) { Log.Warn("screen: " + (e.InnerException ?? e)); }
     }
+
+    /// The game's UIManager comes with the Bundle scene. Asking for its Instance before that makes an
+    /// empty one in its place; the real one then removes itself, and the game stays at the logo with
+    /// an exception a frame (GitHub #93: the device turned in the first seconds). Until it is there
+    /// the game keeps the shape it started with.
+    static bool UiUp() => uiUp || (uiUp = UnityEngine.Object.FindObjectOfType(Game.GetType("UIManager")!) != null);
+    static bool uiUp;
 
     static int widthsW, widthsH;
     static int[][]? ownWidths;      // Memoria's list as it is, [field, width]

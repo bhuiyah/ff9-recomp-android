@@ -40,6 +40,24 @@ public struct StateValue {
     }
 }
 
+/// A pass's render state as GL takes it (Pipeline.ResolveState).
+public sealed class GlState {
+    public int Cull, DepthMask, DepthFunc, Blend, Sc, Dc, Sa, Da, Op, Mask, Offset;
+    public float OffF, OffU;
+    public bool Stencil;
+    public uint StFunc, StRead, StWrite, StFail, StZFail, StPass;
+    public int StRef;
+}
+
+/// Shader keywords, with a number that changes with them (a draw compares it to keep its variant).
+public sealed class KeywordSet : HashSet<string> {
+    public int Sig { get; private set; }
+    public new bool Add(string k) { bool r = base.Add(k); if (r) Mark(); return r; }
+    public new bool Remove(string k) { bool r = base.Remove(k); if (r) Mark(); return r; }
+    public new void Clear() { base.Clear(); Mark(); }
+    void Mark() { int h = Count * 7919; foreach (var k in this) h ^= k.GetHashCode(); Sig = h; }
+}
+
 public sealed class PassState {
     public StateValue Cull = new("Back"), ZWrite = new("On"), ZTest = new("LEqual");
     public StateValue[]? Blend;            // src, dst, (srcA, dstA)
@@ -52,6 +70,11 @@ public sealed class PassState {
     public StateValue StencilRef = new("0"), StencilComp = new("Always"), StencilPass = new("Keep"), StencilFail = new("Keep"), StencilZFail = new("Keep");
     public StateValue StencilReadMask = new("255"), StencilWriteMask = new("255");
     public PassState Clone() => (PassState)MemberwiseClone();
+    // filled in by Pipeline on first use: the material properties the state hangs on, and the state
+    // itself when there are none
+    public int[]? UsedProps;
+    public GlState? Fixed;
+    public float? AlphaRefConst;
 }
 
 public sealed class SubProgram {
@@ -60,10 +83,7 @@ public sealed class SubProgram {
     public readonly List<(string kind, int reg, string name, int rows)> Consts = new();   // Matrix/Vector/Float
     public readonly List<(int reg, string name, string dim)> Textures = new();
     public D3D9Program? Translated;
-    // per constant, resolved once (Pipeline.FillConsts): its property id and whether it may be a
-    // built-in (unity_*, glstate_*, _Time...), so draws do not look names up again
-    public int[]? ConstIds;
-    public bool[]? ConstMaybeBuiltin;
+    public Pipeline.ConstInfo[]? Infos;     // Consts, with their names resolved once (Pipeline.FillConsts)
 }
 
 public sealed class ShaderPass {
@@ -74,6 +94,7 @@ public sealed class ShaderPass {
     public FixedFunction? FF;
     public bool IsGrabPass;
     public string? GrabTextureName;
+    public int Runs = -1;       // Pipeline.PassRuns: 0 or 1, -1 not asked yet
 }
 
 public sealed class FixedFunction {
@@ -92,6 +113,14 @@ public sealed class NShader : NObject {
     public readonly Dictionary<string, (string type, string def)> Properties = new();
     public bool Parsed;
     public bool Supported = true;
+    int fieldLayer = -1;
+    /// The field's background layers (PSX/FieldMap_Abr_*).
+    public bool IsFieldLayer { get { if (fieldLayer < 0) fieldLayer = Name.StartsWith("PSX/FieldMap_Abr", StringComparison.Ordinal) ? 1 : 0; return fieldLayer == 1; } }
+    HashSet<int>? propIds;
+    public bool HasProperty(int id) {
+        if (propIds == null) { propIds = new(); foreach (var k in Properties.Keys) propIds.Add(PropIds.Id(k)); }
+        return propIds.Contains(id);
+    }
 }
 
 public static class Shaders {
@@ -497,6 +526,6 @@ public static class Globals {
     public static readonly Dictionary<int, Vector4> Vectors = new();
     public static readonly Dictionary<int, Matrix4x4> Matrices = new();
     public static readonly Dictionary<int, Texture?> Textures = new();
-    public static readonly HashSet<string> Keywords = new();
+    public static readonly KeywordSet Keywords = new();
     public static float Float(int id) => Vectors.TryGetValue(id, out var v) ? v.x : 0;
 }

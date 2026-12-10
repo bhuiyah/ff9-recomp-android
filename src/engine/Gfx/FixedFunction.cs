@@ -80,8 +80,10 @@ public static class FixedFunctionGlsl {
     [System.Runtime.InteropServices.DllImport("libGLESv3.so")] static extern unsafe void glUniformMatrix4fv(int loc, int count, byte transpose, float* v);
     [System.Runtime.InteropServices.DllImport("libGLESv3.so")] static extern void glUniform4f(int loc, float x, float y, float z, float w);
 
+    static readonly string[] StNames = { "uST[0]", "uST[1]", "uST[2]", "uST[3]" }, ConstNames = { "uConst0", "uConst1", "uConst2", "uConst3" };
+
     public static unsafe void SetUniforms(GpuProgram gp, NMaterial? mat, Matrix4x4 mvp) {
-        int l = GL.UniformLocation(gp.Id, "uMVP");
+        int l = gp.Loc("uMVP");
         float* m = (float*)&mvp;
         glUniformMatrix4fv(l, 1, 0, m);
         var ff = gp.FF!;
@@ -89,18 +91,18 @@ public static class FixedFunctionGlsl {
         bool use = false;
         if (ff.MaterialColorProp != null && mat != null && mat.Vectors.TryGetValue(PropIds.Id(ff.MaterialColorProp), out var v)) { c = new Color(v.x, v.y, v.z, v.w); use = true; }
         else if (ff.ConstColor != null) { var p = Parse(ff.ConstColor); c = new Color(p.x, p.y, p.z, p.w); use = true; }
-        glUniform4f(GL.UniformLocation(gp.Id, "uColor"), c.r, c.g, c.b, c.a);
-        GL.glUniform1i(GL.UniformLocation(gp.Id, "uUseColor"), use ? 1 : 0);
+        glUniform4f(gp.Loc("uColor"), c.r, c.g, c.b, c.a);
+        GL.glUniform1i(gp.Loc("uUseColor"), use ? 1 : 0);
         for (int i = 0; i < ff.Stages.Count; i++) {
             var (tex, _, constant) = ff.Stages[i];
             var st = mat != null && mat.TexST.TryGetValue(PropIds.Id(tex), out var s) ? s : new Vector4(1, 1, 0, 0);
-            if (i < 4) glUniform4f(GL.UniformLocation(gp.Id, $"uST[{i}]"), st.x, st.y, st.z, st.w);
+            if (i < 4) glUniform4f(gp.Loc(StNames[i]), st.x, st.y, st.z, st.w);
             Vector4 cc = new(1, 1, 1, 1);
             if (constant != null) {
                 if (constant.StartsWith("[")) { if (mat != null && mat.Vectors.TryGetValue(PropIds.Id(constant.Trim('[', ']')), out var cv)) cc = cv; }
                 else cc = Parse(constant);
             }
-            glUniform4f(GL.UniformLocation(gp.Id, $"uConst{i}"), cc.x, cc.y, cc.z, cc.w);
+            glUniform4f(gp.Loc(i < 4 ? ConstNames[i] : $"uConst{i}"), cc.x, cc.y, cc.z, cc.w);
         }
     }
 

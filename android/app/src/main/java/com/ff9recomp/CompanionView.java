@@ -217,7 +217,7 @@ public class CompanionView extends View {
         long now = SystemClock.uptimeMillis();
         if (since != null && now - since < 2000) return null;
         File f = new File(new GameInstall(getContext()).files, "worldmap/" + name + ".png");
-        b = f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null;
+        b = f.isFile() ? PanelPictures.load(f) : null;
         if (b != null) { images.put(name, b); missing.remove(name); }
         else missing.put(name, now);
         return b;

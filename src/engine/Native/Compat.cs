@@ -30,6 +30,7 @@ public static class Compat {
         InstallSoundBackend();
         InstallSoloudRestart();
         InstallVoiceBoost();
+        Core.BattleActors.Install();      // Cinna, Marcus and Blank in the battle scripts (GitHub #29)
         ProfPostRender.Install();
     }
 

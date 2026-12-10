@@ -9,7 +9,8 @@ public class NTransform : NComponent {
     public Vector3 LocalPosition;
     public Quaternion LocalRotation = new(0, 0, 0, 1);
     public Vector3 LocalScale = new(1, 1, 1);
-    public NTransform? Parent;
+    NTransform? parent;
+    public NTransform? Parent { get => parent; set { if (parent != value) { parent = value; NGameObject.ActiveVersion++; Phase.Moved(this); } } }
     public readonly List<NTransform> Children = new();
     public bool HasChanged = true;
 
@@ -95,7 +96,6 @@ public class NTransform : NComponent {
 
     public void SetParent(NTransform? parent, bool worldPositionStays) {
         if (parent == Parent) return;
-        Icalls.GameObjectIcalls.HierarchyVersion++;
         for (var p = parent; p != null; p = p.Parent) if (p == this) return;
         Vector3 wp = default; Quaternion wr = default; Vector3 ws = default;
         if (worldPositionStays) { wp = Position; wr = Rotation; ws = LossyScale; }

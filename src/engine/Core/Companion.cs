@@ -597,13 +597,15 @@ public static class Companion {
         if (!enabled) return;
         RunCommands();
         SaveNowTimeout();
-        BattleWindows();
+        long pt = Prof.T0(); BattleWindows(); Prof.Call(14, pt);
         if (Clock.Unscaled < next) return;
         next = Clock.Unscaled + 0.1f;
         bool slow = Clock.Unscaled >= nextSlow;
         if (slow) nextSlow = Clock.Unscaled + 1f;
         try {
+            pt = Prof.T0();
             ff9_companion_set(Build(slow));
+            Prof.Call(13, pt);
         } catch (Exception e) {
             if (!failedOnce) { failedOnce = true; Log.Warn("companion: " + e); }
         }
@@ -646,6 +648,10 @@ public static class Companion {
         var sprite = load.Invoke(null, new object[] { "EmbeddedAsset/UI/Sprites/" + name, false }) as UnityEngine.Sprite;
         var ns = Gfx.Sprites.Of(sprite);
         var tex = ns?.Texture == null ? null : Gfx.Textures.OfOrNull(ns.Texture);
+        if (tex != null && tex.Pixels == null) {      // a mod's picture, already on the GPU
+            if (tex.GlTex == 0) tex.Bind();
+            if (tex.Pixels == null) tex.EnsurePixels();
+        }
         if (ns == null || tex?.Pixels == null) { Log.Warn($"world map {name}: no pixels"); return; }
         int x0 = (int)ns.TextureRect.x, y0 = (int)ns.TextureRect.y, w = (int)ns.TextureRect.width, h = (int)ns.TextureRect.height;
         if (w <= 0 || h <= 0) { x0 = 0; y0 = 0; w = tex.Width; h = tex.Height; }
@@ -653,6 +659,7 @@ public static class Companion {
         for (int y = 0; y < h; y++) Buffer.BlockCopy(tex.Pixels, ((y0 + y) * tex.Width + x0) * 4, px, y * w * 4, w * 4);
         System.IO.Directory.CreateDirectory(mapDir!);
         Gfx.Png.Write(outPath, px, w, h, flipY: true);
+        if (!tex.Readable) tex.Pixels = null;
         Log.Info($"world map {name} {w}x{h} -> {outPath}");
     }
 

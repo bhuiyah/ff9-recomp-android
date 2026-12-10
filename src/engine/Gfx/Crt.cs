@@ -8,6 +8,8 @@
 // there (the UI on a squarer screen) keep the plain picture.
 // Off, nothing of this runs. It runs in Device.Present, after the WaitForEndOfFrame coroutines, so
 // the battle swirl's screen capture (SFX_Rush.CreateScreen) gets the frame without the lines.
+// FF9_SHARPEN = 0 to 10 (Settings > Display > Sharpen, GitHub #94, as FF7Recomp's #132): contrast-adaptive
+// sharpening in the same pass, with the filter off or Classic; the other styles and a preset don't use it.
 // A RetroArch preset (FF9_SLANG, src/host/slang.c through librashader) takes the place of the
 // filter over the picture; if it fails, the filter's own style draws instead (when one is on).
 using System;
@@ -19,7 +21,7 @@ public static unsafe class Crt {
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_slang_init();
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_slang_frame(int x, int y, int w, int h);
 
-    static readonly int style, curve, vignette;
+    static readonly int style, curve, vignette, sharpen;
     public static readonly bool On;
     static bool slang;
 
@@ -30,7 +32,9 @@ public static unsafe class Crt {
         vignette = p.Length > 2 && p[2] == "1" ? 1 : 0;
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FF9_SLANG")))
             try { slang = ff9_slang_init() != 0; } catch (Exception e) { Log.Warn("RetroArch shader: " + e.Message); }
-        On = style > 0 || slang;
+        sharpen = int.TryParse(Environment.GetEnvironmentVariable("FF9_SHARPEN"), out int sh) ? Math.Max(0, Math.Min(10, sh)) : 0;
+        On = style > 0 || slang || sharpen > 0;
+        if (sharpen > 0) Log.Info($"sharpen: {sharpen * 10}%");
         if (style > 0) Log.Info($"CRT filter: style {style}, curvature {curve}, vignette {vignette}");
         if (slang) Log.Info("CRT filter: a RetroArch shader preset draws the picture");
     }
@@ -65,7 +69,7 @@ public static unsafe class Crt {
             if (drawn) return;
             slang = false;      // failed: the reason is in slang/status.txt; the filter's own style from now on
         }
-        if (style == 0 || failed) return;
+        if ((style == 0 && sharpen == 0) || failed) return;
         if (prog == 0 && !Build()) { failed = true; return; }
         if (tex == 0 || texW != w || texH != h) {
             if (tex == 0) tex = GL.GenTexture();
@@ -113,7 +117,7 @@ public static unsafe class Crt {
         GL.glUniform1i(locTex, 0);
         var r = picture.width >= 1 && picture.height >= 1 ? picture : new Rect(0, 0, w, h);
         float* v = stackalloc float[4];
-        v[0] = style; v[1] = curve; v[2] = vignette; v[3] = 0;
+        v[0] = style; v[1] = curve; v[2] = vignette; v[3] = sharpen / 10f;
         GL.glUniform4fv(locParams, 1, v);
         v[0] = r.x; v[1] = r.y; v[2] = r.width; v[3] = r.height;
         GL.glUniform4fv(locRect, 1, v);
@@ -153,7 +157,7 @@ void main() {
 
     // FF7Recomp's CRT_FUNCS / CRT_BLOCK (tools/ffnx_edit_android.py) in GLSL ES 3.00. The texture is
     // the whole screen; u_rect is the picture's part of it (x, y, w, h in pixels), u_screen
-    // (w, h, 1/w, 1/h). u_params: style (1-4), curvature, vignette.
+    // (w, h, 1/w, 1/h). u_params: style (0-4), curvature, vignette, sharpen (0-1).
     const string FS = @"#version 300 es
 precision highp float;
 precision highp int;
@@ -227,6 +231,20 @@ vec3 crtStyled(vec2 uv, vec2 frag, float style, float curve, float vignette) {
     return vignette > 0.5 ? col * crtVignette(pos) : col;
 }
 
+// contrast-adaptive: more where there is room, none at edges that are already hard
+vec3 sharpened(vec2 uv, vec3 c, float amount) {
+    vec2 px = u_screen.zw;
+    vec3 n = texture(u_tex, uv - vec2(0.0, px.y)).rgb;
+    vec3 s = texture(u_tex, uv + vec2(0.0, px.y)).rgb;
+    vec3 w = texture(u_tex, uv - vec2(px.x, 0.0)).rgb;
+    vec3 e = texture(u_tex, uv + vec2(px.x, 0.0)).rgb;
+    vec3 lo = min(c, min(min(n, s), min(w, e)));
+    vec3 hi = max(c, max(max(n, s), max(w, e)));
+    vec3 room = sqrt(clamp(min(lo, vec3(1.0) - hi) / max(hi, vec3(0.001)), 0.0, 1.0));
+    vec3 k = room * (-amount / mix(8.0, 5.0, amount));
+    return clamp((c + (n + s + w + e) * k) / (vec3(1.0) + 4.0 * k), 0.0, 1.0);
+}
+
 void main() {
     vec2 frag = gl_FragCoord.xy;
     vec4 color = texture(u_tex, frag * u_screen.zw);
@@ -244,6 +262,8 @@ void main() {
             cpos = crtWarp(cpos, vec2(1.0 / 48.0, 1.0 / 36.0));
             color = (cpos.x < 0.0 || cpos.x > 1.0 || cpos.y < 0.0 || cpos.y > 1.0) ? vec4(0.0, 0.0, 0.0, 1.0) : texture(u_tex, picTex(cpos));
         }
+        if (u_params.w > 0.0 && cpos.x >= 0.0 && cpos.x <= 1.0 && cpos.y >= 0.0 && cpos.y <= 1.0) color.rgb = sharpened(picTex(cpos), color.rgb, u_params.w);
+        if (style < 0.5) { o_color = vec4(color.rgb, 1.0); return; }
         float scan = 0.5 + 0.5 * cos(6.2831853 * cpos.y * 240.0);
         float grille = mod(floor(frag.x), 3.0) < 0.5 ? 1.0 : 0.92;
         vec2 d = cpos - vec2(0.5);

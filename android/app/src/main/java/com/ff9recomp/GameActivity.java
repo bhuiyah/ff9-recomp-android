@@ -92,6 +92,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         } else if (panelsButton || panelKeyBit != 0) {
             panel = new CompanionView(this);
         }
+        // Settings > Display > Lock rotation (GitHub #94, as FF7Recomp's #73): a phone lying flat can turn the game by
+        // itself. Portrait needs a layout that has one (Portrait, Side by side).
+        int lock = prefs.getInt("rotation_lock", 0);
+        if (lock == 1) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        else if (lock == 2 && (portrait || side)) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        pip = prefs.getBoolean("pip", false);
         // the on-screen pad (Settings > Touch controls: Auto shows it when no controller is connected)
         // Settings > Hotkeys: a button of the player's own for each hotkey (GitHub #51)
         touchMode = prefs.getInt("touch_controls", 0);
@@ -315,9 +321,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void applyPanelsHidden() {
         if (sidePanels == null || showTab == null) return;
-        ((GameFrame) root).sideFull = sideHidden;
-        sidePanels.setVisibility(sideHidden ? View.GONE : View.VISIBLE);
-        showTab.setVisibility(sideHidden ? View.VISIBLE : View.GONE);
+        boolean small = isInPictureInPictureMode(), hide = sideHidden || small;   // the small window has the game only
+        ((GameFrame) root).sideFull = hide;
+        sidePanels.setVisibility(hide ? View.GONE : View.VISIBLE);
+        showTab.setVisibility(hide && !small ? View.VISIBLE : View.GONE);
         root.requestLayout();
     }
 
@@ -718,6 +725,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         updatePanelButton();
         if (touch == null) return;
         boolean show = touchMode == 1 || (touchMode == 0 && companion == null && companionHost == null && !gamepadConnected());
+        show &= !isInPictureInPictureMode();   // not over the small window (GitHub #94)
         touch.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show && (touchButtons | touchLt | touchRt | touchLx | touchLy | touchRx | touchRy) != 0) { touchButtons = touchLt = touchRt = touchLx = touchLy = touchRx = touchRy = 0; send(); }
     }
@@ -821,6 +829,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
+        if (isInPictureInPictureMode()) return;   // GitHub #94: the small window is not a new layout
         if ((portrait || side) && isTall() != arrangedTall) arrange(isTall());   // turned upright or sideways
         ui.post(this::followGameDisplay);
     }
@@ -837,6 +846,56 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         panelsFor = -1;
         showCompanion();
         updatePanelButton();
+    }
+
+    // ---- Picture-in-picture (Settings > Display, GitHub #94, as FF7Recomp's #106). Switching to another app puts the
+    // game in a small window on top instead of the background, where Android's low-memory killer closes it
+    // first on phones with little RAM. It goes on running and drawing into the smaller surface; the pad and the
+    // panels step aside while it is small. Main screen only: with Swap screens it goes to the background as before.
+    private boolean pip;
+
+    private boolean pipAllowed() {
+        android.view.Display d = getDisplay();
+        return pip && (d == null || d.getDisplayId() == android.view.Display.DEFAULT_DISPLAY)
+                && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    private android.app.PictureInPictureParams pipParams() {
+        int w = Math.max(1, root.getWidth()), h = Math.max(1, root.getHeight());
+        android.graphics.Rect from = new android.graphics.Rect();
+        boolean seen = root.getGlobalVisibleRect(from);
+        if (w < 2 || h < 2) { w = 16; h = 9; }
+        if (w * 100 > h * 239) w = h * 239 / 100;           // Android takes 1:2.39 to 2.39:1
+        if (h * 100 > w * 239) h = w * 239 / 100;
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(w, h));
+        if (seen) b.setSourceRectHint(from);
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipAllowed()).setSeamlessResizeEnabled(false);
+        return b.build();
+    }
+
+    /** Android 12+: the small window opens by itself on the Home gesture; before that onUserLeaveHint opens it. */
+    private void updatePip() {
+        if (!pip || isInPictureInPictureMode()) return;
+        try { setPictureInPictureParams(pipParams()); } catch (RuntimeException e) { Log.w(TAG, "pip: " + e); }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!pipAllowed() || isInPictureInPictureMode() || android.os.Build.VERSION.SDK_INT >= 31) return;
+        try { enterPictureInPictureMode(pipParams()); } catch (RuntimeException e) { Log.w(TAG, "pip: " + e); }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean in, android.content.res.Configuration c) {
+        super.onPictureInPictureModeChanged(in, c);
+        Log.i(TAG, in ? "picture-in-picture" : "full screen again");
+        if (in && panelLayer != null) panelLayer.setOpen(false);
+        if (fpsView != null) fpsView.setVisibility(in ? View.GONE : View.VISIBLE);
+        if (arrangedTall && panel != null) panel.setVisibility(in ? View.GONE : View.VISIBLE);
+        applyPanelsHidden();
+        updateTouch();
+        if (!in) ui.post(() -> onConfigurationChanged(getResources().getConfiguration()));
     }
 
     @Override
@@ -1021,6 +1080,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 Os.setenv("FF9_SPEED_STEPS", String.valueOf(Settings.get(GameActivity.this, Settings.find("speed_steps"))), true);   // Core/Companion.cs
                 File fg = FrameGen.active(getSharedPreferences("launcher", MODE_PRIVATE), gi.files);
                 if (fg != null) Os.setenv("FF9_FRAMEGEN", fg.getPath(), true); else Os.unsetenv("FF9_FRAMEGEN");
+                PanelPictures.refresh(gi);
                 Os.setenv("FF9_WORLDMAP_DIR", new File(gi.files, "worldmap").getPath(), true);   // the panels' world map (Core/Companion.cs)
                 // Game files > Storage > Mods folder: the host answers the mod folders from there (src/host/modsdir.c)
                 if (Storage.modsInUse(GameActivity.this) != null) Os.setenv("FF9_MODS_DIR", gi.mods.getPath(), true);
@@ -1034,6 +1094,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Picture: narrow (4:3) areas stretched to the screen (engine Gfx/Pipeline.cs)
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
+                Os.setenv("FF9_SHARPEN", String.valueOf(Settings.get(this, Settings.find("sharpen"))), true);   // GitHub #94
+                Os.setenv("FF9_BPLUS_REVIVE", Settings.get(this, Settings.find("bplus_revive")) != 0 ? "1" : "0", true);   // Core/BattlePlus.cs
                 {   // Settings > RetroArch shaders: the preset and its changed parameters (src/host/slang.c)
                     String sp = SlangShaders.ENABLED ? getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_preset", "") : "";
                     SlangShaders.write(gi.files, sp, SlangShaders.decode(getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_params:" + sp, "")));
@@ -1108,7 +1170,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (focus) hideSystemUi();
+        if (focus) { hideSystemUi(); updatePip(); }
     }
 
     private static int bit(int code) {
@@ -1336,6 +1398,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     protected void onResume() {
         super.onResume();
         if (resumedOnce) readControls(null);
+        ui.postDelayed(this::updatePip, 500);   // once the game's frame has its size
         resumedOnce = true;
     }
 

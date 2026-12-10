@@ -168,6 +168,9 @@ public static class Player {
         return -1;
     }
 
+    // FF9_TEST_DESTROY_LATE=1 (tests): destroyed objects are drawn once more, as before 1.0.32
+    static readonly bool destroyLate = Environment.GetEnvironmentVariable("FF9_TEST_DESTROY_LATE") != null;
+
     static void Frame() {
         Native.FaultHandlers.Tick();
         Clock.Tick();
@@ -183,7 +186,13 @@ public static class Player {
         Prof.Part(1, ref ps);
         Native.Compat.FieldTick();
         RunStarts();
-        foreach (var b in WithUpdate) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.Update);
+        BuildPhases();
+        var phase = Phase.Update;
+        phase.Check();
+        for (int i = phase.Next(0); i >= 0; i = phase.Next(i + 1)) {
+            var b = phase.List[i];
+            if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.Update, null, b.Methods.UpdateCall);
+        }
         DebugDump.TraceChoco("update");
         Prof.Part(2, ref ps);
         // Behaviours enabled during Update get Start this frame, before yield-null coroutines and
@@ -200,9 +209,19 @@ public static class Player {
         AsyncOps.Tick();
         AnimationTick?.Invoke(Clock.Delta);
         Prof.Part(4, ref ps);
-        foreach (var b in WithLate) if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate);
+        BuildPhases();
+        phase = Phase.Late;
+        phase.Check();
+        for (int i = phase.Next(0); i >= 0; i = phase.Next(i + 1)) {
+            var b = phase.List[i];
+            if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate, null, b.Methods.LateCall);
+        }
         DebugDump.TraceChoco("late");
         Prof.Part(5, ref ps);
+        // What Object.Destroy was asked to remove goes before the frame is drawn, as in Unity. It went after:
+        // the hood Garnet throws off on the stage ends its flight, is put back in its first pose and deleted in
+        // one step, and was drawn over her once more for that frame (GitHub #78).
+        if (!destroyLate) Destroyer.Flush();
         FieldEffects.Tick();
         Render?.Invoke();
         Prof.Part(6, ref ps);
@@ -219,10 +238,12 @@ public static class Player {
         Prof.Part(8, ref ps);
         DebugDump.Tick();
         Companion.Tick();
-        RetroAchievements.Tick();
+        long rt = Prof.T0(); RetroAchievements.Tick(); Prof.Call(15, rt);
         UiSounds.Tick();
         MusicTrace.Tick();
         ImmortalTest.Tick();
+        BattleTrace.Tick();
+        BattlePlus.Tick();
         HarmonyTest.Tick();
         Native.Compat.LanguageTick();
         TestLoad.Tick();
@@ -244,19 +265,17 @@ public static class Player {
     // The behaviours with an Update, LateUpdate or FixedUpdate, in the same order: some 9,000 of the
     // game's have none, and three walks over all of them each frame took 3 ms on the Thor (GitHub #91).
     // New arrays when a behaviour comes or goes, so a walk under way isn't disturbed.
-    static NMonoBehaviour[] withUpdate = Array.Empty<NMonoBehaviour>(), withLate = withUpdate, withFixed = withUpdate, withGui = withUpdate;
+    static NMonoBehaviour[] withFixed = Array.Empty<NMonoBehaviour>(), withGui = withFixed;
     static int listVersion, builtVersion = -1;
     static void BuildPhases() {
         if (builtVersion == listVersion) return;
         builtVersion = listVersion;
         var l = Behaviours;
-        withUpdate = l.Where(b => b.Methods.Update != null).ToArray();
-        withLate = l.Where(b => b.Methods.LateUpdate != null).ToArray();
+        Phase.Update = new Phase(l.Where(b => b.Methods.Update != null).ToArray(), false);
+        Phase.Late = new Phase(l.Where(b => b.Methods.LateUpdate != null).ToArray(), true);
         withFixed = l.Where(b => b.Methods.FixedUpdate != null).ToArray();
         withGui = l.Where(b => b.Methods.OnGUI != null).ToArray();
     }
-    static NMonoBehaviour[] WithUpdate { get { BuildPhases(); return withUpdate; } }
-    static NMonoBehaviour[] WithLate { get { BuildPhases(); return withLate; } }
     public static NMonoBehaviour[] WithGui { get { BuildPhases(); return withGui; } }
     static NMonoBehaviour[] WithFixed { get { BuildPhases(); return withFixed; } }
 
@@ -368,7 +387,6 @@ public static class Player {
 
     /// Activation changes on a hierarchy: OnEnable/Awake or OnDisable for behaviours below.
     public static void HierarchyActivationChanged(NGameObject go) {
-        Icalls.GameObjectIcalls.HierarchyVersion++;
         var list = new List<NMonoBehaviour>();
         Collect(go.Transform, list);
         foreach (var b in list) {
@@ -402,7 +420,7 @@ public static class Player {
     static bool IsUnderDontDestroy(NGameObject go) => go.Transform.Root.GameObject.DontDestroy;
 }
 
-/// Object.Destroy: deferred to the end of the frame; DestroyImmediate: now.
+/// Object.Destroy: deferred to just before the frame is drawn (or its end, when asked for after that); DestroyImmediate: now.
 public static class Destroyer {
     static readonly List<(NObject obj, float at)> pending = new();
 
@@ -477,8 +495,8 @@ public static class Prof {
     static int frames;
     public static bool On => every > 0;
     // time in chosen engine calls (FF9_TRACE_PROFILE): bucket -> ticks, calls
-    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX" };
-    public static readonly long[] CallTicks = new long[13], CallCount = new long[13];
+    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX", "panels.Build", "panels.Windows", "ra" };
+    public static readonly long[] CallTicks = new long[16], CallCount = new long[16];
     public static long T0() => every > 0 ? Stopwatch.GetTimestamp() : 0;
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern unsafe int ff9_sfx_prof(ulong* o, int n);
     public static void Call(int i, long t0) { if (t0 == 0) return; CallTicks[i] += Stopwatch.GetTimestamp() - t0; CallCount[i]++; }

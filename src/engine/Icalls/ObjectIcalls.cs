@@ -29,7 +29,6 @@ static class ObjectIcalls {
         // Unity: a component's name is its GameObject's; keep the copies in step
         var o = Registry.Of<NObject>(self);
         var g = o as NGameObject ?? (o as NComponent)?.GameObject;
-        GameObjectIcalls.HierarchyVersion++;
         o.Name = v ?? "";
         if (g == null) return;
         g.Name = o.Name;
@@ -161,21 +160,31 @@ public static class GameObjectIcalls {
 
     [Icall("UnityEngine.GameObject::Find")]
     static GameObject? Find(string name) { long pt = Core.Prof.T0(); var r = FindImpl(name); Core.Prof.Call(7, pt); return r; }
-    // GameObject.Find by plain name: the last answer is kept while it is still the first match. Ids only
-    // grow, so a newer object can't come before it; activations, renames and reparenting (which could
-    // bring an older object in) bump HierarchyVersion and empty the cache. Battle effects look up
-    // "Battle Camera" several times a frame, and each scan walked every object.
-    public static int HierarchyVersion;
-    static readonly Dictionary<string, NGameObject> findCache = new();
-    static int findCacheVersion;
+    // GameObject.Find asks Core/NameIndex (GitHub #91).
+    // FF9_TEST_FIND_CHECK=1 (tests): every answer against a walk over all objects, as it was done before
+    static readonly bool findCheck = Environment.GetEnvironmentVariable("FF9_TEST_FIND_CHECK") != null;
+    static int findsChecked;
 
     static GameObject? FindImpl(string name) {
         if (string.IsNullOrEmpty(name)) return null;
-        if (findCacheVersion != HierarchyVersion) { findCache.Clear(); findCacheVersion = HierarchyVersion; }
-        if (!name.Contains('/') && findCache.TryGetValue(name, out var hit)) {
-            if (hit.Managed != null && Registry.ById(hit.Id) == hit && hit.Name == name && hit.ActiveInHierarchy) return (GameObject)hit.Managed;
-            findCache.Remove(name);
+        NGameObject? g;
+        if (name.Contains('/')) {
+            string p = name.TrimStart('/');
+            string first = p.Split('/')[0];
+            var root = NameIndex.Find(first, rootOnly: true);
+            var t = root == null ? null : p.Length > first.Length ? root.Transform.Find(p[(first.Length + 1)..]) : root.Transform;
+            if (root != null && (t == null || !t.GameObject.ActiveInHierarchy)) return FindWalk(name);    // another root of that name may have it
+            g = t?.GameObject;
+        } else g = NameIndex.Find(name);
+        var found = g?.Managed as GameObject;
+        if (findCheck) {
+            if (!ReferenceEquals(found, FindWalk(name))) Log.Warn($"find '{name}': the index gives {g}, the walk another");
+            if (++findsChecked % 2000 == 0) Log.Info($"find: {findsChecked} answers checked");
         }
+        return found;
+    }
+
+    static GameObject? FindWalk(string name) {
         if (name.Contains('/')) {
             string p = name.TrimStart('/');
             string first = p.Split('/')[0];
@@ -187,7 +196,7 @@ public static class GameObjectIcalls {
             return null;
         }
         foreach (var n in Registry.All)
-            if (n is NGameObject g && !g.IsAsset && g.Name == name && g.ActiveInHierarchy) { findCache[name] = g; return (GameObject)g.Managed!; }
+            if (n is NGameObject g && !g.IsAsset && g.Name == name && g.ActiveInHierarchy) return (GameObject)g.Managed!;
         return null;
     }
 

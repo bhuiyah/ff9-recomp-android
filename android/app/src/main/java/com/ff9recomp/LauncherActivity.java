@@ -720,8 +720,8 @@ public class LauncherActivity extends Activity {
 
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
-        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "skip_intros", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
-        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "turbo_dialog" },
+        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "rotation_lock", "pip", "skip_intros", "sharpen", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
+        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "bplus_revive", "turbo_dialog" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
@@ -796,7 +796,7 @@ public class LauncherActivity extends Activity {
                     if (o.key.equals("crt_filter")) crtOptions(col, c);
                 } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("touch_haptic_strength") || o.key.equals("speed_steps")) {
                     if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
-                    if (o.key.equals("panel_key") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
+                    if (o.key.equals("panel_key") || o.key.equals("rotation_lock") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
                     RadioGroup rg = new RadioGroup(this);
                     int cur = Settings.get(this, o);
                     for (int i = 0; i < o.choices.length; i++) {

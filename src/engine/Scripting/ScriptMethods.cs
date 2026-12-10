@@ -14,6 +14,11 @@ public sealed class ScriptMethods {
                        OnBecameVisible, OnBecameInvisible, OnTransformParentChanged, OnTransformChildrenChanged,
                        OnRectTransformDimensionsChange;
 
+    // Update's and LateUpdate's callers, kept here: they are called by the thousand each frame (GitHub #91)
+    Func<object, object?, object?>? updateCall, lateCall;
+    public Func<object, object?, object?>? UpdateCall => Update == null ? null : updateCall ??= Invoker(Update);
+    public Func<object, object?, object?>? LateCall => LateUpdate == null ? null : lateCall ??= Invoker(LateUpdate);
+
     const BindingFlags Inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
     static readonly Dictionary<Type, ScriptMethods> cache = new();
 
@@ -62,7 +67,7 @@ public sealed class ScriptMethods {
     /// returns IEnumerator (e.g. "IEnumerator Start()") is started as a coroutine.
     static readonly bool traceMods = Environment.GetEnvironmentVariable("FF9_TRACE_MODCALLS") != null;
 
-    public static void Call(Core.NMonoBehaviour mb, MethodInfo? mi, object? arg = null) {
+    public static void Call(Core.NMonoBehaviour mb, MethodInfo? mi, object? arg = null, Func<object, object?, object?>? caller = null) {
         if (mi == null || mb.Managed == null) return;
         // FF9_TRACE_MODCALLS=1: each call into a mod's script (assemblies not the game's), so the
         // last line before a crash names it
@@ -70,7 +75,7 @@ public sealed class ScriptMethods {
             Log.Info($"modcall {mi.DeclaringType!.FullName}.{mi.Name}");
         long p0 = Core.Prof.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         try {
-            object? r = Invoker(mi)(mb.Managed, arg);
+            object? r = (caller ?? Invoker(mi))(mb.Managed, arg);
             if (r is IEnumerator e) Coroutines.Start(mb, e);
         } catch (Exception ex) when (ex.GetType().Name == "ExitGUIException") {     // GUIUtility.ExitGUI: ends this event's OnGUI
         } catch (Exception ex) {

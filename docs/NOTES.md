@@ -1670,3 +1670,30 @@ The swirl stayed black. Three things, all needed:
 - MODS under SELECT (TouchControls): there only while a mod's OnGUI runs (ff9_gui_shown -> nativeGuiShown, polled). It puts the
   rest of the pad away and back. With it on the pad, a touch on an on-screen button no longer reaches the overlay too (keeps()).
   It doesn't count in its group's bounds, so saved layouts stay where they are.
+
+## Cinna, Marcus and Blank in the battle scripts (1.0.32, GitHub #29)
+- Steiner's fight below the stage (battle 337, EVT_BATTLE_TH_E003) ends with him breaking Blank's Pluto armour; here it hit
+  Zidane or Cinna, who turned into a second Blank. Not Alternate Fantasy, as 1.0.3's notes had it: it happens without mods.
+- Cause, in Memoria (2026-11-09, still in its repository on 2026-12-06): EventEngineUtils.GetEventCharacterSId finds no script entry
+  for those three in the game's own battle scripts, so EventEngine.StartEvents makes no object for them, and what the script asks
+  about them is answered with another member's values. Core/BattleActors.cs gives them Quina's, Eiko's and Amarant's entries, as the
+  original game and ff9play.CharacterIDToEventId do, and characters added by mods any free one. Battles only.
+- FF9_TRACE_BATTLE=1 logs the units and the enemy scripts' variables (the target is at bytes 3-4: 0 before, 4 = Blank now).
+  Event scripts (.eb) can be cut out of p0data7.bin by name; a TextAsset's length is the 4 bytes before "EV".
+
+## Destroyed objects are gone before the frame is drawn (1.0.32, GitHub #78)
+- Destroyer.Flush ran after the render; in Unity what Object.Destroy removes goes after the updates, before rendering. Garnet's thrown
+  hood was back in its first pose for that one frame. FF9_TEST_DESTROY_LATE=1 is the old way (compared by screen recording).
+
+## CPU time in battles and on the results screen (1.0.32, GitHub #91)
+- Thor, battle 1 without mods, FF9_TRACE_PROFILE=120, logic per frame: choosing commands 10.2 -> 6.1-6.6 ms, results screen 8.1 -> 3.8 ms.
+- GameObject.Find("Battle Camera"), up to 7 times a frame, walked all 27,000 objects each time: the cache of answers was emptied by
+  anything switched on or off. Core/Objects.cs NameIndex keeps the objects by name. FF9_TEST_FIND_CHECK=1 compares with the walk.
+- Phase (Objects.cs): a bit per behaviour that is on; 7,000 were asked each frame for the 30 to 170 that run. FF9_TEST_PHASE_CHECK=1
+  compares them all. Both checks were clean in battles, menus, the world map and 8 fields.
+
+## FF7Recomp features (1.0.32, GitHub #94)
+- Lock rotation, Picture-in-picture (GameActivity), Sharpen (Crt.cs, FF9_SHARPEN; don't test the copy's alpha, it is 0), Battle+ revives
+  (Core/BattlePlus.cs, FF9_BPLUS_REVIVE, off by default). The last one standing is caught at once, before the party counts as lost.
+- The panels' portraits, icons and world map are the game's own, saved to files/worldmap once and for good, so mods turned on later never
+  showed: PanelPictures clears them when the mods that are on change (worldmap/mods.txt). Tested with a made-up portrait mod.

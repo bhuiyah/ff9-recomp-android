@@ -50,6 +50,10 @@ final class Settings {
         // as FF7Recomp's GitHub #87 (PanelButton)
         new Option("panel_button", "Button for the panels (one screen)", "A small button over the game, when it fills the screen, opens the second screen's panels (party, map, items, Save/Load, speed). "
                 + "Their arrow, or a tap on the game beside them, closes them. Drag the button to move it. A controller button can do it too (Controls).", 0),
+        // GitHub #94, as FF7Recomp's #73 and #106 (GameActivity)
+        new Option("rotation_lock", "Lock rotation", "Keeps the game the way it is set here when the phone is turned or lies flat. Portrait is for Portrait and Side by side.", 0,
+                "Off", "Landscape", "Portrait"),
+        new Option("pip", "Picture-in-picture", "When you switch to another app, the game goes on in a small window on top instead of going to the background, where Android may close it when memory runs low. Tap the window to bring the game back.", 0),
         new Option("skip_intros", "Skip logos", "Straight to the title screen.", 1),
         new Option("speed", "Speed-up booster", "How fast the game runs while the High Speed booster is on.", 1,
                 "2x", "3x", "4x", "5x"),
@@ -58,6 +62,7 @@ final class Settings {
                 "On / off", "1.5×, 2×, 3×", "1.5× on / off"),
         // GitHub #82: for players who don't want the cheats in the way
         new Option("speed_only", "Speed only (no cheats)", "No battles, Battle assist and 9999 damage aren't offered: the second screen's buttons and its Extras tab keep only Speed, and the touch pad's BOOST becomes a Speed button.", 0),
+        new Option("bplus_revive", "Battle+ revives", "While Battle+ (the Battle Assistance booster) is on, a party member who falls gets up again with full HP and MP. Battles the story wants you to lose can't be lost that way: turn Battle+ off there.", 0),
         new Option("boosters", "Boosters", "The game's own boosters: High Speed, Battle Assistance, No Encounters and more (in-game menu).", 1),
         new Option("turbo_dialog", "Fast dialog", "Holding confirm speeds text along.", 1),
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),
@@ -85,6 +90,9 @@ final class Settings {
         new Option("rumble", "Rumble", "The game's vibration on the controller, or on the device.", 1, "Off", "Light", "Strong"),
         // GitHub #74: drawn on the GPU (engine Gfx/Crt.cs), with FF7Recomp's styles and switches (crt_style, crt_curvature, crt_vignette)
         new Option("crt_filter", "CRT filter", "An old TV's look over the game (scanlines on its 240 lines), and lines over the panels.", 0),
+        // GitHub #94, as FF7Recomp's #132 (engine Gfx/Crt.cs)
+        new Option("sharpen", "Sharpen", "Makes small details crisper, with hardly any work for the device; it helps most with Resolution below Full. The CRT filter's TV, Sharp monitor and Soft TV styles and RetroArch shaders don't use it.", 0,
+                "Off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"),
         // GitHub #92: OnGUI mods are laid out for a PC screen (engine Gfx/Imgui.cs, Zoom)
         new Option("mod_overlay", "Mod overlay size", "Mods that draw their own windows and buttons over the game (a multiplayer mod's): larger ones are easier to tap on a phone.", 0,
                 "100%", "125%", "150%", "175%", "200%", "250%"),

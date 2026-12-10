@@ -28,6 +28,16 @@ __attribute__((visibility("default"))) void Soloud_setLoopEndPoint(void *s, unsi
     so->unlockAudioMutex_internal();
 }
 
+// 1 while a voice fades out to a scheduled stop (Memoria's SoundCtrl_Stop): Compat.CreateSound
+__attribute__((visibility("default"))) int ff9_voice_stopping(void *s, unsigned int h) {
+    auto *so = (Soloud *)s;
+    so->lockAudioMutex_internal();
+    int ch = so->getVoiceFromHandle_internal(h);
+    int stopping = ch >= 0 && so->mVoice[ch] && so->mVoice[ch]->mStopScheduler.mActive != 0;
+    so->unlockAudioMutex_internal();
+    return stopping;
+}
+
 __attribute__((visibility("default"))) void WavStream_setLoopStartPoint(void *w, double t) { ((WavStream *)w)->setLoopPoint(t); }
 __attribute__((visibility("default"))) double WavStream_getLoopStartPoint(void *w) { return ((WavStream *)w)->getLoopPoint(); }
 __attribute__((visibility("default"))) void WavStream_setLoopEndPoint(void *w, double t) { ((WavStream *)w)->mLoopEnd = t; }

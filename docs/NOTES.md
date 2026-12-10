@@ -1522,3 +1522,16 @@ The swirl stayed black. Three things, all needed:
   does; FF9_TEST_NO_EFFECT_VOICES=1 is the old way. Thor, 1314:12:125,95,75,55,45,35,26: one voice sought
   back six times before, seven voices each played to 1.5 s after. Blk Mag still opens with one select sound.
 - The Lindblum hideout's looping sounds (1595, 1610) are hums, not bells: the reporter's bell there not found.
+
+## A stopped voice is never started again (1.0.23, GitHub #86)
+- The bell #86 was about is also a stream: field 702's script (7:17; 703 and 704 alike) plays "song" 27 with
+  FF9SOUND_STREAM_PLAY every second while the hand bell is answered. The Tantalus hideout (565, 5:13) does
+  it with stream 6. STREAM_PLAY stops the stream first (a 0.1 s fade to a scheduled stop), then
+  StaticCreateSound finds that voice still there and starts it over: it ended 0.1 s later, and every other
+  strike was silent. 1.0.22 gave new voices only to SoundEffect profiles; these are Song.
+- Compat.CreateSound makes a new voice, for any type, when the old one has a stop scheduled
+  (ff9_voice_stopping in soloud_ext.cpp).
+- FF9_TEST_SCRIPT=object:function[:frames] runs a field script's function: with FF9_TEST_FIELDS=702:1500,
+  7:17 is the great bell, 6:14 the answering bells. FF9_TEST_SOUNDS=6:60:127,127,127,127:stream plays a
+  stream again and again (565's object 5 isn't there late in the story). FF9_TEST_REUSE_STOPPING=1 is the old way.
+- Thor: before, strikes ended at 0.1 s every other time; after, each rings until the next, both streams.

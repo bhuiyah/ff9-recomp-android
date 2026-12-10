@@ -132,7 +132,8 @@ public static class TestLoad {
 
     // FF9_TEST_SOUNDS=id:frames:vol,vol,... (tests, GitHub #86): once a field has been up for 300 frames, plays
     // that effect as a field script's RunSoundCode3 does, so many frames apart, at each volume (0-127) in
-    // turn. The bell of Gizamaluke's Grotto: 1314:12:125,95,75,55,45,35,26
+    // turn. The bell of Gizamaluke's Grotto: 1314:12:125,95,75,55,45,35,26. With :stream after the volumes, that
+    // stream as RunSoundCode2 does (FF9SOUND_STREAM_PLAY). The Tantalus hideout's bell: 6:90:127,127,127,127:stream
     static readonly string? soundsSpec = Environment.GetEnvironmentVariable("FF9_TEST_SOUNDS");
     static long soundsSince = -1;
     static int soundsAt;
@@ -147,8 +148,38 @@ public static class TestLoad {
         try {
             var play = T("FF9Snd").GetMethods(F).First(m => m.Name == "FF9Sound" && m.GetParameters().Length == 5);
             Log.Info($"test sounds: {p[0]} at volume {vols[soundsAt]}, f{Clock.Frame}");
-            play.Invoke(null, new object[] { 53248, int.Parse(p[0]), 0, 128, int.Parse(vols[soundsAt++]) });
+            bool stream = p.Length > 3;
+            int vol = int.Parse(vols[soundsAt++]);
+            play.Invoke(null, stream ? new object[] { 40960, int.Parse(p[0]), 128, 0, 0 } : new object[] { 53248, int.Parse(p[0]), 0, 128, vol });
         } catch (Exception e) { soundsAt = int.MaxValue; Log.Warn("test sounds failed: " + e); }
+    }
+
+    // FF9_TEST_SCRIPT=object:function[:frames] (tests, GitHub #86): once the field after the first has been up
+    // for so many frames (default 300), runs that function of the field's own script on that object, as a
+    // script's RunScriptAsync does. Field 702's great bell rings in 7:17, its answering bells in 6:14.
+    static readonly string? scriptSpec = Environment.GetEnvironmentVariable("FF9_TEST_SCRIPT");
+    static long scriptSince = -1;
+    static bool scriptDone;
+
+    static void TestScript() {
+        if (scriptSpec == null || scriptDone || fieldsDone == 0 && fieldsSpec != null) return;
+        if (Player.LastSceneLoaded != "FieldMap") { scriptSince = -1; return; }
+        if (scriptSince < 0) { scriptSince = Clock.Frame; return; }
+        var p = scriptSpec.Split(':');
+        if (Clock.Frame - scriptSince < (p.Length > 2 ? int.Parse(p[2]) : 300)) return;
+        scriptDone = true;
+        try {
+            object ee = Inst("PersistenSingleton`1", "EventEngine")!;
+            var obj = ee.GetType().GetMethod("FindObjByUID", F)!.Invoke(ee, new object[] { int.Parse(p[0]) });
+            var request = ee.GetType().GetMethods(F).First(m => m.Name == "Request" && m.GetParameters().Length == 4);
+            // the engine reads the running object's id to return to: any will do here
+            var exec = ee.GetType().GetField("gExec", F)!;
+            object? was = exec.GetValue(ee);
+            if (was == null) exec.SetValue(ee, obj);
+            object? ok = obj == null ? "no such object" : request.Invoke(ee, new object[] { obj, 1, int.Parse(p[1]), false });
+            exec.SetValue(ee, was);
+            Log.Info($"test script: {scriptSpec}: {ok}, f{Clock.Frame}");
+        } catch (Exception e) { Log.Warn("test script failed: " + e); }
     }
 
     // FF9_TEST_WORLD=x,z/x,z/...[:frames[:scenario]] (tests, GitHub #85): once the world map is up, puts the player at
@@ -184,6 +215,7 @@ public static class TestLoad {
     public static void Tick() {
         TestWorld();
         TestSounds();
+        TestScript();
         TestFields();
         TestSave();
         TestQuadMist();

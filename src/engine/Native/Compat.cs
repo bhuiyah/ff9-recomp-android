@@ -152,6 +152,13 @@ public static class Compat {
     // (sound 1314, 1.5 s) seven times 0.2 s apart, each quieter, to ring over one another: only the
     // last, faint one rang out. Effects that loop keep their one voice (it would never be stopped),
     // and so does music, voice acting and the battle effects, whose player counts on it.
+    // A voice told to stop fades for 0.1 s or more and is then gone: no sound of any kind goes back
+    // to it. A field's stream (FF9SOUND_STREAM_PLAY) is stopped and played again by its script while
+    // it rings: the great bell of the grotto (stream 27, every second) and the Tantalus hideout's in
+    // Lindblum (stream 6). Started over on the fading voice, every other strike was silent after 0.1 s.
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_voice_stopping(IntPtr soloud, uint voice);
+    static FieldInfo? slNative;
+    static readonly bool reuseStopping = Environment.GetEnvironmentVariable("FF9_TEST_REUSE_STOPPING") != null;   // tests: as before 1.0.23
     static FieldInfo? spSoundID, spBankID, spType;
     static MethodInfo? slLooping, sdCreate;
     static PropertyInfo? sdInstance;
@@ -165,10 +172,11 @@ public static class Compat {
         spBankID = profile?.GetField("BankID", I);
         spType = profile?.GetField("SoundProfileType", I);
         slLooping = soloud.GetMethod("getLooping", I, null, new[] { typeof(uint) }, null);
+        slNative = soloud.GetField("objhandle", I);
         sdInstance = Type.GetType("ISdLibAPIProxy, Assembly-CSharp")?.GetProperty("Instance", S);
         sdCreate = sdInstance?.PropertyType.GetMethod("SdSoundSystem_CreateSound", I | BindingFlags.NonPublic, null, new[] { typeof(int) }, null);
         if (create == null || create.ReturnType != typeof(void) || spSoundID?.FieldType != typeof(int) || spBankID?.FieldType != typeof(int)
-            || spType == null || !spType.FieldType.IsEnum || !Enum.IsDefined(spType.FieldType, "SoundEffect") || slLooping == null || sdCreate == null) {
+            || spType == null || !spType.FieldType.IsEnum || !Enum.IsDefined(spType.FieldType, "SoundEffect") || slLooping == null || sdCreate == null || slNative?.FieldType != typeof(IntPtr)) {
             Log.Warn("effect voices: this Memoria's SoundPlayer differs; left as it is");
             return;
         }
@@ -182,7 +190,7 @@ public static class Compat {
             uint h = (uint)id;
             object so = slSoloud!.GetValue(null)!;
             int Int(MethodInfo m) => Convert.ToInt32(m.Invoke(so, new object[] { h }));
-            if (Int(slValid!) != 0) {
+            if (Int(slValid!) != 0 && (reuseStopping || ff9_voice_stopping((IntPtr)slNative!.GetValue(so)!, h) == 0)) {
                 bool ringing = spType!.GetValue(profile)!.Equals(effectType) && Int(slGetPause!) == 0 && Int(slLooping!) == 0;
                 // started a frame or two ago: the same sound asked for twice (issue 53), see SoloudStart
                 bool soon = slStartFrame.TryGetValue(h, out long f0) && Core.Clock.Frame - f0 <= RestartMinFrames;

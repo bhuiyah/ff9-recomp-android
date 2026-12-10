@@ -662,11 +662,27 @@ public class LauncherActivity extends Activity {
         if (testArgs != null) { g.putExtra("test_args", testArgs); testArgs = null; }
         if (testLoad != null && testLoad.matches("\\d+:\\d+")) { g.putExtra("test_load", testLoad); testLoad = null; }
         // Fetch Steam's copy before the game starts so Download on the title screen gets it. If the sync fails, the game starts anyway.
+        Runnable start = () -> raBeforeGame(() -> startGame(g));
         if (cloudSaves()) {
-            syncCloud(() -> { cloudAfterGame = true; startGame(g); });
+            syncCloud(() -> { cloudAfterGame = true; start.run(); });
             return;
         }
-        startGame(g);
+        start.run();
+    }
+
+    /** Signed in to RetroAchievements: its set and your unlocks before the game starts (offline: the last ones). */
+    private void raBeforeGame(Runnable then) {
+        RetroAchievementsLink ra = new RetroAchievementsLink(this);
+        if (!ra.signedIn()) { ra.signOut(); then.run(); return; }
+        busy = true;
+        status.setText("Getting your RetroAchievements...");
+        new Thread(() -> {
+            try { ra.prepare(); } catch (Exception e) {
+                android.util.Log.w(RetroAchievementsLink.TAG, "offline: " + e.getMessage());
+                try { ra.writeRunnable(); } catch (Exception ignored) { }
+            }
+            runOnUiThread(() -> { busy = false; status.setText(""); then.run(); });
+        }).start();
     }
 
     private void startGame(Intent g) {
@@ -2516,7 +2532,8 @@ public class LauncherActivity extends Activity {
 
     private View achievementsPage() {
         LinearLayout col = column();
-        col.addView(heading("Achievements"));
+        raSection(col);
+        col.addView(heading("Steam achievements"));
         List<String> got = Achievements.unlocked(this);
         col.addView(text(got.size() + " unlocked on this device", 16, ACCENT));
         SteamLink st = new SteamLink(this);
@@ -2543,7 +2560,94 @@ public class LauncherActivity extends Activity {
             }
         } else for (String id : got) col.addView(text("★  " + Achievements.pretty(id), 15, TEXT));
         if (all.isEmpty() && got.isEmpty()) col.addView(text("None yet: they unlock as you play.", 15, DIM));
+        raList(col);
         return col;
+    }
+
+    // ---- RetroAchievements, Casual mode (RetroAchievementsLink; as FF7Recomp 2.0.33)
+
+    private void raSection(LinearLayout col) {
+        RetroAchievementsLink ra = new RetroAchievementsLink(this);
+        col.addView(heading("RetroAchievements"));
+        ViewGroup actions = buttons();
+        if (!ra.signedIn()) {
+            col.addView(note("Sign in with your RetroAchievements account to earn its Final Fantasy IX set here. RetroAchievements allows ports like this one in Casual mode only, "
+                    + "so unlocks count as Casual, never Hardcore. Your password goes to RetroAchievements once and is not kept on this device."));
+            actions.addView(button("Sign in to RetroAchievements", v -> raSignIn()));
+        } else {
+            int w = ra.waiting();
+            col.addView(text("Signed in as " + ra.user() + " (Casual)" + (w > 0 ? ", " + w + " waiting to be sent" : ""), 16, ACCENT));
+            col.addView(note("RetroAchievements' own set, made for the PlayStation game. Some achievements read PlayStation memory this port does not have yet; "
+                    + "the list below marks them. The set is updated each time you press Play."));
+            actions.addView(button("Update now", v -> raUpdate(null)));
+            actions.addView(button("Sign out", v -> ask("Sign out of RetroAchievements?", "Its achievements stop unlocking until you sign in again. Unlocks not sent yet are kept for this account.", "Sign out",
+                    () -> { ra.signOut(); refresh(); focusContent(); })));
+        }
+        col.addView(actions);
+    }
+
+    private void raList(LinearLayout col) {
+        RetroAchievementsLink ra = new RetroAchievementsLink(this);
+        List<RetroAchievementsLink.Ach> set = ra.signedIn() ? ra.set() : new java.util.ArrayList<>();
+        if (set.isEmpty()) return;
+        int have = 0, points = 0, all = 0, here = 0;
+        for (RetroAchievementsLink.Ach a : set) { all += a.points; if (a.unlockedAt != 0) { have++; points += a.points; } if (a.runsHere) here++; }
+        TextView h = heading("RetroAchievements: Final Fantasy IX");
+        h.setPadding(0, dp(18), 0, dp(4));
+        col.addView(h);
+        col.addView(text(have + " of " + set.size() + " unlocked, " + points + " of " + all + " points. " + here + " can unlock in this port.", 15, ACCENT));
+        for (RetroAchievementsLink.Ach a : set) {
+            boolean on = a.unlockedAt != 0;
+            col.addView(text((on ? "★  " : "☆  ") + a.title + "  (" + a.points + ")", 15, on ? TEXT : DIM));
+            TextView d = text(a.description + (!on && !a.runsHere ? "  (not in this port yet)" : ""), 12, DIM);
+            d.setPadding(dp(22), 0, 0, dp(6));
+            col.addView(d);
+        }
+    }
+
+    /** Gets the set and your unlocks; hello: said first (after a sign-in). */
+    private void raUpdate(String hello) {
+        busy = true;
+        status.setText("Talking to RetroAchievements...");
+        new Thread(() -> {
+            String m;
+            try { m = new RetroAchievementsLink(this).prepare() + " achievements can unlock in this port."; }
+            catch (Exception e) { m = "RetroAchievements: " + e.getMessage(); }
+            String mm = hello == null ? m : hello + " " + m;
+            runOnUiThread(() -> { busy = false; refresh(); focusContent(); status.setText(mm); });
+        }).start();
+    }
+
+    /** The player's own username and password; the password only goes to RetroAchievements. */
+    private void raSignIn() {
+        LinearLayout f = column();
+        f.setPadding(dp(24), dp(8), dp(24), dp(8));
+        android.widget.EditText user = new android.widget.EditText(this), pass = new android.widget.EditText(this);
+        user.setHint("RetroAchievements username");
+        user.setSingleLine(true);
+        user.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pass.setHint("Password");
+        pass.setSingleLine(true);
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        f.addView(user);
+        f.addView(pass);
+        styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("RetroAchievements (Casual)").setView(f)
+                .setPositiveButton("Sign in", (d, w) -> {
+                    String u = user.getText().toString(), p = pass.getText().toString();
+                    if (u.trim().isEmpty() || p.isEmpty() || busy) return;
+                    busy = true;
+                    status.setText("Signing in to RetroAchievements...");
+                    new Thread(() -> {
+                        try {
+                            String name = new RetroAchievementsLink(this).signIn(u, p);
+                            runOnUiThread(() -> raUpdate("Signed in as " + name + "."));
+                        } catch (Exception e) {
+                            runOnUiThread(() -> { busy = false; status.setText("RetroAchievements: " + e.getMessage()); });
+                        }
+                    }).start();
+                })
+                .setNegativeButton("Cancel", null).show());
     }
 
     /** {api name, "0"/"1", display name} from Steam's state (files/steam/state.txt), when signed in. */

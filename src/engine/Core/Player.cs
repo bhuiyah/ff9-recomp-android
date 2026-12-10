@@ -217,6 +217,7 @@ public static class Player {
         Prof.Part(8, ref ps);
         DebugDump.Tick();
         Companion.Tick();
+        RetroAchievements.Tick();
         UiSounds.Tick();
         MusicTrace.Tick();
         ImmortalTest.Tick();

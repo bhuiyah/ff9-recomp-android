@@ -847,6 +847,42 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         android.util.Log.i(TAG, "cloud: uploads go to Steam at once (" + dir + ")");
     }
 
+    /** RetroAchievements (src/host/ra.c): a notice for each unlock, then it goes to RetroAchievements (Casual). */
+    private volatile boolean raRunning;
+
+    private void startRa() {
+        RetroAchievementsLink ra = new RetroAchievementsLink(this);
+        if (!ra.signedIn() || raRunning) return;
+        raRunning = true;
+        File log = new File(RetroAchievementsLink.dir(this), "ra-unlocks.txt");
+        Thread t = new Thread(() -> {
+            long seen = log.length(), retryAt = 0;
+            while (raRunning) {
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                long len = log.length();
+                if (len > seen) try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
+                    byte[] b = new byte[(int) (len - seen)];
+                    f.seek(seen);
+                    f.readFully(b);
+                    for (String l : new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                        String[] p = l.split("\t");
+                        if (p.length > 2) cloudToast("Achievement unlocked: " + p[2]);
+                    }
+                    retryAt = 0;
+                } catch (Exception ignored) { }
+                seen = len;
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now < retryAt || ra.waiting() == 0) continue;
+                try { ra.sync(); } catch (Exception e) {
+                    android.util.Log.w(RetroAchievementsLink.TAG, "unlocks wait for the next try: " + e.getMessage());
+                    retryAt = now + 30_000;
+                }
+            }
+        }, "ra");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void cloudToast(String m) {
         ui.post(() -> android.widget.Toast.makeText(this, m, android.widget.Toast.LENGTH_LONG).show());
     }
@@ -891,6 +927,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         if (cloudWatch != null) { cloudWatch.stopWatching(); cloudWatch = null; }
+        raRunning = false;
         displayWatching = false;
         ui.removeCallbacks(displaySample);
         try { unregisterReceiver(testPad); } catch (Exception ignored) { }
@@ -965,6 +1002,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 }
                 Os.setenv("FF9_STRETCH", String.valueOf(getSharedPreferences("launcher", MODE_PRIVATE).getInt("stretch", 0)), true);
                 Os.setenv("FF9_ACHIEVEMENTS", Achievements.file(this).getPath(), true);   // src/host/win32.c     // the game's state for the panels and save-state names
+                // RetroAchievements: the set the launcher got (src/host/ra.c, engine Core/RetroAchievements.cs)
+                if (new RetroAchievementsLink(this).signedIn()) { Os.setenv("FF9_RA_DIR", RetroAchievementsLink.dir(this).getPath(), true); startRa(); }
+                else Os.unsetenv("FF9_RA_DIR");
                 // Steam Cloud saves. Turns on the title screen's Cloud menu (src/host/win32.c) and tells the engine which folder it should use (Native/Compat.cs).
                 // The launcher syncs that folder with Steam.
                 if (Settings.cloudSaves(this) && new SteamLink(this).signedIn()) {

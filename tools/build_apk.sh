@@ -23,8 +23,8 @@ PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
 "$TC/clang++.exe" --target=aarch64-linux-android30 -O2 -fPIC -std=c++17 -w $PREFIX -DWITH_MINIAUDIO -Iout/soloud/src-copy/include \
   -c src/host/soloud_ext.cpp -o out/host/soloud_ext.pic.o
 "$TC/clang.exe" --target=aarch64-linux-android30 -O2 -fPIC -shared -DFF9_LIBRARY $PREFIX -Wall -Wno-unused-function \
-  -I$N/include/mono-2.0 -Iout/ffmpeg/include \
-  src/host/*.c out/host/ue_stubs.c out/host/ue_thunks.S out/host/lowmem.pic.o out/host/soloud_ext.pic.o \
+  -I$N/include/mono-2.0 -Iout/ffmpeg/include -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -DRC_DISABLE_LUA \
+  src/host/*.c third_party/rcheevos/src/*.c third_party/rcheevos/src/rcheevos/*.c third_party/rcheevos/src/rhash/md5.c out/host/ue_stubs.c out/host/ue_thunks.S out/host/lowmem.pic.o out/host/soloud_ext.pic.o \
   -L$N -lmonosgen-2.0 -lm -Wl,--whole-archive out/soloud/libsoloud.a -Wl,--no-whole-archive \
   -Lout/ffmpeg/lib -lavformat -lavcodec -lswscale -lswresample -lavutil -lz -lGLESv3 -lEGL \
   -lc++_static -lc++abi -lOpenSLES -laaudio -llog -landroid -Wl,--exclude-libs,libavformat.a:libavcodec.a:libswscale.a:libswresample.a:libavutil.a -Wl,--export-dynamic -Wl,-soname,libff9.so \

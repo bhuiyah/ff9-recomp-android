@@ -87,6 +87,8 @@ public static class TestLoad {
     // FF9_TEST_FIELDS=map,map,...[:frames[:transition]] (tests, GitHub issues 16, 24): once a field is up, goes to the
     // next map in the list every so many frames (default 240), round and round, as a field exit
     // does (fldMapNo, then SceneDirector.Replace), and logs memory and live objects at each.
+    // With FF9_TEST_STORY=n the story is put at n (the game's own counter) before each change.
+    static readonly int story = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_STORY"), out int st) ? st : 0;
     static readonly string? fieldsSpec = Environment.GetEnvironmentVariable("FF9_TEST_FIELDS");
     static long fieldsSince = -1;
     static int fieldsAt, fieldsDone;
@@ -108,6 +110,7 @@ public static class TestLoad {
         fieldsDone++;
         fieldsSince = Clock.Frame;
         try {
+            if (story > 0 && Companion.Get(Companion.Get(typeof(FF9StateSystem), "EventState"), "gEventGlobal") is byte[] ev) { ev[0] = (byte)story; ev[1] = (byte)(story >> 8); }
             FF9StateSystem.Common.FF9.fldMapNo = map;
             var sd = T("Assets.Scripts.Common.SceneDirector");
             var replace = Array.Find(sd.GetMethods(F), m => m.Name == "Replace" && m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == typeof(string))!;

@@ -4,8 +4,8 @@
 // Lottes' public-domain CRT shader, as FF7Recomp's tools/ffnx_edit_android.py has them); curvature
 // and vignette 0 or 1. The screen (FB 0) is copied into a texture the size of the screen and drawn
 // back through the shader. The 240 lines and the curve follow the game's picture (the main camera's
-// drawn rect, Pipeline.RenderFrame), not the black bars beside it; the bars and whatever is drawn
-// there (the UI on a squarer screen) keep the plain picture.
+// drawn rect, Pipeline.RenderFrame), not the black bars beside it, but go on past its edges: a text
+// box that reaches into a bar is filtered as one piece (GitHub #95), and the bars stay black.
 // Off, nothing of this runs. It runs in Device.Present, after the WaitForEndOfFrame coroutines, so
 // the battle swirl's screen capture (SFX_Rush.CreateScreen) gets the frame without the lines.
 // FF9_SHARPEN = 0 to 10 (Settings > Display > Sharpen, GitHub #94, as FF7Recomp's #132): contrast-adaptive
@@ -63,6 +63,9 @@ public static unsafe class Crt {
             int x0 = Math.Max(0, (int)Math.Round(picture.x)), y0 = Math.Max(0, (int)Math.Round(picture.y));
             int x1 = Math.Min(w, (int)Math.Round(picture.x + picture.width)), y1 = Math.Min(h, (int)Math.Round(picture.y + picture.height));
             if (x1 - x0 < 1 || y1 - y0 < 1) { x0 = 0; y0 = 0; x1 = w; y1 = h; }
+            // with the bars at its sides, where text boxes reach (GitHub #95); the height, which the
+            // presets count their lines from, stays the picture's
+            x0 = 0; x1 = w;
             bool drawn = ff9_slang_frame(x0, y0, x1 - x0, y1 - y0) != 0;
             GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
             Pipeline.ResetState();
@@ -170,6 +173,11 @@ out vec4 o_color;
 // a point of the picture (0-1 over u_rect) in the screen's texture
 vec2 picTex(vec2 pos) { return (u_rect.xy + pos * u_rect.zw) * u_screen.zw; }
 
+bool offScreen(vec2 pos) {
+    vec2 t = picTex(pos);
+    return t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0;
+}
+
 vec3 crtFetch(vec2 cell, vec2 res) {
     // one cell of the 240-line grid (a bilinear tap of the frame at its centre), in linear light
     vec3 c = texture(u_tex, picTex((cell + vec2(0.5)) / res)).rgb;
@@ -192,14 +200,16 @@ vec3 crtMask(vec2 frag, float shadow, float dark, float light) {
 }
 
 vec2 crtWarp(vec2 uv, vec2 warp) {
-    // the tube's curvature: the picture bulges out towards its corners
+    // the tube's curvature: the picture bulges out towards its corners (beside it, no more than there)
     vec2 pos = uv * 2.0 - vec2(1.0);
-    pos *= vec2(1.0 + pos.y * pos.y * warp.x, 1.0 + pos.x * pos.x * warp.y);
+    vec2 q = min(pos * pos, vec2(1.0));
+    pos *= vec2(1.0 + q.y * warp.x, 1.0 + q.x * warp.y);
     return pos * 0.5 + vec2(0.5);
 }
 
 float crtVignette(vec2 pos) {
-    // a tube's darker edges and corners
+    // a tube's darker edges and corners: the screen's, as the picture's would cut a text box in two
+    pos = clamp(picTex(pos), 0.0, 1.0);
     return pow(clamp(16.0 * pos.x * pos.y * (1.0 - pos.x) * (1.0 - pos.y), 0.0, 1.0), 0.18);
 }
 
@@ -219,7 +229,7 @@ vec3 crtStyled(vec2 uv, vec2 frag, float style, float curve, float vignette) {
         mask = crtMask(frag, 1.0, 0.75, 1.25); boost = 1.15;
     }
     vec2 pos = curve > 0.5 ? crtWarp(uv, warp) : uv;
-    if (pos.x < 0.0 || pos.x > 1.0 || pos.y < 0.0 || pos.y > 1.0) return vec3(0.0);
+    if (offScreen(pos)) return vec3(0.0);
     vec2 cell = floor(pos * res);
     vec2 d = pos * res - cell - vec2(0.5);   // from the cell's centre, -0.5 to 0.5
     vec3 w = vec3(exp2(hardPix * (d.x + 1.0) * (d.x + 1.0)), exp2(hardPix * d.x * d.x), exp2(hardPix * (d.x - 1.0) * (d.x - 1.0)));
@@ -248,9 +258,7 @@ vec3 sharpened(vec2 uv, vec3 c, float amount) {
 void main() {
     vec2 frag = gl_FragCoord.xy;
     vec4 color = texture(u_tex, frag * u_screen.zw);
-    vec2 uv = (frag - u_rect.xy) / u_rect.zw;
-    // outside the picture (bars, the UI drawn there): as it is
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o_color = vec4(color.rgb, 1.0); return; }
+    vec2 uv = (frag - u_rect.xy) / u_rect.zw;    // below 0 and above 1 in the bars
     float style = u_params.x, curve = u_params.y, vig = u_params.z;
     if (style > 1.5) {
         color.rgb = crtStyled(uv, frag, style, curve, vig);
@@ -260,14 +268,14 @@ void main() {
         vec2 cpos = uv;
         if (curve > 0.5) {
             cpos = crtWarp(cpos, vec2(1.0 / 48.0, 1.0 / 36.0));
-            color = (cpos.x < 0.0 || cpos.x > 1.0 || cpos.y < 0.0 || cpos.y > 1.0) ? vec4(0.0, 0.0, 0.0, 1.0) : texture(u_tex, picTex(cpos));
+            color = offScreen(cpos) ? vec4(0.0, 0.0, 0.0, 1.0) : texture(u_tex, picTex(cpos));
         }
-        if (u_params.w > 0.0 && cpos.x >= 0.0 && cpos.x <= 1.0 && cpos.y >= 0.0 && cpos.y <= 1.0) color.rgb = sharpened(picTex(cpos), color.rgb, u_params.w);
+        if (u_params.w > 0.0 && !offScreen(cpos)) color.rgb = sharpened(picTex(cpos), color.rgb, u_params.w);
         if (style < 0.5) { o_color = vec4(color.rgb, 1.0); return; }
         float scan = 0.5 + 0.5 * cos(6.2831853 * cpos.y * 240.0);
         float grille = mod(floor(frag.x), 3.0) < 0.5 ? 1.0 : 0.92;
         vec2 d = cpos - vec2(0.5);
-        float keep = (0.76 + 0.24 * scan) * grille * (vig > 0.5 ? 1.0 - 0.3 * dot(d, d) : 1.0);
+        float keep = (0.76 + 0.24 * scan) * grille * (vig > 0.5 ? 1.0 - 0.3 * min(dot(d, d), 0.5) : 1.0);
         color.rgb *= clamp(keep, 0.0, 1.0);
     }
     o_color = vec4(color.rgb, 1.0);

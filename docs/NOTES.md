@@ -1697,3 +1697,11 @@ The swirl stayed black. Three things, all needed:
   (Core/BattlePlus.cs, FF9_BPLUS_REVIVE, off by default). The last one standing is caught at once, before the party counts as lost.
 - The panels' portraits, icons and world map are the game's own, saved to files/worldmap once and for good, so mods turned on later never
   showed: PanelPictures clears them when the mods that are on change (worldmap/mods.txt). Tested with a made-up portrait mod.
+
+## Text boxes in the bars and the CRT filter (1.0.33, GitHub #95)
+- On a field narrower than the screen the filter stopped at the picture's edge, so the part of a text box over the black bar was
+  plain and brighter. Crt.cs's lines, curve and sharpening now go on past the picture (u_rect is still the picture); only what is
+  off the screen is black. The vignette of styles 2-4 is the screen's, as the picture's goes to black at its edge. RetroArch presets
+  get the bars at the sides too, at the picture's height.
+- FF9_TEST_STORY=n puts the story at n before each FF9_TEST_FIELDS change. The reported scene: test_load 1:1,
+  FF9_TEST_FIELDS=1663:900, FF9_TEST_STORY=6950, A for the next line. Tested with Classic, TV (curved, vignette) and a made-up preset.

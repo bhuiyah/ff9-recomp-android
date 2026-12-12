@@ -68,6 +68,7 @@ public static class TestLoad {
                     if (st != qmState) Log.Info("tetra master: " + st);
                     qmState = st;
                 }
+        if (quadmistEnd && Player.LastSceneLoaded == "QuadMist") QuadMistEnd();
         if (quadmist == null || quadmistDone) return;
         if (Player.LastSceneLoaded != "FieldMap") { qmSince = -1; return; }
         if (qmSince < 0) { qmSince = Clock.Frame; return; }
@@ -80,6 +81,40 @@ public static class TestLoad {
             replace.Invoke(null, new[] { "QuadMist", Enum.ToObject(replace.GetParameters()[1].ParameterType, 1), (object)true });
             Log.Info("test: Tetra Master against " + quadmist);
         } catch (Exception e) { Log.Warn("test quadmist failed: " + e); }
+    }
+
+    // FF9_TEST_QUADMIST_END=player:enemy (tests, GitHub issue 98): at the player's first turn the match ends with
+    // that score (6:4 a win, 4:6 a loss, 5:5 a draw, 10:0 perfect), as if the board were full; then logs the
+    // result text (WIN/LOSE/DRAW/PERFECT) as it fades in.
+    static readonly string? quadmistEndSpec = Environment.GetEnvironmentVariable("FF9_TEST_QUADMIST_END");
+    static readonly bool quadmistEnd = quadmistEndSpec != null;
+    static bool quadmistEnded;
+    static int qmLogged, qmReady;
+
+    static void QuadMistEnd() {
+        var g = T("QuadMistGame").GetField("main", F)!.GetValue(null);
+        if (g == null) return;
+        var ty = g.GetType();
+        if (!quadmistEnded) {
+            if (Convert.ToInt32(ty.GetField("GameState", F)!.GetValue(g)) != 2 || Convert.ToInt32(ty.GetField("PlayState", F)!.GetValue(g)) != 0
+                || !(bool)ty.GetField("yourTurn", F)!.GetValue(g)! || (bool)ty.GetField("isAnimating", F)!.GetValue(g)!) { qmReady = 0; return; }
+            if (++qmReady < 120) return;
+            var sc = quadmistEndSpec!.Split(':');
+            ty.GetField("playerScore", F)!.SetValue(g, int.Parse(sc[0]));
+            ty.GetField("enemyScore", F)!.SetValue(g, int.Parse(sc[1]));
+            ty.GetField("EndState", F)!.SetValue(g, Enum.ToObject(ty.GetField("EndState", F)!.FieldType, 0));
+            ty.GetField("GameState", F)!.SetValue(g, Enum.ToObject(ty.GetField("GameState", F)!.FieldType, 3));
+            quadmistEnded = true;
+            Log.Info($"test: Tetra Master ends {quadmistEndSpec}");
+            return;
+        }
+        if (qmLogged >= 4 || Clock.Frame % 30 != 0) return;
+        qmLogged++;
+        try {
+            var rt = (UnityEngine.Component)ty.GetMethod("get_resultText", F)!.Invoke(g, null)!;
+            var sr = ((UnityEngine.Component?)rt.GetType().GetField("content", F)!.GetValue(rt))?.GetComponent<UnityEngine.SpriteRenderer>();
+            Log.Info($"tetra master result: active={rt.gameObject.activeInHierarchy} sprite={(sr?.sprite == null ? "none" : sr.sprite.rect.ToString())} shader={sr?.sharedMaterial?.shader?.name}");
+        } catch (Exception e) { Log.Warn("tetra master result: " + e.Message); qmLogged = 4; }
     }
 
     static void Saved(object err, bool ok) => Log.Info($"test save finished: {err} ok={ok}");

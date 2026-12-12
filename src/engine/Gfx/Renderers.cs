@@ -54,6 +54,9 @@ public sealed class NSpriteRenderer : NRenderer {
             if (mesh == null || meshFor != s || !meshColor.Equals(Color) || s.MeshCache == null) {
                 mesh ??= new NMesh();
                 mesh.Vertices = s.Vertices.Select(v => new Vector3(v.x, v.y, 0)).ToArray();
+                // facing the camera, as Unity's sprites: lit sprite shaders normalize it (the card games'
+                // result text, GitHub #98), and a zero normal made NaN
+                if (mesh.Normals == null || mesh.Normals.Length != s.Vertices.Length) mesh.Normals = Enumerable.Repeat(new Vector3(0, 0, -1), s.Vertices.Length).ToArray();
                 mesh.UV = s.UVs();
                 var c = new Color32((byte)(Color.r * 255), (byte)(Color.g * 255), (byte)(Color.b * 255), (byte)(Color.a * 255));
                 mesh.Colors = Enumerable.Repeat(c, s.Vertices.Length).ToArray();

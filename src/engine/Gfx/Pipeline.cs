@@ -165,6 +165,9 @@ public static class Pipeline {
     // worked out once for all of them. 0 outside.
     static int drawStamp, stamps;
 
+    static bool MinigameResultShader(NShader sh) =>
+        sh.Name.StartsWith("Custom/QuadMistResult", StringComparison.Ordinal) || sh.Name.StartsWith("Custom/EndGameResult", StringComparison.Ordinal);
+
     static Vector4 Builtin(string name, DrawCtx c, out bool found) {
         found = true;
         float t = Clock.Now;
@@ -201,7 +204,15 @@ public static class Pipeline {
             case "unity_FogEnd": { float v = Icalls.RenderState.Fog ? Icalls.RenderState.FogEnd : 2e8f; return new Vector4(v, v, v, v); }
             case "unity_FogDensity": { float v = Icalls.RenderState.Fog ? Icalls.RenderState.FogDensity : 0; return new Vector4(v, v, v, v); }
             case "unity_ColorSpaceGrey": return new Vector4(0.5f, 0.5f, 0.5f, 0.5f);
-            case "_LightColor0": case "unity_LightColor0": return new Vector4(0, 0, 0, 0);
+            // Unity's ambient (the L0 term of its spherical harmonics) for the card games' WIN/LOSE/DRAW/
+            // PERFECT text (GitHub #98). Those surface shaders draw texture x 8 (blackjack: x 2) x
+            // (light + ambient) added onto the screen; their scenes (QuadMist level15, EndGame level10)
+            // have no light and a flat ambient of 0.2 at intensity 1. With 0 the text added nothing.
+            // Other lit shaders (world map, Memoria's battle lighting) keep their values as before.
+            // c.Sh is null when Infos asks whether the name is built in.
+            case "unity_SHAr": case "unity_SHAg": case "unity_SHAb":
+                found = c.Sh == null || MinigameResultShader(c.Sh);
+                return new Vector4(0, 0, 0, 0.2f);
             case "_WorldSpaceLightPos0": return new Vector4(0, 1, 0, 0);
             case "unity_Scale": return new Vector4(1, 1, 1, 1);
         }

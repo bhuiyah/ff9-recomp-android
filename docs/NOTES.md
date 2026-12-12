@@ -1714,3 +1714,14 @@ The swirl stayed black. Three things, all needed:
   screen held sideways is as before.
 - Thor: the reporter's layout in landscape looked the same as on 1.0.33 (pixel-identical). The Thor can't be held upright for the
   game (its settings overlay keeps landscape), so the portrait case was checked with a script of place()'s sums, old against new.
+
+## Card game result text (1.0.35, GitHub #98)
+- Tetra Master's WIN/LOSE/DRAW/PERFECT (QuadMistGame.ResultText, a SpriteRenderer) was set, on and opaque but never seen. Its shader
+  Custom/QuadMistResult (and ...Shadow, Blend One One / RevSub) is a lit surface shader: texture x 8 x (_LightColor0 + unity_SHA*
+  ambient). The QuadMist scene (level15) has no light and a flat ambient of 0.2; the engine gave the SH terms 0, so the text added black.
+  Pipeline.Builtin now gives unity_SHAr/g/b = (0,0,0,0.2) to Custom/QuadMistResult* and Custom/EndGameResult* (the blackjack game's,
+  x 2, level10: same ambient) only. Other shaders that read unity_SH* (world map VertexLit, Memoria's battle Toon/Realism, NewShader)
+  keep 0: changing those wants side-by-side checks with the PC. Sprite meshes now carry a (0,0,-1) normal as Unity's do (the shader
+  normalizes it; zero gave NaN).
+- FF9_TEST_QUADMIST_END=player:enemy (with FF9_TEST_QUADMIST): the match ends at the player's first turn with that score and the result
+  text is logged. Thor: LOSE (4:6) and WIN (6:4) drawn with their shadows. The blackjack result was not run (it needs the ending).

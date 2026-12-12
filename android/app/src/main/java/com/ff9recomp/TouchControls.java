@@ -409,6 +409,10 @@ final class TouchControls extends View {
      * more than its height, while the buttons' sizes follow the shorter side: offsets taken from the
      * picture's own width and height pulled a layout made one button at a time apart. They shrink
      * by the buttons' factor instead, so the layout keeps its shape.
+     * GitHub #96: the same for the pad under the picture held upright (Portrait). The editor is
+     * landscape only, so a layout's offsets are fractions of the screen held sideways; taken from
+     * the upright pad's own width (half as wide) they pulled apart what was moved across, e.g. L1
+     * put under L2 stood halfway. Now they are fractions of that sideways screen at the buttons' size.
      */
     private float offW = 1, offH = 1;
     private void offsetScale(int w, int h) {
@@ -416,10 +420,12 @@ final class TouchControls extends View {
         View content = getRootView() != null ? getRootView().findViewById(android.R.id.content) : null;
         if (content == null) return;
         int rw = content.getWidth(), rh = content.getHeight();
-        if (w <= 0 || h <= 0 || rw <= rh || w < h || w > rw || h > rh || (w == rw && h == rh)) return;   // held upright: as before
-        float k = h / (float) rh;
-        offW = rw * k;
-        offH = rh * k;
+        if (w <= 0 || h <= 0 || rw <= 0 || rh <= 0) return;
+        float lw = Math.max(rw, rh), lh = Math.min(rw, rh);   // the screen held sideways, as the editor has it
+        if (w == lw && h == lh) return;                       // the whole screen, sideways: as made
+        float k = Math.min(w, h) / lh;                        // the buttons follow the shorter side (place())
+        offW = lw * k;
+        offH = lh * k;
     }
 
     /** place(): each item's own move and size, after the groups, kept on the screen. */

@@ -1705,3 +1705,12 @@ The swirl stayed black. Three things, all needed:
   get the bars at the sides too, at the picture's height.
 - FF9_TEST_STORY=n puts the story at n before each FF9_TEST_FIELDS change. The reported scene: test_load 1:1,
   FF9_TEST_FIELDS=1663:900, FF9_TEST_STORY=6950, A for the next line. Tested with Classic, TV (curved, vignette) and a made-up preset.
+
+## Moved on-screen buttons held upright (1.0.34, GitHub #96)
+- TouchControls.offsetScale: the layout editor is landscape only, so a group's or button's move is a fraction of the screen held
+  sideways. In Portrait the pad under the picture is about as tall as wide, and moves were taken from its own width: a button moved
+  across came out halfway (the reporter's L1 put under L2 stood 0.8 of a button to the right, R1 the same the other way). Moves are
+  now fractions of the sideways screen at the buttons' size (shorter side), which is what 1.0.27 did beside the panels; the whole
+  screen held sideways is as before.
+- Thor: the reporter's layout in landscape looked the same as on 1.0.33 (pixel-identical). The Thor can't be held upright for the
+  game (its settings overlay keeps landscape), so the portrait case was checked with a script of place()'s sums, old against new.

@@ -2729,7 +2729,10 @@ public class LauncherActivity extends Activity {
                 boolean on = a[1].equals("1") || got.contains(a[0]);
                 col.addView(text((on ? "★  " : "☆  ") + a[2], 15, on ? TEXT : DIM));
             }
-        } else for (String id : got) col.addView(text("★  " + Achievements.pretty(id), 15, TEXT));
+        } else {
+            Map<String, String> names = Achievements.names(this);
+            for (String id : got) col.addView(text("★  " + Achievements.pretty(id, names), 15, TEXT));
+        }
         if (all.isEmpty() && got.isEmpty()) col.addView(text("None yet: they unlock as you play.", 15, DIM));
         raList(col);
         return col;

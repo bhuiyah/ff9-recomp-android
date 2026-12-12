@@ -1224,31 +1224,34 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         // the on-screen buttons too when Settings > Buttons says so (GitHub #82)
         int[] tpad = buttonMapTouch ? ButtonMap.apply(buttonMap, touchButtons, touchLt, touchRt) : new int[] { touchButtons, touchLt, touchRt };
         int all = pad[0] | dpad | testButtons | keyButtons | tpad[0] | backButtons;
+        // L1+R1+L2+R2 held: the game's own soft-reset combo (Memoria's [Control] SoftReset, with
+        // Start+Select), so none of the Select combos below are ours then (GitHub #100)
+        int ltAll = Math.max(pad[1], tpad[1]), rtAll = Math.max(pad[2], tpad[2]);
+        boolean shoulders = (all & (LB | RB)) == (LB | RB) && ltAll > 128 && rtAll > 128;
         // Select+Start together is ours (leave the game): the game sees neither while both are held
         int toGame = panelKey(all);
-        if ((all & (START | BACK)) == (START | BACK)) toGame &= ~(START | BACK);
+        if ((all & (START | BACK)) == (START | BACK) && !shoulders) toGame &= ~(START | BACK);
         toGame = battleMenuDirections(all, toGame);
         // the on-screen sticks when the real ones are centred
         boolean realStick = rx != 0 || ry != 0, realLeft = lx != 0 || ly != 0;
-        int ltAll = Math.max(pad[1], tpad[1]), rtAll = Math.max(pad[2], tpad[2]);
         if (testPhysical != 0) Log.i(TAG, "test pad " + Integer.toHexString(testPhysical) + " as " + Integer.toHexString(toGame) + " lt " + ltAll + " rt " + rtAll);
         nativePad(toGame, ltAll, rtAll, realLeft ? lx : touchLx, realLeft ? ly : touchLy,
                   realStick ? rx : touchRx, realStick ? ry : touchRy);
         // Select+L1: the guide or the panels on the second screen
-        boolean guideCombo = (all & (BACK | LB)) == (BACK | LB);
+        boolean guideCombo = (all & (BACK | LB)) == (BACK | LB) && !shoulders;
         if (guideCombo && !guideHeld) toggleGuide();
         guideHeld = guideCombo;
         // Select+R1: keep the current place in a save-state slot
-        boolean keepCombo = (all & (BACK | RB)) == (BACK | RB);
+        boolean keepCombo = (all & (BACK | RB)) == (BACK | RB) && !shoulders;
         if (keepCombo && !keepHeld) keepState();
         keepHeld = keepCombo;
         // Select+R2: the High Speed booster on or off (L3 does it too, but not every device has
         // sticks to click, GitHub #51)
-        boolean speedCombo = (all & BACK) != 0 && rtAll > 128;
+        boolean speedCombo = (all & BACK) != 0 && rtAll > 128 && !shoulders;
         if (speedCombo && !speedHeld) commandFromPanel(1);
         speedHeld = speedCombo;
         // Select+Start held for a second: the leave-the-game dialog
-        boolean combo = (all & (START | BACK)) == (START | BACK);
+        boolean combo = (all & (START | BACK)) == (START | BACK) && !shoulders;
         if (combo != quitHeld) {
             quitHeld = combo;
             if (combo) ui.postDelayed(askQuit, 1000);
@@ -1478,33 +1481,55 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         nativePad(0, 0, 0, lx, ly, rx, ry);
         quitDialog = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Leave the game?")
-                .setMessage("You go back to the launcher. Anything since your last save is lost.")
+                .setMessage("Leave: you go back to the launcher. Back to the title: the game's soft reset, to its title screen. "
+                        + "Either way, anything since your last save is lost.")
                 .setPositiveButton("Leave", (d, w) -> leaveGame())
                 .setNegativeButton("Keep playing", null)
+                .setNeutralButton("Back to the title", (d, w) -> backToTitle())
                 .show();
         android.widget.Button keep = quitDialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
         android.widget.Button leave = quitDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-        // a pad drives it: left/right pick, A presses, B keeps playing; the picked one is underlined
+        android.widget.Button title = quitDialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+        // a pad drives it: left/right pick (in the order they are drawn), A presses, B keeps playing;
+        // the picked one is underlined
+        android.widget.Button[] order = { title, keep, leave };
         Runnable mark = () -> {
-            for (android.widget.Button bt : new android.widget.Button[] { keep, leave })
+            for (android.widget.Button bt : order)
                 if (bt != null) bt.setPaintFlags(bt.isFocused() ? bt.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG
                                                                 : bt.getPaintFlags() & ~android.graphics.Paint.UNDERLINE_TEXT_FLAG);
         };
-        if (keep != null) { keep.setFocusableInTouchMode(true); keep.requestFocus(); }
-        if (leave != null) leave.setFocusableInTouchMode(true);
+        for (android.widget.Button bt : order) if (bt != null) bt.setFocusableInTouchMode(true);
+        if (keep != null) keep.requestFocus();
         mark.run();
+        java.util.function.IntConsumer move = step -> {
+            int at = 1;
+            for (int i = 0; i < order.length; i++) if (order[i] != null && order[i].isFocused()) at = i;
+            for (int i = at + step; i >= 0 && i < order.length; i += step)
+                if (order[i] != null) { order[i].requestFocus(); break; }
+            mark.run();
+        };
         quitDialog.setOnKeyListener((d, code, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_BUTTON_B;
             switch (code) {
-                case KeyEvent.KEYCODE_DPAD_LEFT: if (keep != null) keep.requestFocus(); mark.run(); return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: if (leave != null) leave.requestFocus(); mark.run(); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: move.accept(-1); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: move.accept(1); return true;
                 case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER:
-                    if (leave != null && leave.isFocused()) leave.performClick(); else d.dismiss();
+                    if (leave != null && leave.isFocused()) leave.performClick();
+                    else if (title != null && title.isFocused()) title.performClick();
+                    else d.dismiss();
                     return true;
                 case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: d.dismiss(); return true;
             }
             return false;
         });
+    }
+
+    /** Memoria's soft reset, from the leave-the-game dialog (src/engine/Core/TestLoad.cs TitleFromApp). */
+    static final int CMD_TITLE = 8;
+
+    private void backToTitle() {
+        Log.i(TAG, "back to the title (Select+Start)");
+        commandFromPanel(CMD_TITLE);
     }
 
     private void leaveGame() {

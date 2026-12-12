@@ -305,6 +305,14 @@ public static class TestLoad {
         SoftReset();
     }
 
+    /// The leave-the-game dialog's "Back to the title" (GitHub #100): Memoria's soft reset, which its
+    /// own combo (L1+R1+L2+R2+Start+Select, or F8 while paused) is hard to press on a touch screen.
+    public static void TitleFromApp() {
+        if (Player.LastSceneLoaded == "Title") return;
+        Log.Info("app: soft reset, back to the title");
+        SoftReset();
+    }
+
     static void PanelLoadTick() {
         if (!panelLoad) return;
         if (Player.LastSceneLoaded != "Title") { panelTitleSince = -1; return; }

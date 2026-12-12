@@ -23,7 +23,7 @@ public static class Companion {
     [DllImport("__Internal")] static extern int ff9_companion_take();
 
     // the panels' buttons (CompanionView): boosters as the game's own booster menu sets them
-    const int CMD_SPEED = 1, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_SAVE_NOW = 7;
+    const int CMD_SPEED = 1, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_SAVE_NOW = 7, CMD_TITLE = 8;
     // command -> BoosterType (BattleAssistance 0, HighSpeedMode 1, Attack9999 3, NoRandomEncounter 4)
     static readonly int[] BoosterOf = { -1, 1, -1, -1, 4, 0, 3 };
 
@@ -36,6 +36,7 @@ public static class Companion {
                 if (cmd >= 10000) { BattleTap(cmd / 10000, cmd % 10000); continue; }
                 if (cmd == CMD_LOAD) { TestLoad.LoadFromPanel(); continue; }
                 if (cmd == CMD_SAVE_NOW) { SaveNow(); continue; }
+                if (cmd == CMD_TITLE) { TestLoad.TitleFromApp(); continue; }
                 if (cmd == CMD_SPEED && speedSteps != 0) { StepSpeed(); continue; }
                 if (cmd < 0 || cmd >= BoosterOf.Length || BoosterOf[cmd] < 0) continue;
                 int type = BoosterOf[cmd];

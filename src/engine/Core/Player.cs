@@ -240,6 +240,7 @@ public static class Player {
         Companion.Tick();
         long rt = Prof.T0(); RetroAchievements.Tick(); Prof.Call(15, rt);
         UiSounds.Tick();
+        AchievementNames.Tick();
         MusicTrace.Tick();
         ImmortalTest.Tick();
         BattleTrace.Tick();

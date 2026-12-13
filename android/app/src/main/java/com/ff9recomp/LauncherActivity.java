@@ -35,6 +35,7 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * The entry point, laid out like FF7Recomp's launcher (the game runs in its own ":game" process,
@@ -2861,6 +2862,7 @@ public class LauncherActivity extends Activity {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(16), dp(12), dp(16), dp(4));
         box.addView(text("On your phone: open the Steam app, tap the Steam Guard shield, then \"Scan a QR code\", and approve the sign-in.", 15, TEXT));
+        box.addView(text("Steam app on this device? Press Use password.", 13, DIM));
         android.widget.ImageView qr = new android.widget.ImageView(this);
         qr.setBackgroundColor(Color.WHITE);
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -2873,7 +2875,8 @@ public class LauncherActivity extends Activity {
         final java.util.concurrent.Future<?>[] cancel = new java.util.concurrent.Future<?>[1];
         final boolean[] open = { true };
         AlertDialog dlg = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Sign in to Steam").setView(sv).setNegativeButton("Cancel", null).show());
+                .setTitle("Sign in to Steam").setView(sv).setNegativeButton("Cancel", null)
+                .setNeutralButton("Use password", (d, w) -> steamSignInPassword()).show());
         dlg.setOnDismissListener(d -> { open[0] = false; if (cancel[0] != null) cancel[0].cancel(true); });
         SteamLink link = new SteamLink(this);
         new Thread(() -> link.signInQr(new SteamLink.QrListener() {
@@ -2890,6 +2893,111 @@ public class LauncherActivity extends Activity {
                 });
             }
         }, cancel), "steam-sign-in").start();
+    }
+
+    /**
+     * Sign-in with account name and password (#102), for players whose Steam app is on this same
+     * device. The password goes to Steam only (JavaSteam encrypts it with Steam's key) and is not
+     * kept; Steam Guard is approved in the Steam app or by typing its code.
+     */
+    private void steamSignInPassword() {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        box.addView(text("Sign in with your Steam account name and password. Then approve the sign-in in the Steam app (or type its Steam Guard code). Your password goes only to Steam and is not saved.", 14, TEXT));
+        android.widget.EditText acct = new android.widget.EditText(this);
+        acct.setSingleLine(true);
+        acct.setHint("Steam account name");
+        acct.setTextColor(TEXT);
+        acct.setHintTextColor(DIM);
+        acct.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        String last = new SteamLink(this).account();
+        acct.setText(last);
+        box.addView(acct);
+        android.widget.EditText pass = new android.widget.EditText(this);
+        pass.setSingleLine(true);
+        pass.setHint("Password");
+        pass.setTextColor(TEXT);
+        pass.setHintTextColor(DIM);
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(pass);
+        TextView st = text("", 13, DIM);
+        box.addView(st);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        final java.util.concurrent.Future<?>[] cancel = new java.util.concurrent.Future<?>[1];
+        final boolean[] open = { true }, running = { false };
+        final java.util.List<CompletableFuture<String>> asks = new java.util.ArrayList<>();
+        AlertDialog dlg = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Sign in to Steam").setView(sv)
+                .setPositiveButton("Sign in", null).setNegativeButton("Cancel", null).show());
+        dlg.setOnDismissListener(d -> {
+            open[0] = false;
+            if (cancel[0] != null) cancel[0].cancel(true);
+            synchronized (asks) { for (CompletableFuture<String> f : asks) f.cancel(true); }
+        });
+        if (!last.isEmpty()) pass.requestFocus();
+        SteamLink link = new SteamLink(this);
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String a = acct.getText().toString().trim(), pw = pass.getText().toString();
+            if (running[0]) return;
+            if (a.isEmpty() || pw.isEmpty()) { st.setText("Type your account name and password."); return; }
+            running[0] = true;
+            v.setEnabled(false);
+            st.setText("Connecting to Steam...");
+            new Thread(() -> link.signInPassword(a, pw, new SteamLink.GuardListener() {
+                @Override public void approveInApp() {
+                    runOnUiThread(() -> st.setText("Open the Steam app and approve the sign-in (Steam Guard). Then come back here."));
+                }
+                @Override public CompletableFuture<String> code(String email, boolean retry) {
+                    CompletableFuture<String> f = new CompletableFuture<>();
+                    synchronized (asks) { asks.add(f); }
+                    runOnUiThread(() -> {
+                        if (!open[0]) { f.cancel(true); return; }
+                        steamGuardCode(email, retry, f);
+                    });
+                    return f;
+                }
+                @Override public void done(String error) {
+                    runOnUiThread(() -> {
+                        if (error == null || error.startsWith("signed in")) {
+                            if (open[0]) dlg.dismiss();
+                            refresh();
+                            status.setText(error == null ? "Signed in to Steam as " + link.account() + "." : "Steam: " + error);
+                            return;
+                        }
+                        refresh();
+                        if (error.equals("cancelled") || !open[0]) return;
+                        running[0] = false;
+                        v.setEnabled(true);
+                        st.setText("Not signed in: " + error);
+                    });
+                }
+            }, cancel), "steam-sign-in").start();
+        });
+    }
+
+    /** Asks for a Steam Guard code (the Steam app's, or one sent by email) and completes f with it. */
+    private void steamGuardCode(String email, boolean retry, CompletableFuture<String> f) {
+        LinearLayout box = column();
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        String what = email == null
+                ? "Type the Steam Guard code shown in the Steam app (Steam Guard shield)."
+                : "Type the code Steam sent by email" + (email.isEmpty() ? "" : " to " + email) + ".";
+        box.addView(text((retry ? "That code did not work. " : "") + what, 14, TEXT));
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setSingleLine(true);
+        code.setHint("Code");
+        code.setTextColor(TEXT);
+        code.setHintTextColor(DIM);
+        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        box.addView(code);
+        AlertDialog d = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Steam Guard").setView(box)
+                .setPositiveButton("OK", (x, w) -> f.complete(code.getText().toString().trim().toUpperCase(java.util.Locale.ROOT)))
+                .setNegativeButton("Cancel", null).show());
+        d.setOnDismissListener(x -> { if (!f.isDone()) f.cancel(true); });
+        code.requestFocus();
     }
 
     private static android.graphics.Bitmap qrBitmap(String text, int size) {

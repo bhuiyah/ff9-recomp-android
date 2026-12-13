@@ -33,6 +33,8 @@ import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientserverUse
 import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientserverUserstats.CMsgClientStoreUserStats2;
 import in.dragonbra.javasteam.steam.authentication.AuthPollResult;
 import in.dragonbra.javasteam.steam.authentication.AuthSessionDetails;
+import in.dragonbra.javasteam.steam.authentication.CredentialsAuthSession;
+import in.dragonbra.javasteam.steam.authentication.IAuthenticator;
 import in.dragonbra.javasteam.steam.authentication.IChallengeUrlChanged;
 import in.dragonbra.javasteam.steam.authentication.QrAuthSession;
 import in.dragonbra.javasteam.steam.authentication.SteamAuthentication;
@@ -51,8 +53,10 @@ import in.dragonbra.javasteam.types.SteamID;
 
 /**
  * Steam achievements for FINAL FANTASY IX on Steam (app 377840), with JavaSteam. Ported from
- * FF7Recomp. The player signs in once by scanning a QR code with the Steam mobile app: no password
- * is typed here; Steam's refresh token stays in this app's private storage. The game decides when
+ * FF7Recomp. The player signs in once by scanning a QR code with the Steam mobile app or, when the
+ * Steam app is on this same device (#102), with account name and password plus Steam Guard (approve
+ * in the Steam app, or type its code). The password goes only to Steam and is never stored; Steam's
+ * refresh token stays in this app's private storage. The game decides when
  * an achievement is earned and reports it to the host's Steam wrapper stand-in, which appends its
  * API name to files/achievements.txt (Achievements.java). sync() sets on Steam those not set yet
  * (ClientStoreUserStats2, as the Steam client does), reads them back and keeps the account's list
@@ -68,6 +72,13 @@ final class SteamLink {
     interface QrListener {
         void qr(String challengeUrl);
         void done(String error);           // null: signed in
+    }
+
+    /** Steam Guard steps of a password sign-in (called on the sign-in thread). */
+    interface GuardListener {
+        void approveInApp();                                       // waiting for approval in the Steam app
+        CompletableFuture<String> code(String email, boolean retry); // email == null: the Steam app's code
+        void done(String error);                                   // null: signed in
     }
 
     private final Context ctx;
@@ -221,18 +232,7 @@ final class SteamLink {
             l.qr(qs.getChallengeUrl());
             CompletableFuture<AuthPollResult> poll = qs.pollingWaitForResult();
             if (cancel != null) cancel[0] = poll;
-            AuthPollResult r = poll.get();
-            s.logOn(r.getAccountName(), r.getRefreshToken());
-            synchronized (LOCK) {
-                prefs.edit().putString("account", r.getAccountName()).putString("token", r.getRefreshToken()).apply();
-                try {
-                    exchange(s);
-                } catch (Throwable e) {
-                    Log.e(TAG, "first sync failed", e);
-                    err = "signed in, but your FF9 achievements could not be read yet: " + message(e)
-                            + ". Press Sync now to try again.";
-                }
-            }
+            err = finish(s, poll.get());
         } catch (java.util.concurrent.CancellationException e) {
             err = "cancelled";
         } catch (Throwable e) {
@@ -240,6 +240,67 @@ final class SteamLink {
             err = message(e);
         }
         l.done(err);
+    }
+
+    /**
+     * Signs in with account name and password (#102: for players whose Steam app is on this same
+     * device, so they cannot scan the QR code). Steam Guard: the Steam app is asked to approve the
+     * sign-in; a typed code (Steam app or email) works too. Runs on the caller's thread.
+     */
+    void signInPassword(String account, String password, GuardListener l, Future<?>[] cancel) {
+        String err = null;
+        try (Session s = new Session()) {
+            s.awaitConnected();
+            AuthSessionDetails d = new AuthSessionDetails();
+            d.deviceFriendlyName = "FF9Recomp";
+            d.persistentSession = true;
+            d.username = account;
+            d.password = password;
+            d.authenticator = new IAuthenticator() {
+                @Override public CompletableFuture<Boolean> acceptDeviceConfirmation() {
+                    l.approveInApp();
+                    return CompletableFuture.completedFuture(true);
+                }
+                @Override public CompletableFuture<String> getDeviceCode(boolean retry) { return l.code(null, retry); }
+                @Override public CompletableFuture<String> getEmailCode(String email, boolean retry) {
+                    return l.code(email == null ? "" : email, retry);
+                }
+            };
+            CredentialsAuthSession cs = new SteamAuthentication(s.client).beginAuthSessionViaCredentials(d).get(30, TimeUnit.SECONDS);
+            CompletableFuture<AuthPollResult> poll = cs.pollingWaitForResult();
+            if (cancel != null) cancel[0] = poll;
+            err = finish(s, poll.get());
+        } catch (java.util.concurrent.CancellationException e) {
+            err = "cancelled";
+        } catch (Throwable e) {
+            Log.e(TAG, "password sign-in failed: " + e);
+            err = passwordMessage(e);
+        }
+        l.done(err);
+    }
+
+    private static String passwordMessage(Throwable e) {
+        String m = message(e);
+        if (m.contains("InvalidPassword") || m.contains("AccountNotFound"))
+            return "Steam did not accept that account name or password";
+        if (m.contains("RateLimitExceeded")) return "too many tries: wait a while, then try again";
+        return m;
+    }
+
+    /** After Steam's approval: log on with the new token, keep it, read the account's achievements. */
+    private String finish(Session s, AuthPollResult r) throws Exception {
+        s.logOn(r.getAccountName(), r.getRefreshToken());
+        synchronized (LOCK) {
+            prefs.edit().putString("account", r.getAccountName()).putString("token", r.getRefreshToken()).apply();
+            try {
+                exchange(s);
+            } catch (Throwable e) {
+                Log.e(TAG, "first sync failed", e);
+                return "signed in, but your FF9 achievements could not be read yet: " + message(e)
+                        + ". Press Sync now to try again.";
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ sync

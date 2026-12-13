@@ -73,6 +73,9 @@ public class LauncherActivity extends Activity {
     private final java.util.List<Button> tocEntries = new java.util.ArrayList<>();
     private int tocCurrent = -1;
     private boolean busy, withSaves, smallScreen;
+    /** A Steam sign-in dialog is waiting for Steam (#102): the launcher is not rebuilt meanwhile, so leaving
+     *  for the Steam app (or turning the device) and coming back doesn't drop the sign-in. */
+    private int steamSigningIn;
     private ModCatalog.Mod modShown;
     private String testArgs, testLoad;
 
@@ -277,7 +280,7 @@ public class LauncherActivity extends Activity {
 
     private void relayoutIfTurned() {
         if (wantPortrait(getResources().getConfiguration()) == portraitLayout) { relayoutWaiting = false; return; }
-        if (busy) { relayoutWaiting = true; return; }
+        if (busy || steamSigningIn > 0) { relayoutWaiting = true; return; }
         relayoutWaiting = false;
         recreate();
     }
@@ -392,6 +395,10 @@ public class LauncherActivity extends Activity {
             i.removeExtra("test_write");
             File d = Storage.sdRoot(this) != null ? Storage.sdRoot(this) : Storage.internalRoot(this);
             new Thread(() -> { String p = Storage.writeTest(d); Storage.noteWriteTest(this, d, p); android.util.Log.i("FF9Recomp", "write test " + d + ": " + (p == null ? "ok" : p)); }).start();
+        }
+        if (i != null && i.getBooleanExtra("test_steam_sign_in", false)) {   // adb tests: the Steam sign-in dialog, even when signed in
+            i.removeExtra("test_steam_sign_in");
+            content.post(this::steamSignIn);
         }
         if (i != null && i.getStringExtra("test_page") != null) {    // adb tests: open a page (e.g. "memoria")
             String pg = i.getStringExtra("test_page");
@@ -2875,9 +2882,16 @@ public class LauncherActivity extends Activity {
         final java.util.concurrent.Future<?>[] cancel = new java.util.concurrent.Future<?>[1];
         final boolean[] open = { true };
         AlertDialog dlg = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Sign in to Steam").setView(sv).setNegativeButton("Cancel", null)
-                .setNeutralButton("Use password", (d, w) -> steamSignInPassword()).show());
-        dlg.setOnDismissListener(d -> { open[0] = false; if (cancel[0] != null) cancel[0].cancel(true); });
+                .setTitle("Sign in to Steam").setView(sv)
+                .setNegativeButton("Cancel", (d, w) -> { if (cancel[0] != null) cancel[0].cancel(true); })
+                .setNeutralButton("Use password", (d, w) -> { if (cancel[0] != null) cancel[0].cancel(true); steamSignInPassword(); })
+                .show());
+        // #102: only Cancel (or Back) stops the sign-in. A touch beside the dialog no longer closes it, and if the
+        // launcher goes away meanwhile (the Steam app opened over it), the sign-in still completes and is kept.
+        dlg.setCanceledOnTouchOutside(false);
+        dlg.setOnCancelListener(d -> { if (cancel[0] != null) cancel[0].cancel(true); });
+        dlg.setOnDismissListener(d -> open[0] = false);
+        steamSigningIn++;
         SteamLink link = new SteamLink(this);
         new Thread(() -> link.signInQr(new SteamLink.QrListener() {
             @Override public void qr(String url) {
@@ -2886,6 +2900,8 @@ public class LauncherActivity extends Activity {
             }
             @Override public void done(String error) {
                 runOnUiThread(() -> {
+                    steamSignInEnded();
+                    if (isDestroyed()) return;
                     if (open[0]) dlg.dismiss();
                     refresh();
                     if (error == null) status.setText("Signed in to Steam as " + link.account() + ".");
@@ -2930,11 +2946,15 @@ public class LauncherActivity extends Activity {
         AlertDialog dlg = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Sign in to Steam").setView(sv)
                 .setPositiveButton("Sign in", null).setNegativeButton("Cancel", null).show());
-        dlg.setOnDismissListener(d -> {
-            open[0] = false;
+        Runnable stop = () -> {
             if (cancel[0] != null) cancel[0].cancel(true);
             synchronized (asks) { for (CompletableFuture<String> f : asks) f.cancel(true); }
-        });
+        };
+        // #102: the player leaves for the Steam app to approve the sign-in: only Cancel (or Back) stops it
+        dlg.setCanceledOnTouchOutside(false);
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> { stop.run(); dlg.dismiss(); });
+        dlg.setOnCancelListener(d -> stop.run());
+        dlg.setOnDismissListener(d -> open[0] = false);
         if (!last.isEmpty()) pass.requestFocus();
         SteamLink link = new SteamLink(this);
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -2942,6 +2962,7 @@ public class LauncherActivity extends Activity {
             if (running[0]) return;
             if (a.isEmpty() || pw.isEmpty()) { st.setText("Type your account name and password."); return; }
             running[0] = true;
+            steamSigningIn++;
             v.setEnabled(false);
             st.setText("Connecting to Steam...");
             new Thread(() -> link.signInPassword(a, pw, new SteamLink.GuardListener() {
@@ -2959,6 +2980,8 @@ public class LauncherActivity extends Activity {
                 }
                 @Override public void done(String error) {
                     runOnUiThread(() -> {
+                        steamSignInEnded();
+                        if (isDestroyed()) return;
                         if (error == null || error.startsWith("signed in")) {
                             if (open[0]) dlg.dismiss();
                             refresh();
@@ -2974,6 +2997,11 @@ public class LauncherActivity extends Activity {
                 }
             }, cancel), "steam-sign-in").start();
         });
+    }
+
+    private void steamSignInEnded() {
+        if (steamSigningIn > 0) steamSigningIn--;
+        if (relayoutWaiting && !busy && !isDestroyed()) relayoutIfTurned();
     }
 
     /** Asks for a Steam Guard code (the Steam app's, or one sent by email) and completes f with it. */
@@ -2996,6 +3024,7 @@ public class LauncherActivity extends Activity {
                 .setTitle("Steam Guard").setView(box)
                 .setPositiveButton("OK", (x, w) -> f.complete(code.getText().toString().trim().toUpperCase(java.util.Locale.ROOT)))
                 .setNegativeButton("Cancel", null).show());
+        d.setCanceledOnTouchOutside(false);
         d.setOnDismissListener(x -> { if (!f.isDone()) f.cancel(true); });
         code.requestFocus();
     }

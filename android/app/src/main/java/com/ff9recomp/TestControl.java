@@ -23,6 +23,7 @@ import java.util.Map;
  *   am broadcast -a com.ff9recomp.test.STOP   -n com.ff9recomp/.TestControl
  *   am broadcast -a com.ff9recomp.test.REPORT -n com.ff9recomp/.TestControl [--ez saves true] [--ez state true]
  *   am start -n com.ff9recomp/.LauncherActivity -f 0x24000000 --ez test_play true
+ *   am start -n com.ff9recomp/.LauncherActivity -f 0x24000000 --ez test_steam_sign_in true   (the Steam sign-in dialog)
  *   am broadcast -a com.ff9recomp.test.PAD -p com.ff9recomp --ei buttons 0x1000 --ei ms 100   (GameActivity)
  *   am broadcast -a com.ff9recomp.test.SET -n com.ff9recomp/.TestControl --es storage_custom /sdcard/FF9RecompTest
  *     (use the files in that folder, moving nothing; "" goes back to the app's own folder. Restart the launcher after.)

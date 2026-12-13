@@ -1725,3 +1725,14 @@ The swirl stayed black. Three things, all needed:
   normalizes it; zero gave NaN).
 - FF9_TEST_QUADMIST_END=player:enemy (with FF9_TEST_QUADMIST): the match ends at the player's first turn with that score and the result
   text is logged. Thor: LOSE (4:6) and WIN (6:4) drawn with their shadows. The blackjack result was not run (it needs the ending).
+
+## Memoria battle Realism/Toon ambient (1.0.37, GitHub #101)
+- PSX/BattleMap_StatusEffect_RealLighting (and _Toon) take all their ambient from unity_SHA* (RealLighting also SHB*/SHC). On the PC,
+  HonoluluBattleMain.UpdateAmbientLight renders a ReflectionProbe of the battle scene, makes it the skybox (PSX/Skybox_Cubemap:
+  cube x _Tint 0.5 x 4.5947938 x _Exposure), ambientMode Skybox, intensity 1.5 (Toon 0.8, _Exposure 0.5) and DynamicGI.UpdateEnvironment.
+  The engine gave 0, so the characters had only the shader's fixed direct light (dark, Thor-confirmed in battle 336).
+- Now DynamicGI.UpdateEnvironment (with that skybox) asks Pipeline to measure the screen's mean colour after the cameras, every 6th
+  frame until the battle has faded in (lum > 0.03 and steady), max ~6 s; L0 = mean x that scale (Realism 3.446, Toon 0.919), L1/L2 0,
+  given only to PSX/BattleMap_StatusEffect_* shaders; cleared at every non-additive scene load. FF9_TRACE_ENV=1 logs the samples.
+  Thor, battle 336 (Prima Vista): ambient 0.83/0.61/0.51; characters look like Realism-off brightness plus directional shading.
+  Before the measurement (the fade-in) the old 0 remains. Not compared with a PC capture.

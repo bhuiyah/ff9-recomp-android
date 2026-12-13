@@ -47,7 +47,17 @@ static class SmallIcalls {
     [Icall("UnityEngine.ComputeBuffer::CopyCount")] static void CopyCount(ComputeBuffer a, ComputeBuffer b, int o) { }
 
     [Icall("UnityEngine.Cursor::set_lockState")] static void Lock(CursorLockMode m) { }
-    [Icall("UnityEngine.DynamicGI::UpdateEnvironment")] static void UpdateEnv() { }
+    // Memoria's battle Realism/Toon lighting (GitHub #101): the skybox it set from its probe becomes the
+    // ambient. Scaled as PSX/Skybox_Cubemap draws it (_Tint x 4.5947938 x _Exposure) times ambientIntensity.
+    [Icall("UnityEngine.DynamicGI::UpdateEnvironment")]
+    static void UpdateEnv() {
+        if (RenderState.AmbientMode != UnityEngine.Rendering.AmbientMode.Skybox || Materials.Of(RenderState.Skybox) is not { } sky
+            || sky.Shader?.Name != "PSX/Skybox_Cubemap") return;
+        if (!sky.DefaultsApplied) sky.ApplyShaderDefaults();
+        float tint = sky.Vectors.TryGetValue(PropIds.Id("_Tint"), out var t) ? t.x : 0.5f;
+        float exposure = sky.Floats.TryGetValue(PropIds.Id("_Exposure"), out var e) ? e : 1;
+        Pipeline.RequestEnvironment(tint * 4.5947938f * exposure * RenderState.AmbientIntensity);
+    }
     [Icall("UnityEngine.Mathf::GammaToLinearSpace")] static float G2L(float v) => v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
     [Icall("UnityEngine.Mathf::LinearToGammaSpace")] static float L2G(float v) => v <= 0.0031308f ? v * 12.92f : 1.055f * MathF.Pow(v, 1 / 2.4f) - 0.055f;
 

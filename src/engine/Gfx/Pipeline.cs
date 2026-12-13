@@ -211,6 +211,8 @@ public static class Pipeline {
             // Other lit shaders (world map, Memoria's battle lighting) keep their values as before.
             // c.Sh is null when Infos asks whether the name is built in.
             case "unity_SHAr": case "unity_SHAg": case "unity_SHAb":
+                if (c.Sh != null && EnvAmbientSet && c.Sh.Name.StartsWith("PSX/BattleMap_StatusEffect_", StringComparison.Ordinal))
+                    return new Vector4(0, 0, 0, name == "unity_SHAr" ? EnvAmbient.x : name == "unity_SHAg" ? EnvAmbient.y : EnvAmbient.z);
                 found = c.Sh == null || MinigameResultShader(c.Sh);
                 return new Vector4(0, 0, 0, 0.2f);
             case "_WorldSpaceLightPos0": return new Vector4(0, 1, 0, 0);
@@ -608,6 +610,7 @@ public static class Pipeline {
             Log.Info("fx: cameras " + string.Join(", ", cams.Select(c => $"'{c.GameObject.Name}' depth {c.Depth} clear {c.ClearFlags} target {(c.Target != null ? "rt" : "screen")} rect {c.PixelRect}")));
             TraceScreen("after cameras");
         }
+        if (envPending) CaptureEnvironment();
         Canvases.RenderOverlay();
         if (traceFx && fxThisFrame && !fxShots) TraceScreen("after overlay");
         Gui.OnGUI();
@@ -636,6 +639,52 @@ public static class Pipeline {
 
     /// For passes outside the camera loop (the CRT filter): GL state changed behind the state cache.
     public static void ResetState() => Shadow.Reset();
+
+    // Memoria's battle Realism and Toon shaders (PSX/BattleMap_StatusEffect_RealLighting/_Toon, GitHub
+    // #101) take all their ambient from Unity's spherical harmonics (unity_SHA*). On the PC,
+    // HonoluluBattleMain.UpdateAmbientLight renders a reflection probe of the battle scene, makes it the
+    // skybox (PSX/Skybox_Cubemap: cubemap x _Tint 0.5 x 4.5947938 x _Exposure), sets ambientMode Skybox
+    // with intensity 1.5 (Toon 0.8) and calls DynamicGI.UpdateEnvironment, so Unity's ambient becomes
+    // the scene's average colour scaled so. No probe is rendered here: at UpdateEnvironment the average
+    // colour of the battle camera's picture stands in for the probe's (its L0 term; L1/L2 stay 0),
+    // measured once the picture has faded in. Until then, and outside a battle, these shaders kept 0:
+    // only their fixed direct light, so the characters went dark.
+    public static bool EnvAmbientSet;
+    public static Vector4 EnvAmbient;
+    static bool envPending;
+    static float envScale, envPrev;
+    static int envFrames;
+    static readonly bool traceEnv = Environment.GetEnvironmentVariable("FF9_TRACE_ENV") != null;
+
+    public static void RequestEnvironment(float scale) {
+        envPending = true; envScale = scale; envPrev = -1; envFrames = 0;
+        if (traceEnv) Log.Info($"env: requested, scale {scale:F3}");
+    }
+
+    public static void ClearEnvironment() { envPending = false; EnvAmbientSet = false; }
+
+    static unsafe void CaptureEnvironment() {
+        if (++envFrames % 6 != 0) return;
+        int w = Device.Width, h = Device.Height;
+        var px = new byte[w * h * 4];
+        GL.glBindFramebuffer(GL.FRAMEBUFFER, 0);
+        GL.glPixelStorei(GL.PACK_ALIGNMENT, 1);
+        fixed (byte* p = px) GL.glReadPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, p);
+        GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int i = 0; i < px.Length; i += 4 * 3) { r += px[i]; g += px[i + 1]; b += px[i + 2]; n++; }
+        if (n == 0) return;
+        float mr = r / (255f * n), mg = g / (255f * n), mb = b / (255f * n), lum = 0.2126f * mr + 0.7152f * mg + 0.0722f * mb;
+        // the battle fades in from black: wait for a lit picture that has stopped brightening (at most ~6 s)
+        bool settled = lum > 0.03f && envPrev >= 0 && MathF.Abs(lum - envPrev) < 0.01f;
+        if (traceEnv) Log.Info($"env: frame {envFrames} mean {mr:F3} {mg:F3} {mb:F3} lum {lum:F3}{(settled ? " (taken)" : "")}");
+        envPrev = lum;
+        if (!settled && envFrames < 360) return;
+        if (lum <= 0.03f) { envPending = false; return; }
+        EnvAmbient = new Vector4(mr * envScale, mg * envScale, mb * envScale, 1);
+        EnvAmbientSet = true; envPending = false;
+        Log.Info($"env: battle ambient {EnvAmbient.x:F3} {EnvAmbient.y:F3} {EnvAmbient.z:F3}");
+    }
 
     static bool fxThisFrame;
     static unsafe void TraceScreen(string when) {

@@ -404,6 +404,7 @@ public static class Player {
     static void LoadLevel(int index, bool additive) {
         var sw = Stopwatch.StartNew();
         if (!additive) {
+            Gfx.Pipeline.ClearEnvironment();     // a new scene's lighting is its own (Memoria's battle ambient, #101)
             foreach (var o in Registry.All.ToArray())
                 if (o is NGameObject go && !go.IsAsset && !go.DontDestroy && go.Transform.Parent == null && !IsUnderDontDestroy(go))
                     Destroyer.DestroyNow(go);

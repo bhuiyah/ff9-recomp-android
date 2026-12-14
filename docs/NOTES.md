@@ -1756,3 +1756,18 @@ The swirl stayed black. Three things, all needed:
 - #103 point 4 (battle shows a void at the left): not a shift. PsxProj2UnityProj is symmetric (-HalfScreenWidth..+HalfScreenWidth);
   at 476 PSX wide the Prima Vista battle room's model ends inside the picture on the left (16:9 would crop 39 px a side). Same on
   Memoria PC at that aspect. Left as is; a 16:9 battle crop would be an option, not a fix.
+
+## 4:3 battle effects, battle ambient, Leave (1.0.42, GitHub #104/#105/#106)
+- #106: without widescreen, PSXCameraAspect narrows the Battle Camera's rect to the 4:3 picture. Pipeline.RenderCamera draws a
+  camera with image effects into a temporary texture the size of its part, with ViewportRect (0,0,1,1); during that render
+  WorldToScreenPoint lost the part's x, and SFXDataMesh particles (the casting aura) subtract SFX.screenWidthOffset: drawn a
+  bar's width left of the caster. NCamera.ScriptRect keeps the on-screen rect for scripts while it draws there, and
+  GL.Viewport (SFX.ResetViewPort, screen pixels) is moved by RenderTargets.PartOrigin into that texture.
+  Thor, battle 336 -memoria-party 1, Fire: aura 240 px left of Vivi on 1.0.41, on Vivi on 1.0.42 (4:3 and 16:9).
+- #104: the battle ambient (1.0.37) is measured on the Battle Camera's own picture, read right after it draws: no 4:3 bars, no
+  menus, and no fade (the fade-in is drawn over it later), and taken after three samples within 3%. The whole-screen sample
+  took the first dim frames of the fade (ambient 0.09) and counted the bars. Thor, battle 336: 0.93/0.71/0.59 at 4:3,
+  0.94/0.73/0.61 at 16:9, taken at frame 18. Scale (Realism 3.446) unchanged; not compared with a PC capture.
+- #105: GameActivity.leaveGame started a new LauncherActivity on top of the one under the game, so each played game added one
+  and Quit (finishAndRemoveTask from a non-root activity) closed only the top one. Now CLEAR_TOP|SINGLE_TOP returns to the
+  same launcher (onNewIntent); its after-game Steam upload waits for the game's process to end (afterGame, while resumed).

@@ -512,6 +512,9 @@ public static class RenderTargets {
     /// While the last image effect of a camera with a smaller rect draws to the screen
     /// (Pipeline.RenderCamera), "the screen" is that rect, as in Unity (GitHub #23).
     public static Rect? ScreenRect;
+    /// While a camera draws into the texture of its part of the screen (Pipeline.RenderCamera): where that part
+    /// starts on the screen. GL.Viewport's screen pixels are moved by it there.
+    public static Vector2? PartOrigin;
 
     public static void Set(NRenderTexture? rt) {
         rt ??= CameraTarget;

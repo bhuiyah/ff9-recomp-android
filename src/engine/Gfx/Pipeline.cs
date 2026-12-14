@@ -605,12 +605,12 @@ public static class Pipeline {
         foreach (var c in cams) {
             if (SkipCamera != null && $"{c.GameObject.Name}@{c.Depth}" .Contains(SkipCamera)) continue;
             RenderCamera(c, null, null);
+            if (envPending && c.Target == null && c.GameObject.Name == "Battle Camera") CaptureEnvironment(DrawnRect(c, null));
         }
         if (traceFx && fxThisFrame && !fxShots) {
             Log.Info("fx: cameras " + string.Join(", ", cams.Select(c => $"'{c.GameObject.Name}' depth {c.Depth} clear {c.ClearFlags} target {(c.Target != null ? "rt" : "screen")} rect {c.PixelRect}")));
             TraceScreen("after cameras");
         }
-        if (envPending) CaptureEnvironment();
         Canvases.RenderOverlay();
         if (traceFx && fxThisFrame && !fxShots) TraceScreen("after overlay");
         Gui.OnGUI();
@@ -648,7 +648,8 @@ public static class Pipeline {
     // the scene's average colour scaled so. No probe is rendered here: at UpdateEnvironment the average
     // colour of the battle camera's picture stands in for the probe's (its L0 term; L1/L2 stay 0),
     // measured once the picture has faded in. Until then, and outside a battle, these shaders kept 0:
-    // only their fixed direct light, so the characters went dark.
+    // only their fixed direct light, so the characters went dark. Measured on the battle camera's own
+    // picture, read right after it draws: without the 4:3 bars or the menus over it (GitHub #104).
     public static bool EnvAmbientSet;
     public static Vector4 EnvAmbient;
     static bool envPending;
@@ -657,27 +658,33 @@ public static class Pipeline {
     static readonly bool traceEnv = Environment.GetEnvironmentVariable("FF9_TRACE_ENV") != null;
 
     public static void RequestEnvironment(float scale) {
-        envPending = true; envScale = scale; envPrev = -1; envFrames = 0;
+        envPending = true; envScale = scale; envPrev = -1; envFrames = 0; envSteady = 0;
         if (traceEnv) Log.Info($"env: requested, scale {scale:F3}");
     }
 
     public static void ClearEnvironment() { envPending = false; EnvAmbientSet = false; }
 
-    static unsafe void CaptureEnvironment() {
+    static unsafe void CaptureEnvironment(Rect at) {
         if (++envFrames % 6 != 0) return;
-        int w = Device.Width, h = Device.Height;
+        int x0 = Math.Max(0, (int)at.x), y0 = Math.Max(0, (int)at.y);
+        int w = Math.Min(Device.Width - x0, (int)at.width), h = Math.Min(Device.Height - y0, (int)at.height);
+        if (w < 8 || h < 8) return;
         var px = new byte[w * h * 4];
         GL.glBindFramebuffer(GL.FRAMEBUFFER, 0);
         GL.glPixelStorei(GL.PACK_ALIGNMENT, 1);
-        fixed (byte* p = px) GL.glReadPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, p);
+        fixed (byte* p = px) GL.glReadPixels(x0, y0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, p);
         GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
         long r = 0, g = 0, b = 0, n = 0;
         for (int i = 0; i < px.Length; i += 4 * 3) { r += px[i]; g += px[i + 1]; b += px[i + 2]; n++; }
         if (n == 0) return;
         float mr = r / (255f * n), mg = g / (255f * n), mb = b / (255f * n), lum = 0.2126f * mr + 0.7152f * mg + 0.0722f * mb;
-        // the battle fades in from black: wait for a lit picture that has stopped brightening (at most ~6 s)
-        bool settled = lum > 0.03f && envPrev >= 0 && MathF.Abs(lum - envPrev) < 0.01f;
-        if (traceEnv) Log.Info($"env: frame {envFrames} mean {mr:F3} {mg:F3} {mb:F3} lum {lum:F3}{(settled ? " (taken)" : "")}");
+        // The battle fades in from black: wait for a lit picture that has stopped brightening, three samples
+        // (12 frames) within 3% of each other (at most ~6 s). The old test (lit above 0.03, within 0.01 of the
+        // last) took the first dim frames of a slow fade: an ambient of 0.09 and dark characters (#104).
+        bool steady = envPrev >= 0 && MathF.Abs(lum - envPrev) <= Math.Max(0.003f, 0.03f * lum);
+        envSteady = steady ? envSteady + 1 : 0;
+        bool settled = lum > 0.03f && envSteady >= 2;
+        if (traceEnv) Log.Info($"env: frame {envFrames} rect {x0},{y0} {w}x{h} mean {mr:F3} {mg:F3} {mb:F3} lum {lum:F3}{(settled ? " (taken)" : "")}");
         envPrev = lum;
         if (!settled && envFrames < 360) return;
         if (lum <= 0.03f) { envPending = false; return; }
@@ -685,6 +692,7 @@ public static class Pipeline {
         EnvAmbientSet = true; envPending = false;
         Log.Info($"env: battle ambient {EnvAmbient.x:F3} {EnvAmbient.y:F3} {EnvAmbient.z:F3}");
     }
+    static int envSteady;
 
     static bool fxThisFrame;
     static unsafe void TraceScreen(string when) {
@@ -801,11 +809,12 @@ public static class Pipeline {
             if (cam.ClearFlags != CameraClearFlags.Skybox && cam.ClearFlags != CameraClearFlags.SolidColor)
                 CopyColour(camTarget != null ? Textures.Of(camTarget) as NRenderTexture : null, (NRenderTexture)Textures.Of(src), w, h,
                            part is { } pc ? (int)pc.x : 0, part is { } pc2 ? (int)pc2.y : 0);
+            if (part is { } pp) { cam.ScriptRect = Cameras.OnScreen(cam); RenderTargets.PartOrigin = new Vector2(pp.x, pp.y); }
             cam.Target = src;
             if (part != null) cam.ViewportRect = new Rect(0, 0, 1, 1);   // the whole texture is its part
             RenderTargets.CameraTarget = Textures.Of(src) as NRenderTexture;
             try { RenderCameraOnce(cam, replacement, replacementTag); }
-            finally { cam.Target = camTarget; cam.ViewportRect = viewport; RenderTargets.CameraTarget = null; }
+            finally { cam.Target = camTarget; cam.ViewportRect = viewport; cam.ScriptRect = null; RenderTargets.CameraTarget = null; RenderTargets.PartOrigin = null; }
             var temps = new List<RenderTexture> { src };
             for (int i = 0; i < fx.Count; i++) {
                 RenderTexture? dest = i == fx.Count - 1 ? camTarget : TextureIcalls.Temporary(w, h, 0);
@@ -1157,7 +1166,14 @@ public static class Pipeline {
         [Icall("UnityEngine.GL::LoadOrtho")] static void LoadOrtho() { Proj = MathIcallsOrtho(0, 1, 0, 1, -1, 100); View = M.Identity; Model = M.Identity; }
         [Icall("UnityEngine.GL::LoadPixelMatrixArgs")] static void LoadPixel(float l, float r, float b, float t) { Proj = MathIcallsOrtho(l, r, b, t, -1, 100); View = M.Identity; Model = M.Identity; }
         [Icall("UnityEngine.GL::LoadPixelMatrix")] static void LoadPixel0() => LoadPixel(0, RenderTargets.Width, 0, RenderTargets.Height);
-        [Icall("UnityEngine.GL::INTERNAL_CALL_Viewport")] static void Viewport(ref Rect r) { if (Device.Ready) GL.glViewport((int)r.x, (int)r.y, (int)r.width, (int)r.height); }
+        [Icall("UnityEngine.GL::INTERNAL_CALL_Viewport")]
+        static void Viewport(ref Rect r) {
+            if (!Device.Ready) return;
+            // in screen pixels: drawing into a camera's part-of-the-screen texture, moved to it (SFX.ResetViewPort, #106)
+            float x = r.x, y = r.y;
+            if (RenderTargets.PartOrigin is { } o && RenderTargets.Active != null && RenderTargets.Active == RenderTargets.CameraTarget) { x -= o.x; y -= o.y; }
+            GL.glViewport((int)x, (int)y, (int)r.width, (int)r.height);
+        }
         [Icall("UnityEngine.GL::INTERNAL_CALL_LoadProjectionMatrix")] static void LoadProj(ref Matrix4x4 m) => Proj = m;
         [Icall("UnityEngine.GL::LoadIdentity")] static void LoadIdentity() { View = M.Identity; Model = M.Identity; }
         [Icall("UnityEngine.GL::INTERNAL_CALL_MultMatrix")] static void MultMatrix(ref Matrix4x4 m) => Model = M.Mul(Model, m);

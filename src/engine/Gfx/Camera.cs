@@ -25,6 +25,11 @@ public sealed class NCamera : NComponent {
     public DepthTextureMode DepthTextureMode;
     public TransparencySortMode SortMode;
     public Matrix4x4? CustomView, CustomProj;
+    /// While the camera draws into the temporary texture of its part of the screen (Pipeline.RenderCamera), the
+    /// rect scripts see: still the part on the screen. Memoria's battle effects take WorldToScreenPoint in the
+    /// screen's pixels and subtract the 4:3 picture's left bar (SFX.screenWidthOffset); with the texture's own
+    /// rect the casting aura and other particles were drawn a bar's width to the left (GitHub #106).
+    public Rect? ScriptRect;
 
     public int TargetW => Target != null ? Textures.Of(Target).Width : Device.Width;
     public int TargetH => Target != null ? Textures.Of(Target).Height : Device.Height;
@@ -123,7 +128,7 @@ public static class Cameras {
     [Icall("UnityEngine.Camera::INTERNAL_set_pixelRect")]
     static void SetPRect(Camera c, ref Rect v) { var x = C(c); float z = x.Target == null ? Gui.ZoomNow : 1, w = x.TargetW / z, h = x.TargetH / z; x.ViewportRect = new Rect(v.x / w, v.y / h, v.width / w, v.height / h); }
     /// The camera's rect in the pixels scripts count in: fewer in a mod's OnGUI that is enlarged (Gui.Zoom).
-    static Rect OnScreen(NCamera x) { var r = x.PixelRect; float z = x.Target == null ? Gui.ZoomNow : 1; return z == 1 ? r : new Rect(r.x / z, r.y / z, r.width / z, r.height / z); }
+    internal static Rect OnScreen(NCamera x) { if (x.ScriptRect is { } sr) return sr; var r = x.PixelRect; float z = x.Target == null ? Gui.ZoomNow : 1; return z == 1 ? r : new Rect(r.x / z, r.y / z, r.width / z, r.height / z); }
     [Icall("UnityEngine.Camera::get_targetTexture")] static RenderTexture? GetTarget(Camera c) => C(c).Target;
     [Icall("UnityEngine.Camera::set_targetTexture")] static void SetTarget(Camera c, RenderTexture? v) => C(c).Target = v;
     [Icall("UnityEngine.Camera::get_pixelWidth")] static int PW(Camera c) => (int)OnScreen(C(c)).width;

@@ -1540,7 +1540,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void leaveGame() {
         Log.i(TAG, "leaving the game (Select+Start)");
-        startActivity(new android.content.Intent(this, LauncherActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        // back to the launcher that started the game (it is under the game in its task) rather than a new one on
+        // top of it: each new one stacked another launcher, so Quit had to be pressed once per game played (issue 105)
+        startActivity(new android.content.Intent(this, LauncherActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
         finish();
         ui.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
     }

@@ -383,11 +383,20 @@ public class LauncherActivity extends Activity {
         if (relayoutWaiting && !busy) { relayoutIfTurned(); return; }
         if (!busy) { View f = getCurrentFocus(); refresh(); if (f != null && !inContent(f)) f.requestFocus(); }
         // Back from the game. Once it has closed (not just gone to the background), send what Upload wrote to Steam.
-        if (cloudAfterGame && !busy && cloudSaves() && TestControl.gamePid(this) <= 0) {
-            cloudAfterGame = false;
-            syncCloud(null);
-        }
+        afterGame.run();
     }
+
+    /** Back from the game: once it has closed, send what Upload wrote to Steam. Leave brings this launcher back while
+     *  the game's process is still ending, so it looks again until it has (only while the launcher is in front). */
+    private final Runnable afterGame = this::afterGame;
+    private void afterGame() {
+        if (!cloudAfterGame || busy || !cloudSaves()) return;
+        if (TestControl.gamePid(this) > 0) { content.removeCallbacks(afterGame); content.postDelayed(afterGame, 1000); return; }
+        cloudAfterGame = false;
+        syncCloud(null);
+    }
+
+    @Override protected void onPause() { super.onPause(); if (content != null) content.removeCallbacks(afterGame); }
 
     /** adb test API: am start ... --ez test_play true presses Play once the launcher is ready. */
     private void handleTestIntent(Intent i) {

@@ -1747,3 +1747,12 @@ The swirl stayed black. Three things, all needed:
   narrowed picture as on the PlayStation. Logs "widescreen: field N camera C narrowed to W of F".
 - Thor, wm size 1080x2340, New Game to Baku: before, the bg's right edge went to 1555 px of 2340 mid-descent; after, 398-1940 in
   every frame, Baku on the stairs. 16:9 untouched (returns under 401). The other RestrictedCams fields not visited.
+- 1.0.39: the characters were still off on the narrowed camera. Their shaders (PSX/FieldMapActor, _Toon, _RealLighting, Actor_Abr_*,
+  shadow) add the field offset in clip space as _OffsetX * _MulX with _MulX = 1 / HalfFieldWidth (242 at 485): with the camera's rect
+  narrowed to 320, its ortho projection spreads 320 pixels over the picture, so the offset was 320/485 of what it should be. Baku was
+  drawn ~23 px right of the stairs' middle at the top step (Thor, 1080x2340, resolution 1). NarrowCams now sets _MulX to
+  2 / (PsxFieldWidth * cut) each frame it narrows (OnWidescreenSupportChanged puts Memoria's back at each field tick, before it runs).
+  FF9_TEST_NO_NARROW_MULX in env.txt turns it off for comparison. After: Baku centred on the top step and down the middle.
+- #103 point 4 (battle shows a void at the left): not a shift. PsxProj2UnityProj is symmetric (-HalfScreenWidth..+HalfScreenWidth);
+  at 476 PSX wide the Prima Vista battle room's model ends inside the picture on the left (16:9 would crop 39 px a side). Same on
+  Memoria PC at that aspect. Left as is; a 16:9 battle crop would be an option, not a fix.

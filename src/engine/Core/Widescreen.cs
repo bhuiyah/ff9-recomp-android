@@ -17,6 +17,13 @@
 // the stairs took the background from one side of the screen to the other. Narrowed, the camera is
 // held in the middle of that range, the background filling the narrowed picture as it filled the
 // PlayStation's screen.
+//
+// The characters' shaders (PSX/FieldMapActor and the others) add the field's offset in clip space as
+// _OffsetX * _MulX, _MulX being 1 / HalfFieldWidth: right while the camera shows the whole field
+// width. Narrowed to 320 of 485, the camera's projection spreads 320 pixels over the picture, so the
+// offset came out 320/485 of what it should be: Baku drawn about 28 pixels left of the stairs he walks
+// down (#103, after 1.0.38). While a camera is narrowed _MulX is 1 / half the narrowed width.
+// FieldMap.OnWidescreenSupportChanged puts its own back at every field tick, before this runs.
 using System;
 using System.Reflection;
 using UnityEngine;
@@ -50,6 +57,7 @@ public static class Widescreen {
         }
     }
 
+    static readonly bool noMulX = Environment.GetEnvironmentVariable("FF9_TEST_NO_NARROW_MULX") != null;
     static Type? aspectType, mapType;
     static FieldInfo? restricted, actualWidth, fieldWidth, fieldHeight, fldMapNo, ratioF, borderF, sizeF;
     static UnityEngine.Object? aspect;
@@ -113,6 +121,7 @@ public static class Widescreen {
             var rect = new Rect((sw - size.x) / sw / 2f, (sh - size.y) / sh / 2f, size.x / sw, size.y / sh);
             camera.rect = rect;
             HoldCamera(map, cam, fw);
+            if (!noMulX) Shader.SetGlobalFloat("_MulX", 2f / (fw * cut));
             ratioF?.SetValue(aspect, ratio);
             sizeF?.SetValue(aspect, size);
             borderF?.SetValue(aspect, new Vector2(rect.x * sw, rect.y * sh));

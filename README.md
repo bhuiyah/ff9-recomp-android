@@ -68,6 +68,9 @@ and I would rather you know before you install it.
   - in battle, each enemy's level, HP, weaknesses, absorbs, immunities, halved elements, what's
     left to steal and drops;
   - on the world map, the whole map with where you, your chocobo and the airship are;
+  - in a field, a map of the area built from the game's own field data when you enter it: where you
+    can walk, the exits with where they lead, treasure chests, items and moogles, and where you
+    are and which way you face (Auto or Map);
   - a touch deck: Menu, Save state, Load state, Speed, Battles and Battle+.
 
   The screen fades to shade while the game has taken control (cutscenes, talks) and lights up

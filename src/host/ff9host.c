@@ -430,6 +430,24 @@ __attribute__((visibility("default"))) int ff9_companion_take(void) {
     return c;
 }
 
+/* the area map's geometry (Core/AreaMap.cs), set when the party enters a field; the panels fetch
+   it only when the live state's map revision changes */
+static char *companion_map;
+__attribute__((visibility("default"))) void ff9_companion_map_set(const char *json) {
+    char *c = strdup(json ? json : "");
+    pthread_mutex_lock(&companion_lock);
+    char *old = companion_map;
+    companion_map = c;
+    pthread_mutex_unlock(&companion_lock);
+    free(old);
+}
+char *ff9_companion_map_get(void) {
+    pthread_mutex_lock(&companion_lock);
+    char *c = companion_map ? strdup(companion_map) : NULL;
+    pthread_mutex_unlock(&companion_lock);
+    return c;
+}
+
 /* a copy for the caller to free, or NULL */
 char *ff9_companion_get(void) {
     pthread_mutex_lock(&companion_lock);

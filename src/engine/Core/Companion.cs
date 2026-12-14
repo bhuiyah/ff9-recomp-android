@@ -731,7 +731,7 @@ public static class Companion {
         return Get(sprite, "atlas");
     }
 
-    static void Str(StringBuilder b, string s) {
+    internal static void Str(StringBuilder b, string s) {
         b.Append('"');
         foreach (char c in s) {
             if (c == '"' || c == '\\') b.Append('\\').Append(c);
@@ -742,7 +742,7 @@ public static class Companion {
     }
 
     /// The game's text tags ([FEED=1], {W123H4}) and control characters out of a name.
-    static string Clean(string? text) {
+    internal static string Clean(string? text) {
         if (string.IsNullOrEmpty(text)) return "";
         var sb = new StringBuilder(text.Length);
         int depth = 0;
@@ -755,8 +755,8 @@ public static class Companion {
         return sb.ToString().Trim();
     }
 
-    static Type? TextTool => T("Assets.Sources.Scripts.UI.Common.FF9TextTool");
-    static string ItemName(object item) { try { return Clean(S(Call(TextTool, "ItemName", item))); } catch { return ""; } }
+    internal static Type? TextTool => T("Assets.Sources.Scripts.UI.Common.FF9TextTool");
+    internal static string ItemName(object item) { try { return Clean(S(Call(TextTool, "ItemName", item))); } catch { return ""; } }
     static bool NoItem(object? item) => item == null || item.ToString() == "NoItem";
 
     // ---- per party member, refreshed once a second: portrait, gear, and what the gear still teaches
@@ -974,7 +974,8 @@ public static class Companion {
                 try { loc = S(Call(T("ff9"), "w_worldLocationName")); } catch { loc = ""; }
             }
             b.Append(",\"loc\":"); Str(b, loc);
-            b.Append(",\"map\":").Append(L(Get(ff9, "fldMapNo")));
+            b.Append(",\"fld\":").Append(L(Get(ff9, "fldMapNo")));
+            AreaMap.Live(b, ff9, mode);   // the area map's live part (Core/AreaMap.cs)
             // the story's progress (EventState.ScenarioCounter, gEventGlobal bytes 0-1): the panels'
             // missable warnings key on it
             if (Get(Get(typeof(FF9StateSystem), "EventState"), "gEventGlobal") is byte[] g0 && g0.Length > 1)

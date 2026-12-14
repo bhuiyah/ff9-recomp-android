@@ -24,6 +24,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static native void nativeSetSurface(Object surface);
     static native int nativeRun(String dir, String log);
     static native String nativeCompanion();
+    static native String nativeCompanionMap();
     static native int nativeRumble();
     static native void nativeCommand(int cmd);
     static native void nativeBattleMenuShown();
@@ -365,6 +366,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private static volatile boolean companionOn;
     static volatile GameActivity current;
     Activity companionHost;      // the panels on the main display when the screens are swapped
+
+    /** The area map's geometry (Core/AreaMap.cs), or null. */
+    static String companionMap() {
+        try { return nativeCompanionMap(); } catch (UnsatisfiedLinkError e) { return null; }
+    }
 
     /** The game's latest panel state (JSON) for CompanionView, or null. */
     static String companionState() {

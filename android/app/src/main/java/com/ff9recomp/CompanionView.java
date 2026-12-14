@@ -149,6 +149,7 @@ public class CompanionView extends View {
                 last = s;
                 try { state = new JSONObject(s); } catch (Exception ignored) { }
                 PanelText.lang = state.optString("lang", PanelText.lang);   // the panels' words follow the game's language (#80)
+                pollAreaMap();
                 invalidate();
             }
             updateDim(dimOn && state.optInt("cine") == 1);
@@ -458,7 +459,8 @@ public class CompanionView extends View {
         window(c, panel, u);
         panelBox.set(panel);
         int show = tab;
-        if (tab == TAB_AUTO) show = battle ? -1 : world ? TAB_MAP : TAB_ITEMS;
+        // in a field the area map (when the field's has been built), else its items
+        if (tab == TAB_AUTO) show = battle ? -1 : world || area != null ? TAB_MAP : TAB_ITEMS;
         RectF in = new RectF(panel.left + 20 * u, panel.top + 14 * u, panel.right - 20 * u, panel.bottom - 14 * u);
         Missables.Stretch miss = missOn && !battle ? Missables.at(state.optInt("sc")) : null;
         if (miss != null && prefs.getInt("miss_seen", 0) != miss.from && missShownFor != miss.from) {   // a new stretch: open its list once
@@ -1682,6 +1684,7 @@ public class CompanionView extends View {
 
     /** The world map (when the game has saved one) with the party's arrow, the chocobo and the airship; in a field the place's name over it. */
     private void drawMap(Canvas c, RectF in, boolean world, String loc, float u) {
+        if (!world && area != null) { drawAreaMap(c, in, u); return; }
         String name = state.optString("wmap", "world_map_full_all");
         Bitmap map = image(name);
         if (map != null) {
@@ -1730,6 +1733,267 @@ public class CompanionView extends View {
             String l = loc.isEmpty() ? " " : loc;
             label(c, l, in.centerX(), in.centerY() + 16 * u, fit(l, in.width() - 40 * u, 44 * u), TEXT, Paint.Align.CENTER);
         }
+    }
+
+    // ---- the area map (Core/AreaMap.cs): the field's walkable floor, its exits with where they
+    // lead, chests, items and moogles, built on the device from the field the party is in; the
+    // player's arrow, a trail, and the other people. Key names shared with FF7/FF8 Recomp and PSXRecomp.
+    private JSONObject area;
+    private int areaRev = -1, areaId = -1;
+    private final Path areaFloor = new Path(), areaEdge = new Path();
+    private float aMinX, aMaxX, aMinZ, aMaxZ, fMinX, fMaxX, fMinZ, fMaxZ, pX, pZ, pDeg, tPX, tPZ, tPDeg;
+    private boolean havePlayer, framed;
+    private long areaAt;
+    private final float[] trail = new float[96];
+    private int trailN, trailHead;
+    private long lastTrail;
+
+    private void pollAreaMap() {
+        JSONObject m = state.optJSONObject("map");
+        int rev = m == null ? 0 : m.optInt("rev");
+        if (rev <= 0) { if (area != null && !"field".equals(state.optString("mode"))) { area = null; areaRev = -1; } return; }
+        JSONArray p = m.optJSONArray("p");
+        if (p != null && p.length() >= 3) { tPX = p.optInt(0); tPZ = p.optInt(1); tPDeg = p.optInt(2); if (!havePlayer) { pX = tPX; pZ = tPZ; pDeg = tPDeg; } havePlayer = true; }
+        else havePlayer = false;
+        if (rev == areaRev) return;
+        String g = GameActivity.companionMap();
+        if (g == null) return;
+        try {
+            JSONObject geo = new JSONObject(g);
+            if (geo.optInt("rev") != rev) return;      // the state's newer: fetch again at the next poll
+            areaRev = rev;
+            int id = geo.optInt("id");
+            area = geo;
+            buildArea(geo, id != areaId);
+            if (id != areaId) { areaId = id; areaAt = SystemClock.uptimeMillis(); trailN = 0; if (p != null) { pX = tPX; pZ = tPZ; pDeg = tPDeg; } }
+        } catch (Exception e) { android.util.Log.w("FF9Companion", "area map", e); }
+    }
+
+    /** The floor as one path (no seams between its triangles) and its outline (edges only one triangle has). */
+    private void buildArea(JSONObject geo, boolean newField) {
+        areaFloor.reset(); areaEdge.reset();
+        areaFloor.setFillType(Path.FillType.WINDING);
+        JSONArray s = geo.optJSONArray("s");
+        float x0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, z0 = Float.MAX_VALUE, z1 = -Float.MAX_VALUE;
+        HashMap<Long, Integer> edges = new HashMap<>();
+        for (int i = 0; s != null && i < s.length(); i++) {
+            JSONArray e = s.optJSONArray(i);
+            if (e == null) continue;
+            int kind = e.optInt(0);
+            if (kind == 0) {
+                int n = 0; int[] v = new int[16];
+                for (int j = 2; j + 1 < e.length() && n < 16 && !(e.opt(j) instanceof String); j += 2) { v[n++] = e.optInt(j); v[n++] = e.optInt(j + 1); }
+                if (n < 6) continue;
+                // the floor is drawn with z up: (x, -z)
+                areaFloor.moveTo(v[0], -v[1]);
+                for (int k = 2; k < n; k += 2) areaFloor.lineTo(v[k], -v[k + 1]);
+                areaFloor.close();
+                for (int k = 0; k < n; k += 2) {
+                    x0 = Math.min(x0, v[k]); x1 = Math.max(x1, v[k]); z0 = Math.min(z0, v[k + 1]); z1 = Math.max(z1, v[k + 1]);
+                    int a = k, b = (k + 2) % n;
+                    long ka = ((long) v[a] << 16) ^ (v[a + 1] & 0xFFFFL), kb = ((long) v[b] << 16) ^ (v[b + 1] & 0xFFFFL);
+                    long key = Math.min(ka, kb) * 31 + Math.max(ka, kb);
+                    Integer c = edges.get(key);
+                    edges.put(key, c == null ? 1 : c + 1);
+                }
+            } else if (kind >= 4) {
+                float x = e.optInt(2), z = e.optInt(3), w = e.optInt(4), d = e.optInt(5);
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x + w); z0 = Math.min(z0, z); z1 = Math.max(z1, z + d);
+            }
+        }
+        // the outline: a second pass for the edges counted once
+        for (int i = 0; s != null && i < s.length(); i++) {
+            JSONArray e = s.optJSONArray(i);
+            if (e == null || e.optInt(0) != 0) continue;
+            int n = 0; int[] v = new int[16];
+            for (int j = 2; j + 1 < e.length() && n < 16 && !(e.opt(j) instanceof String); j += 2) { v[n++] = e.optInt(j); v[n++] = e.optInt(j + 1); }
+            for (int k = 0; n >= 6 && k < n; k += 2) {
+                int a = k, b = (k + 2) % n;
+                long ka = ((long) v[a] << 16) ^ (v[a + 1] & 0xFFFFL), kb = ((long) v[b] << 16) ^ (v[b + 1] & 0xFFFFL);
+                Integer c = edges.get(Math.min(ka, kb) * 31 + Math.max(ka, kb));
+                if (c != null && c == 1) { areaEdge.moveTo(v[a], -v[a + 1]); areaEdge.lineTo(v[b], -v[b + 1]); }
+            }
+        }
+        if (x0 > x1) { x0 = -500; x1 = 500; z0 = -500; z1 = 500; }
+        float padX = Math.max(150, (x1 - x0) * 0.06f), padZ = Math.max(150, (z1 - z0) * 0.06f);
+        aMinX = x0 - padX; aMaxX = x1 + padX; aMinZ = z0 - padZ; aMaxZ = z1 + padZ;
+        if (newField && !framed) { fMinX = aMinX; fMaxX = aMaxX; fMinZ = aMinZ; fMaxZ = aMaxZ; framed = true; }
+    }
+
+    private long areaDrawn;
+
+    private void drawAreaMap(Canvas c, RectF in, float u) {
+        long now = SystemClock.uptimeMillis();
+        float dt = areaDrawn == 0 ? 0.016f : Math.min(0.1f, (now - areaDrawn) / 1000f);
+        areaDrawn = now;
+        float T = (now % 100000) / 1000f;
+        // eases between fields, and towards the player
+        float k = Math.min(1, dt * 4);
+        fMinX += (aMinX - fMinX) * k; fMaxX += (aMaxX - fMaxX) * k; fMinZ += (aMinZ - fMinZ) * k; fMaxZ += (aMaxZ - fMaxZ) * k;
+        float pk = Math.min(1, dt * 10);
+        pX += (tPX - pX) * pk; pZ += (tPZ - pZ) * pk;
+        float dd = ((tPDeg - pDeg + 540) % 360) - 180; pDeg = (pDeg + dd * pk + 360) % 360;
+        RectF v = new RectF(in.left, in.top + 8 * u, in.right, in.bottom - 8 * u);
+        float sc = Math.min(v.width() / Math.max(1, fMaxX - fMinX), v.height() / Math.max(1, fMaxZ - fMinZ));
+        final float ox = v.centerX() - (fMinX + fMaxX) / 2 * sc, oz = v.centerY() + (fMinZ + fMaxZ) / 2 * sc;
+        float fade = Math.min(1, (now - areaAt) / 400f);
+        c.save();
+        c.clipRect(v);
+        // the floor and its outline
+        c.save();
+        c.translate(ox, oz); c.scale(sc, sc);
+        fill.setShader(null);
+        fill.setColor(alpha(0xFF3A4A78, 0.75f * fade));
+        c.drawPath(areaFloor, fill);
+        line.setColor(alpha(0xFFB8C8F0, 0.85f * fade));
+        line.setStrokeWidth(2.5f * u / sc);
+        line.setStrokeJoin(Paint.Join.ROUND); line.setStrokeCap(Paint.Cap.ROUND);
+        c.drawPath(areaEdge, line);
+        c.restore();
+        JSONArray s = area.optJSONArray("s");
+        // exits: amber gates that breathe, with where they lead (labels kept apart)
+        float br = 0.6f + 0.4f * (float) Math.sin(T * 2.5);
+        text.setTypeface(sansBold);
+        List<RectF> placed = new ArrayList<>();
+        for (int i = 0; s != null && i < s.length(); i++) {
+            JSONArray e = s.optJSONArray(i);
+            if (e == null || e.optInt(0) != 4) continue;
+            float x = e.optInt(2), z = e.optInt(3), w = e.optInt(4), d = e.optInt(5);
+            RectF b = new RectF(ox + x * sc, oz - (z + d) * sc, ox + (x + w) * sc, oz - z * sc);
+            if (b.width() < 16 * u) b.inset((b.width() - 16 * u) / 2, 0);
+            if (b.height() < 16 * u) b.inset(0, (b.height() - 16 * u) / 2);
+            fill.setColor(alpha(0xFFFFB840, (0.18f + 0.22f * br) * fade));
+            c.drawRoundRect(b, 6 * u, 6 * u, fill);
+            line.setColor(alpha(0xFFFFC45A, (0.6f + 0.4f * br) * fade)); line.setStrokeWidth(3 * u);
+            c.drawRoundRect(b, 6 * u, 6 * u, line);
+            String lab = e.length() > 6 ? e.optString(e.length() - 1) : "";
+            if (!lab.isEmpty()) {
+                lab = "→ " + lab;
+                float ts = 24 * u; text.setTextSize(ts);
+                float tw = text.measureText(lab);
+                float lx = Math.max(v.left + 6 * u, Math.min(v.right - tw - 6 * u, b.centerX() - tw / 2));
+                float ly = Math.max(v.top + ts + 6 * u, Math.min(v.bottom - 10 * u, b.centerY() + ts * 0.35f));
+                RectF lr = new RectF(lx - 6 * u, ly - ts, lx + tw + 6 * u, ly + 8 * u);
+                for (int tries = 0; tries < 8; tries++) {       // below the label it would cover
+                    RectF hit = null;
+                    for (RectF o : placed) if (RectF.intersects(o, lr)) { hit = o; break; }
+                    if (hit == null) break;
+                    lr.offset(0, hit.bottom + 4 * u - lr.top);
+                }
+                placed.add(lr);
+                ly = lr.bottom - 8 * u;
+                fill.setColor(alpha(0xFF0A1230, 0.8f * fade));
+                c.drawRoundRect(lr, 6 * u, 6 * u, fill);
+                label(c, lab, lx, ly, ts, alpha(0xFFFFD68C, fade), Paint.Align.LEFT);
+            }
+        }
+        // items, chests, moogles
+        for (int i = 0; s != null && i < s.length(); i++) {
+            JSONArray e = s.optJSONArray(i);
+            if (e == null) continue;
+            int kind = e.optInt(0);
+            if (kind < 5) continue;
+            float X = ox + e.optInt(2) * sc, Y = oz - e.optInt(3) * sc;
+            String lab = e.length() > 6 ? e.optString(e.length() - 1) : "";
+            if (kind == 7) {          // a moogle: white with its red pom-pom
+                line.setColor(0xFF201810); line.setStrokeWidth(2.5f * u);
+                fill.setColor(0xFFF6F2EA); c.drawCircle(X, Y, 15 * u, fill); c.drawCircle(X, Y, 15 * u, line);
+                line.setStrokeWidth(2 * u); c.drawLine(X, Y - 15 * u, X, Y - 24 * u, line);
+                fill.setColor(0xFFE0405A); c.drawCircle(X, Y - 28 * u, 7 * u, fill);
+
+            } else if (kind == 6) {   // a chest
+                RectF b = new RectF(X - 16 * u, Y - 12 * u, X + 16 * u, Y + 12 * u);
+                fill.setColor(0xFFB0702C); c.drawRoundRect(b, 4 * u, 4 * u, fill);
+                fill.setColor(GOLD); c.drawRect(b.left, b.top + 8 * u, b.right, b.top + 12 * u, fill); c.drawRect(X - 3 * u, b.top + 6 * u, X + 3 * u, b.top + 16 * u, fill);
+                line.setColor(0xFF201810); line.setStrokeWidth(2.5f * u); c.drawRoundRect(b, 4 * u, 4 * u, line);
+            } else {                  // something lying in the field: a sparkle
+                float ph = 0.75f + 0.25f * (float) Math.sin(T * 4 + i);
+                Path d = new Path();
+                float r = 13 * u * ph;
+                d.moveTo(X, Y - r); d.lineTo(X + r * 0.45f, Y - r * 0.45f); d.lineTo(X + r, Y); d.lineTo(X + r * 0.45f, Y + r * 0.45f);
+                d.lineTo(X, Y + r); d.lineTo(X - r * 0.45f, Y + r * 0.45f); d.lineTo(X - r, Y); d.lineTo(X - r * 0.45f, Y - r * 0.45f); d.close();
+                fill.setColor(0xFFFFF1A8); c.drawPath(d, fill);
+            }
+            if (!lab.isEmpty()) {
+                float ts = 21 * u; text.setTypeface(sans); text.setTextSize(ts);
+                float tw = text.measureText(lab);
+                float lx = Math.max(v.left + 4 * u, Math.min(v.right - tw - 4 * u, X - tw / 2)), ly = Y + 40 * u;
+                fill.setColor(0xB00A1230); c.drawRoundRect(lx - 5 * u, ly - ts, lx + tw + 5 * u, ly + 7 * u, 6 * u, 6 * u, fill);
+                label(c, lab, lx, ly, ts, TEXT, Paint.Align.LEFT);
+            }
+        }
+        // the other people
+        JSONObject m = state.optJSONObject("map");
+        JSONArray others = m != null ? m.optJSONArray("a") : null;
+        for (int i = 0; others != null && i < others.length(); i++) {
+            JSONArray e = others.optJSONArray(i);
+            if (e == null) continue;
+            float X = ox + e.optInt(0) * sc, Y = oz - e.optInt(1) * sc;
+            fill.setColor(0xFF9AA6C8); c.drawCircle(X, Y, 8 * u, fill);
+            line.setColor(0xFF1A2038); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 8 * u, line);
+        }
+        // the player: a trail, a facing cone, a pulsing ring and an arrow
+        if (havePlayer) {
+            if (now - lastTrail > 250) {
+                lastTrail = now;
+                int lastAt = (trailHead + trailN - 1) % 48;
+                if (trailN == 0 || Math.hypot(trail[2 * lastAt] - pX, trail[2 * lastAt + 1] - pZ) > 60) {
+                    int at = (trailHead + trailN) % 48;
+                    trail[2 * at] = pX; trail[2 * at + 1] = pZ;
+                    if (trailN < 48) trailN++; else trailHead = (trailHead + 1) % 48;
+                }
+            }
+            for (int i = 0; i < trailN; i++) {
+                int at = (trailHead + i) % 48;
+                fill.setColor(alpha(GOLD, 0.1f + 0.45f * i / Math.max(1, trailN)));
+                c.drawCircle(ox + trail[2 * at] * sc, oz - trail[2 * at + 1] * sc, 4 * u, fill);
+            }
+            float X = ox + pX * sc, Y = oz - pZ * sc;
+            double a = Math.toRadians(pDeg);
+            float fx = (float) Math.sin(a), fz = (float) Math.cos(a);      // 0 = +z (up), clockwise
+            float cone = 110 * u;
+            Path path = new Path();
+            path.moveTo(X, Y);
+            for (int j = -10; j <= 10; j++) {
+                double aa = a + Math.toRadians(j * 3.5);
+                path.lineTo(X + (float) Math.sin(aa) * cone, Y - (float) Math.cos(aa) * cone);
+            }
+            path.close();
+            fill.setShader(new android.graphics.RadialGradient(X, Y, cone, alpha(GOLD, 0.45f), 0, Shader.TileMode.CLAMP));
+            c.drawPath(path, fill);
+            fill.setShader(null);
+            float ph = (T * 0.9f) % 1f;
+            line.setColor(alpha(GOLD, 1 - ph)); line.setStrokeWidth(3 * u);
+            c.drawCircle(X, Y, (14 + 38 * ph) * u, line);
+            fill.setColor(0xFFFFFFFF); c.drawCircle(X, Y, 13 * u, fill);
+            fill.setColor(0xFFE05050); c.drawCircle(X, Y, 9 * u, fill);
+            path.reset();
+            path.moveTo(X + fx * 24 * u, Y - fz * 24 * u);
+            path.lineTo(X - fz * 8 * u + fx * 10 * u, Y - fx * 8 * u - fz * 10 * u);
+            path.lineTo(X + fz * 8 * u + fx * 10 * u, Y + fx * 8 * u - fz * 10 * u);
+            path.close();
+            fill.setColor(0xFFFFFFFF); c.drawPath(path, fill);
+        }
+        c.restore();
+        // the field's name: slides in when the party enters, then settles small in the corner
+        String name = area.optString("name");
+        if (!name.isEmpty()) {
+            float age = (now - areaAt) / 1000f;
+            float big = age < 2.2f ? 1 : Math.max(0, 1 - (age - 2.2f) / 0.5f), slide = Math.min(1, age / 0.35f);
+            float ts = (26 + 16 * big) * u;
+            text.setTypeface(sansBold); text.setTextSize(ts);
+            float tw = text.measureText(name);
+            float bx = in.right - tw - 30 * u, by = in.top + 4 * u - (1 - slide) * 30 * u;
+            fill.setColor(alpha(0xFF0A1230, 0.8f * slide));
+            c.drawRoundRect(bx - 14 * u, by, in.right, by + ts + 20 * u, 12 * u, 12 * u, fill);
+            label(c, name, bx, by + ts + 4 * u, ts, alpha(TEXT, slide), Paint.Align.LEFT);
+        }
+        postInvalidateDelayed(33);       // the gates breathe, the ring pulses, the view eases
+    }
+
+    private static int alpha(int color, float a) {
+        int al = Math.round(((color >>> 24) & 0xFF) * Math.max(0, Math.min(1, a)));
+        return (color & 0x00FFFFFF) | al << 24;
     }
 
     private void marker(Canvas c, RectF dst, double x, double y, int color, String letter, float u) {

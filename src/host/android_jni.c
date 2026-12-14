@@ -120,6 +120,15 @@ JNIEXPORT jstring JNICALL Java_com_ff9recomp_GameActivity_nativeCompanion(JNIEnv
     return r;
 }
 
+char *ff9_companion_map_get(void);
+JNIEXPORT jstring JNICALL Java_com_ff9recomp_GameActivity_nativeCompanionMap(JNIEnv *env, jclass cls) {
+    char *c = ff9_companion_map_get();
+    if (!c) return NULL;
+    jstring r = (*env)->NewStringUTF(env, c);
+    free(c);
+    return r;
+}
+
 /* the game's text fields (ff9host.c ff9_text_*): a new request's text or null, whether a field is
    still selected, and the text typed in the APK's dialog */
 char *ff9_text_poll(void);

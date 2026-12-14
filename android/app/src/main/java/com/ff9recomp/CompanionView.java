@@ -177,6 +177,7 @@ public class CompanionView extends View {
         dimOn = prefs.getBoolean("panel_dim", true);   // Settings > Screens (GitHub issue 16)
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
+        worldClose = prefs.getBoolean("world_close", true);
         missOn = prefs.getBoolean("missables", true);   // Settings > Screens
         // Settings > Screens > Battle menu: 0 second screen only (the game's windows hidden while this
         // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
@@ -236,7 +237,10 @@ public class CompanionView extends View {
 
     // ---- the deck's Save and Load pick their slot (GitHub #84): the launcher's ten save state
     // slots, each with its place and time, in a window over the panels; a tap outside closes it.
-    private static final int H_SLOT = 10, H_SLOT_CLOSE = 11;
+    private static final int H_SLOT = 10, H_SLOT_CLOSE = 11, H_WMAP = 12;
+    private static final float WORLD_ZOOM = 3f;   // the close-up shows about a third of the world's width (the game's map picture is small)
+    private boolean worldClose;
+    private float wZoom = 1f, wCX = -1, wCY = -1;
     private int slotPick;            // 0, or CMD_SAVE / CMD_LOAD while the window is open
     private final String[] slotDesc = new String[SaveStates.SLOTS + 1];
 
@@ -1691,15 +1695,49 @@ public class CompanionView extends View {
             float scale = Math.min(in.width() / map.getWidth(), in.height() / map.getHeight());
             float mw = map.getWidth() * scale, mh = map.getHeight() * scale;
             RectF dst = new RectF(in.centerX() - mw / 2, in.centerY() - mh / 2, in.centerX() + mw / 2, in.centerY() + mh / 2);
+            // the close-up (FF8Recomp 0.4.23): the map zoomed in around the party and following it;
+            // a tap on the map switches to the whole world and back, remembered
+            boolean close = world && worldClose && state.has("wx");
+            float zt = close ? WORLD_ZOOM : 1f;
+            if (Math.abs(wZoom - zt) > 0.01f) { wZoom += (zt - wZoom) * 0.2f; postInvalidateDelayed(16); } else wZoom = zt;
+            if (world && wZoom > 1.001f && state.has("wx")) {
+                float tx = (float) state.optDouble("wx"), ty = 1f - (float) state.optDouble("wy");
+                if (wCX < 0 || Math.abs(tx - wCX) > 0.3f) { wCX = tx; wCY = ty; }   // first time, or a jump across the map
+                else if (Math.abs(tx - wCX) + Math.abs(ty - wCY) > 0.0005f) { wCX += (tx - wCX) * 0.25f; wCY += (ty - wCY) * 0.25f; postInvalidateDelayed(33); }
+                float zw = mw * wZoom, zh = mh * wZoom;
+                float l = in.centerX() - zw * wCX, t = in.centerY() - zh * wCY;
+                if (zw >= in.width()) l = Math.min(in.left, Math.max(in.right - zw, l)); else l = in.centerX() - zw / 2;
+                if (zh >= in.height()) t = Math.min(in.top, Math.max(in.bottom - zh, t)); else t = in.centerY() - zh / 2;
+                // eased from the whole-world rect toward the close-up one as the zoom changes
+                float k = (wZoom - 1f) / (WORLD_ZOOM - 1f);
+                dst = new RectF(dst.left + (l - dst.left) * k, dst.top + (t - dst.top) * k, 0, 0);
+                dst.right = dst.left + zw; dst.bottom = dst.top + zh;
+            }
+            c.save();
+            c.clipRect(in);
             bmpPaint.setAlpha(world ? 255 : 110);
             c.drawBitmap(map, null, dst, bmpPaint);
             bmpPaint.setAlpha(255);
+            if (world && state.has("wx")) hits.add(new Hit(new RectF(in), H_WMAP, 0));
             if (world) {
                 if (state.has("chx")) marker(c, dst, state.optDouble("chx"), state.optDouble("chy"), 0xFFF3D27A, "C", u);
                 if (state.has("asx")) marker(c, dst, state.optDouble("asx"), state.optDouble("asy"), 0xFFC8D4F0, "A", u);
                 if (state.has("wx")) {
                     float px = dst.left + dst.width() * (float) state.optDouble("wx"), py = dst.top + dst.height() * (1f - (float) state.optDouble("wy"));
                     fill.setShader(null);
+                    if (wZoom > 1.001f) {   // close up: a facing cone and a pulsing ring, as on the area map
+                        c.save();
+                        c.translate(px, py);
+                        c.rotate((float) state.optDouble("wrot") + 90f);
+                        fill.setShader(new android.graphics.RadialGradient(0, 0, 110 * u, 0x66FFE9A0, 0x00FFE9A0, Shader.TileMode.CLAMP));
+                        c.drawArc(new RectF(-110 * u, -110 * u, 110 * u, 110 * u), -28, 56, true, fill);
+                        fill.setShader(null);
+                        c.restore();
+                        float ph = (SystemClock.uptimeMillis() % 1400) / 1400f;
+                        line.setColor(alpha(0xFFE05050, 0.8f * (1 - ph))); line.setStrokeWidth(3 * u);
+                        c.drawCircle(px, py, (22 + 26 * ph) * u, line);
+                        postInvalidateDelayed(33);
+                    }
                     fill.setColor(0x66E05050);
                     c.drawCircle(px, py, 26 * u, fill);
                     c.save();
@@ -1726,7 +1764,19 @@ public class CompanionView extends View {
                     c.drawRoundRect(lr, 8 * u, 8 * u, fill);
                     label(c, l, lr.left + 12 * u, lr.centerY() + 8 * u, 22 * u, TEXT, Paint.Align.LEFT);
                 }
+                if (state.has("wx")) {   // what a tap does
+                    String l = PanelText.worldToggle(close);
+                    text.setTypeface(sans);
+                    text.setTextSize(20 * u);
+                    float lw = text.measureText(l) + 24 * u;
+                    RectF lr = new RectF(in.right - 10 * u - lw, in.top + 10 * u, in.right - 10 * u, in.top + 44 * u);
+                    fill.setShader(null);
+                    fill.setColor(0xCC0A1230);
+                    c.drawRoundRect(lr, 8 * u, 8 * u, fill);
+                    label(c, l, lr.centerX(), lr.centerY() + 7 * u, 20 * u, TEXT, Paint.Align.CENTER);
+                }
             }
+            c.restore();
         }
         if (!world) {
             text.setTypeface(sansBold);
@@ -2303,6 +2353,11 @@ public class CompanionView extends View {
                 return;
             case H_PANELS:
                 if (onHide != null) onHide.run();
+                return;
+            case H_WMAP:
+                worldClose = !worldClose;
+                prefs.edit().putBoolean("world_close", worldClose).apply();
+                invalidate();
                 return;
             case H_MISS:
                 missOpen = !missOpen;

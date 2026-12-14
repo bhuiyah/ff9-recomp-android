@@ -67,7 +67,7 @@ and I would rather you know before you install it.
     **Extras** (boosters and counters such as steals, frogs, dragons, chocographs and cards);
   - in battle, each enemy's level, HP, weaknesses, absorbs, immunities, halved elements, what's
     left to steal and drops;
-  - on the world map, the whole map with where you, your chocobo and the airship are;
+  - on the world map, a close-up that follows the party, with which way you face, where your chocobo and the airship are; tap the map for the whole world and back;
   - in a field, a map of the area built from the game's own field data when you enter it: where you
     can walk, the exits with where they lead, treasure chests, items and moogles, and where you
     are and which way you face (Auto or Map);

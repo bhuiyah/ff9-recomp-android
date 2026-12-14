@@ -91,5 +91,10 @@ final class PanelText {
                     : "▲ You" + (chocobo ? "   ● Chocobo" : "") + (airship ? "   ● Airship" : "");
     }
 
+    /** The world map's corner hint: what a tap on the map does. */
+    static String worldToggle(boolean close) {
+        return es() ? (close ? "Toca: mundo entero" : "Toca: de cerca") : (close ? "Tap: whole world" : "Tap: close up");
+    }
+
     private PanelText() { }
 }

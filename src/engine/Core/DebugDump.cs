@@ -232,9 +232,9 @@ public static class DebugDump {
         Console.WriteLine($"nametest after GC: {bad} bad");
     }
 
-    // FF9_WARP_WORLD=frame:wldMapNo (tests): at that frame in a field, switch to the world map the way
+    // FF9_WARP_WORLD (or FF9_TEST_WARP_WORLD)=frame:wldMapNo[:scenario] (tests): at that frame in a field, switch to the world map the way
     // the field's own loop does (nextMode 3 + a scene-change flag)
-    static readonly string? warpWorld = Environment.GetEnvironmentVariable("FF9_WARP_WORLD");
+    static readonly string? warpWorld = Environment.GetEnvironmentVariable("FF9_WARP_WORLD") ?? Environment.GetEnvironmentVariable("FF9_TEST_WARP_WORLD");   // the app passes FF9_TEST_* from files/env.txt
 
     static void WarpWorld() {
         const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static;
@@ -251,6 +251,7 @@ public static class DebugDump {
         ff9 = Get(ff9, "FF9");
         object? field = Get(Get(Get(typeof(FF9StateSystem).GetProperty("Field")?.GetValue(null), "FF9Field"), "loc"), "map");
         if (parts.Length > 1) Set(ff9, "wldMapNo", short.Parse(parts[1]));
+        if (parts.Length > 2) Set(typeof(FF9StateSystem).GetProperty("EventState")?.GetValue(null), "ScenarioCounter", int.Parse(parts[2]));   // the story, which the world map's state follows
         Set(field, "nextMode", 3);
         var sys = typeof(PersistenSingleton<>).MakeGenericType(typeof(FF9StateSystem)).GetProperty("Instance")?.GetValue(null);
         Set(sys, "attr", Convert.ToUInt32(Get(sys, "attr")) | 1u);

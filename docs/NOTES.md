@@ -1781,3 +1781,17 @@ The swirl stayed black. Three things, all needed:
 - Not changed: the ambient is still one colour (L0) measured from the battle camera's picture, so it follows the camera angle
   (more sky = brighter); the PC renders a 128 cube probe at (632, 500, -1560), all layers, and gets L1/L2 (top/bottom light)
   too. A real probe render (6 faces, SH projection into unity_SHA/B/C) would be the next step.
+
+## Battle Realism/Toon ambient from a reflection probe (1.0.44, GitHub #104)
+- ReflectionProbe.RenderProbe now asks Pipeline for the probe; at the start of the next frame Pipeline.RenderProbe draws the six
+  faces (128 x 128, 90 degrees, near 0.3 / far 1000 as Unity's probe defaults, all layers, cleared to black) from the probe's
+  GameObject (Memoria: EnvironmentCapture at 632, 500, -1560) through RenderCameraOnce with a camera of its own, reads them
+  back and projects them into L2 spherical harmonics (texel solid angles, cosine lobe 1, 2/3, 1/4, divided by pi as Unity's
+  ambient), packed as unity_SHAr/g/b, SHBr/g/b and SHC. ReflectionProbe.texture is Textures.Black ("UnityBlack") until then,
+  so UpdateAmbientLight waits a frame as on the PC. DynamicGI.UpdateEnvironment multiplies them by the skybox scale.
+- Now the same light whatever the battle camera sees (#104: the lizard brighter than the dragon on the same field). On Prima
+  Vista (battle 336) only the floor is within 1000 of the probe: L0 0.085/0.053/0.045 (x 3.446 = 0.29/0.18/0.16, was
+  0.94/0.73/0.61 from the screen) and light from below (L1 y -0.11), so darker, more contrasted characters. Toon: 0.078.
+- FF9_TEST_ENV_SCREEN=1: the 1.0.37 to 1.0.43 screen measurement (L0 only) instead, for A/B. FF9_TRACE_ENV=1 also writes
+  files/probe_0..5.png (+X, -X, +Y, -Y, +Z, -Z). The screen measurement stays as the fallback when no probe was drawn.
+- Not compared with a PC capture; the PC's colour space (the 4.5947938 skybox factor) is kept as in 1.0.37.

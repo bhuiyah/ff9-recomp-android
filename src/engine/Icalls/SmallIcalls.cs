@@ -56,7 +56,8 @@ static class SmallIcalls {
         if (!sky.DefaultsApplied) sky.ApplyShaderDefaults();
         float tint = sky.Vectors.TryGetValue(PropIds.Id("_Tint"), out var t) ? t.x : 0.5f;
         float exposure = sky.Floats.TryGetValue(PropIds.Id("_Exposure"), out var e) ? e : 1;
-        Pipeline.RequestEnvironment(tint * 4.5947938f * exposure * RenderState.AmbientIntensity);
+        float scale = tint * 4.5947938f * exposure * RenderState.AmbientIntensity;
+        if (!Pipeline.SetProbeEnvironment(scale)) Pipeline.RequestEnvironment(scale);
     }
     [Icall("UnityEngine.Mathf::GammaToLinearSpace")] static float G2L(float v) => v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
     [Icall("UnityEngine.Mathf::LinearToGammaSpace")] static float L2G(float v) => v <= 0.0031308f ? v * 12.92f : 1.055f * MathF.Pow(v, 1 / 2.4f) - 0.055f;
@@ -92,11 +93,18 @@ static class SmallIcalls {
 
     [Icall("UnityEngine.ReflectionProbe::INTERNAL_set_backgroundColor")] static void RpBg(ReflectionProbe p, ref Color c) { }
     [Icall("UnityEngine.ReflectionProbe::INTERNAL_set_size")] static void RpSize(ReflectionProbe p, ref Vector3 v) { }
-    [Icall("UnityEngine.ReflectionProbe::RenderProbe")] static int RpRender(ReflectionProbe p, RenderTexture t) => 0;
-    // No probe is rendered: a white one stands in. Memoria's battle shaders (Toon, Realism) wait in
-    // HonoluluBattleMain.UpdateAmbientLight for the probe's texture and read its name: null threw
-    // there and the battle never started (GitHub issue 13).
-    [Icall("UnityEngine.ReflectionProbe::get_texture")] static Texture RpTex(ReflectionProbe p) => Textures.ManagedWhite;
+    // Memoria's battle Realism/Toon ambient (GitHub #104): the probe is drawn at the next frame from where it
+    // stands (Pipeline.RenderProbe), and only its spherical harmonics are kept.
+    [Icall("UnityEngine.ReflectionProbe::RenderProbe")]
+    static int RpRender(ReflectionProbe p, RenderTexture t) {
+        if (Registry.Get(p) is NComponent c) Pipeline.RequestProbe(c.GameObject);
+        return 1;
+    }
+    // HonoluluBattleMain.UpdateAmbientLight waits while the probe's texture's name has "Black" in it (Unity's
+    // until the probe is drawn) and then reads it: null threw there and the battle never started (GitHub
+    // issue 13). A white texture stands in for the cube.
+    [Icall("UnityEngine.ReflectionProbe::get_texture")]
+    static Texture RpTex(ReflectionProbe p) => Pipeline.ProbeWaiting ? Textures.Black.Managed as Texture ?? Textures.ManagedWhite : Textures.ManagedWhite;
     [Icall("UnityEngine.ReflectionProbe::set_clearFlags")] static void RpClear(ReflectionProbe p, UnityEngine.Rendering.ReflectionProbeClearFlags f) { }
     [Icall("UnityEngine.ReflectionProbe::set_cullingMask")] static void RpMask(ReflectionProbe p, int m) { }
     [Icall("UnityEngine.ReflectionProbe::set_mode")] static void RpMode(ReflectionProbe p, UnityEngine.Rendering.ReflectionProbeMode m) { }

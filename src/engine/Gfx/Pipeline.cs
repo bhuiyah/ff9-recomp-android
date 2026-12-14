@@ -210,9 +210,13 @@ public static class Pipeline {
             // have no light and a flat ambient of 0.2 at intensity 1. With 0 the text added nothing.
             // Other lit shaders (world map, Memoria's battle lighting) keep their values as before.
             // c.Sh is null when Infos asks whether the name is built in.
+            // Memoria's battle Realism/Toon shaders get the battle's ambient (#101, #104): L0, L1 and L2
+            // (unity_SHB*/SHC) from the probe (L0 alone from the fallback screen measurement).
             case "unity_SHAr": case "unity_SHAg": case "unity_SHAb":
+            case "unity_SHBr": case "unity_SHBg": case "unity_SHBb": case "unity_SHC":
                 if (c.Sh != null && EnvAmbientSet && c.Sh.Name.StartsWith("PSX/BattleMap_StatusEffect_", StringComparison.Ordinal))
-                    return new Vector4(0, 0, 0, name == "unity_SHAr" ? EnvAmbient.x : name == "unity_SHAg" ? EnvAmbient.y : EnvAmbient.z);
+                    return EnvSH[name switch { "unity_SHAr" => 0, "unity_SHAg" => 1, "unity_SHAb" => 2, "unity_SHBr" => 3, "unity_SHBg" => 4, "unity_SHBb" => 5, _ => 6 }];
+                if (name[8] != 'A') { found = c.Sh == null; return default; }
                 found = c.Sh == null || MinigameResultShader(c.Sh);
                 return new Vector4(0, 0, 0, 0.2f);
             case "_WorldSpaceLightPos0": return new Vector4(0, 1, 0, 0);
@@ -602,6 +606,7 @@ public static class Pipeline {
             GL.glClearColor(0, 0, 0, 1);
             GL.glClear(GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT | GL.STENCIL_BUFFER_BIT);
         }
+        if (probePending) { RenderProbe(); RenderTargets.Set(null); }
         foreach (var c in cams) {
             if (SkipCamera != null && $"{c.GameObject.Name}@{c.Depth}" .Contains(SkipCamera)) continue;
             RenderCamera(c, null, null);
@@ -641,28 +646,149 @@ public static class Pipeline {
     public static void ResetState() => Shadow.Reset();
 
     // Memoria's battle Realism and Toon shaders (PSX/BattleMap_StatusEffect_RealLighting/_Toon, GitHub
-    // #101) take all their ambient from Unity's spherical harmonics (unity_SHA*). On the PC,
-    // HonoluluBattleMain.UpdateAmbientLight renders a reflection probe of the battle scene, makes it the
-    // skybox (PSX/Skybox_Cubemap: cubemap x _Tint 0.5 x 4.5947938 x _Exposure), sets ambientMode Skybox
-    // with intensity 1.5 (Toon 0.8) and calls DynamicGI.UpdateEnvironment, so Unity's ambient becomes
-    // the scene's average colour scaled so. No probe is rendered here: at UpdateEnvironment the average
-    // colour of the battle camera's picture stands in for the probe's (its L0 term; L1/L2 stay 0),
-    // measured once the picture has faded in. Until then, and outside a battle, these shaders kept 0:
-    // only their fixed direct light, so the characters went dark. Measured on the battle camera's own
-    // picture, read right after it draws: without the 4:3 bars or the menus over it (GitHub #104).
+    // #101) take all their ambient from Unity's spherical harmonics (unity_SHA*, Realism also SHB*/SHC).
+    // On the PC, HonoluluBattleMain.UpdateAmbientLight renders a reflection probe of the battle scene from
+    // a fixed point (632, 500, -1560; 128 pixels a face, all layers, cleared to black, near 0.3, far 1000),
+    // makes it the skybox (PSX/Skybox_Cubemap: cubemap x _Tint 0.5 x 4.5947938 x _Exposure), sets
+    // ambientMode Skybox with intensity 1.5 (Toon 0.8) and calls DynamicGI.UpdateEnvironment, so Unity's
+    // ambient becomes that cube's spherical harmonics (L0 to L2) scaled so. The probe is rendered here the
+    // same way (RenderProbe, GitHub #104): the same light whatever the battle camera looks at, brighter
+    // from where the scene is bright (the sky above), darker from below. Until then, and outside a
+    // battle, these shaders kept 0: only their fixed direct light, so the characters went dark.
+    // Without a probe (or FF9_TEST_ENV_SCREEN=1) the average colour of the battle camera's own picture,
+    // once faded in, stands in for L0 as in 1.0.37 to 1.0.43.
     public static bool EnvAmbientSet;
-    public static Vector4 EnvAmbient;
+    /// unity_SHAr, SHAg, SHAb, SHBr, SHBg, SHBb, SHC for the battle shaders.
+    public static readonly Vector4[] EnvSH = new Vector4[7];
     static bool envPending;
     static float envScale, envPrev;
     static int envFrames;
     static readonly bool traceEnv = Environment.GetEnvironmentVariable("FF9_TRACE_ENV") != null;
+    static readonly bool envScreen = Environment.GetEnvironmentVariable("FF9_TEST_ENV_SCREEN") == "1";
 
     public static void RequestEnvironment(float scale) {
         envPending = true; envScale = scale; envPrev = -1; envFrames = 0; envSteady = 0;
         if (traceEnv) Log.Info($"env: requested, scale {scale:F3}");
     }
 
-    public static void ClearEnvironment() { envPending = false; EnvAmbientSet = false; }
+    public static void ClearEnvironment() { envPending = false; EnvAmbientSet = false; probePending = false; probeAt = null; ProbeSH = null; }
+
+    static void SetFlatAmbient(float r, float g, float b) {
+        Array.Clear(EnvSH);
+        EnvSH[0] = new Vector4(0, 0, 0, r); EnvSH[1] = new Vector4(0, 0, 0, g); EnvSH[2] = new Vector4(0, 0, 0, b);
+        EnvSH[6] = new Vector4(0, 0, 0, 1);
+        EnvAmbientSet = true;
+    }
+
+    // ---- the reflection probe (ReflectionProbe.RenderProbe) ----
+    static NGameObject? probeAt;
+    static bool probePending;
+    /// The last probe's spherical harmonics as Unity's shader constants (EnvSH's order), before the
+    /// skybox's scale; null until it is rendered.
+    public static Vector4[]? ProbeSH;
+    /// The probe asked for and not drawn yet: its texture is "Black" until then, which
+    /// UpdateAmbientLight waits out a frame at a time, as on the PC.
+    public static bool ProbeWaiting => probePending;
+
+    public static void RequestProbe(NGameObject at) {
+        if (envScreen) return;
+        probeAt = at; probePending = true; ProbeSH = null;
+    }
+
+    /// DynamicGI.UpdateEnvironment with the probe's cube as the skybox: Unity's ambient is the cube's
+    /// L2 spherical harmonics times the skybox's scale. False without a probe.
+    public static bool SetProbeEnvironment(float scale) {
+        if (ProbeSH is not { } sh) return false;
+        for (int i = 0; i < 6; i++) EnvSH[i] = sh[i] * scale;
+        EnvSH[6] = new Vector4(sh[6].x * scale, sh[6].y * scale, sh[6].z * scale, 1);
+        EnvAmbientSet = true; envPending = false;
+        Log.Info($"env: battle ambient (probe) L0 {EnvSH[0].w:F3} {EnvSH[1].w:F3} {EnvSH[2].w:F3}, up {EnvSH[0].y:F3} {EnvSH[1].y:F3} {EnvSH[2].y:F3}");
+        return true;
+    }
+
+    // The six faces, each looking along F with U up (right = U x F, as a Unity camera's axes).
+    static readonly (Vector3 F, Vector3 U)[] probeFaces = {
+        (new(1, 0, 0), new(0, 1, 0)), (new(-1, 0, 0), new(0, 1, 0)), (new(0, 1, 0), new(0, 0, -1)),
+        (new(0, -1, 0), new(0, 0, 1)), (new(0, 0, 1), new(0, 1, 0)), (new(0, 0, -1), new(0, 1, 0)) };
+
+    static unsafe void RenderProbe() {
+        probePending = false;
+        var go = probeAt; probeAt = null;
+        if (go == null || go.Managed == null) return;
+        const int res = 128;
+        var rt = TextureIcalls.Temporary(res, res, 24);
+        try {
+            var nrt = (NRenderTexture)Textures.Of(rt);
+            var cam = new NCamera {
+                GameObject = go, Name = go.Name, ClearFlags = CameraClearFlags.SolidColor, Background = new Color(0, 0, 0, 1),
+                CullingMask = -1, Target = rt, Near = 0.3f, Far = 1000, Fov = 90,
+            };
+            cam.CustomProj = Icalls.MathIcallsPublic.Perspective(90, 1, cam.Near, cam.Far);
+            var pos = go.Transform.Position;
+            var px = new byte[res * res * 4];
+            var L = new double[3, 9];
+            var Y = new double[9];
+            double wsum = 0;
+            for (int f = 0; f < 6; f++) {
+                var (F, U) = probeFaces[f];
+                var R = new Vector3(U.y * F.z - U.z * F.y, U.z * F.x - U.x * F.z, U.x * F.y - U.y * F.x);
+                var v = M.Identity;
+                v.m00 = R.x; v.m01 = R.y; v.m02 = R.z; v.m03 = -(R.x * pos.x + R.y * pos.y + R.z * pos.z);
+                v.m10 = U.x; v.m11 = U.y; v.m12 = U.z; v.m13 = -(U.x * pos.x + U.y * pos.y + U.z * pos.z);
+                v.m20 = -F.x; v.m21 = -F.y; v.m22 = -F.z; v.m23 = F.x * pos.x + F.y * pos.y + F.z * pos.z;
+                cam.CustomView = v;
+                RenderCameraOnce(cam, null, null);
+                GL.glBindFramebuffer(GL.FRAMEBUFFER, nrt.Fbo);
+                GL.glPixelStorei(GL.PACK_ALIGNMENT, 1);
+                fixed (byte* p = px) GL.glReadPixels(0, 0, res, res, GL.RGBA, GL.UNSIGNED_BYTE, p);
+                if (traceEnv) Png.Write(System.IO.Path.Combine(Environment.GetEnvironmentVariable("FF9_WORLDMAP_DIR") ?? ".", "..", $"probe_{f}.png"), px, res, res, flipY: true);
+                // each texel's direction and solid angle (row 0 is the bottom: no flip into a texture)
+                for (int y = 0; y < res; y++) {
+                    double b = 2 * (y + 0.5) / res - 1;
+                    for (int x = 0; x < res; x++) {
+                        double a = 2 * (x + 0.5) / res - 1;
+                        double dx = F.x + a * R.x + b * U.x, dy = F.y + a * R.y + b * U.y, dz = F.z + a * R.z + b * U.z;
+                        double len = Math.Sqrt(1 + a * a + b * b);
+                        double w = 4.0 / (res * res) / (len * len * len);
+                        dx /= len; dy /= len; dz /= len;
+                        Y[0] = 0.282095; Y[1] = 0.488603 * dy; Y[2] = 0.488603 * dz; Y[3] = 0.488603 * dx;
+                        Y[4] = 1.092548 * dx * dy; Y[5] = 1.092548 * dy * dz; Y[6] = 0.315392 * (3 * dz * dz - 1);
+                        Y[7] = 1.092548 * dx * dz; Y[8] = 0.546274 * (dx * dx - dy * dy);
+                        int o = (y * res + x) * 4;
+                        for (int c = 0; c < 3; c++) {
+                            double col = px[o + c] / 255.0 * w;
+                            if (col == 0) continue;
+                            for (int i = 0; i < 9; i++) L[c, i] += col * Y[i];
+                        }
+                        wsum += w;
+                    }
+                }
+            }
+            // irradiance / pi, as Unity's ambient: the cosine lobe's 1, 2/3, 1/4 per band, times each basis
+            // function's constant, packed as unity_SHA* (L1 and L0 - the L2 z^2 part), SHB* and SHC
+            double norm = 4 * Math.PI / wsum;
+            var sh = new Vector4[7];
+            var c8 = new double[3];
+            for (int c = 0; c < 3; c++) {
+                double a0 = 0.282095 * L[c, 0] * norm;
+                double a1 = 2.0 / 3 * 0.488603 * L[c, 1] * norm, a2 = 2.0 / 3 * 0.488603 * L[c, 2] * norm, a3 = 2.0 / 3 * 0.488603 * L[c, 3] * norm;
+                double a4 = 0.25 * 1.092548 * L[c, 4] * norm, a5 = 0.25 * 1.092548 * L[c, 5] * norm, a6 = 0.25 * 0.315392 * L[c, 6] * norm;
+                double a7 = 0.25 * 1.092548 * L[c, 7] * norm;
+                c8[c] = 0.25 * 0.546274 * L[c, 8] * norm;
+                sh[c] = new Vector4((float)a3, (float)a1, (float)a2, (float)(a0 - a6));
+                sh[3 + c] = new Vector4((float)a4, (float)a5, (float)(3 * a6), (float)a7);
+            }
+            sh[6] = new Vector4((float)c8[0], (float)c8[1], (float)c8[2], 1);
+            ProbeSH = sh;
+            Log.Info($"env: probe at {pos.x:F0} {pos.y:F0} {pos.z:F0}: L0 {sh[0].w:F3} {sh[1].w:F3} {sh[2].w:F3}, up {sh[0].y:F3} {sh[1].y:F3} {sh[2].y:F3}");
+        } catch (Exception e) {
+            Log.Exception(e, "reflection probe");
+            ProbeSH = null;
+        } finally {
+            TextureIcalls.ReleaseTemp(rt);
+        }
+    }
+
 
     static unsafe void CaptureEnvironment(Rect at) {
         if (++envFrames % 6 != 0) return;
@@ -688,9 +814,9 @@ public static class Pipeline {
         envPrev = lum;
         if (!settled && envFrames < 360) return;
         if (lum <= 0.03f) { envPending = false; return; }
-        EnvAmbient = new Vector4(mr * envScale, mg * envScale, mb * envScale, 1);
-        EnvAmbientSet = true; envPending = false;
-        Log.Info($"env: battle ambient {EnvAmbient.x:F3} {EnvAmbient.y:F3} {EnvAmbient.z:F3}");
+        SetFlatAmbient(mr * envScale, mg * envScale, mb * envScale);
+        envPending = false;
+        Log.Info($"env: battle ambient (screen) {mr * envScale:F3} {mg * envScale:F3} {mb * envScale:F3}");
     }
     static int envSteady;
 

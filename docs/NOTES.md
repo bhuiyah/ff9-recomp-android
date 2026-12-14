@@ -1736,3 +1736,14 @@ The swirl stayed black. Three things, all needed:
   given only to PSX/BattleMap_StatusEffect_* shaders; cleared at every non-additive scene load. FF9_TRACE_ENV=1 logs the samples.
   Thor, battle 336 (Prima Vista): ambient 0.83/0.61/0.51; characters look like Realism-off brightness plus directional shading.
   Before the measurement (the fade-in) the old 0 remains. Not compared with a PC capture.
+
+## Narrow field cameras on 19.5:9 (1.0.38, GitHub #103)
+- PSXCameraAspect narrows NarrowMapList.RestrictedCams only while ActualPsxScreenWidth < 401; RestrictedWidthScenesList forces
+  maps 50/70/501/507 to 320 only above 478. 2340x1080 (and 1754x810) is 476: Baku's entrance (map 50 cam 1, bg 320) was drawn
+  full width, and CenterCameraOnPlayer's clamp for a bg narrower than the field (threshmargin = w - PsxFieldWidth = -165,
+  threshright 0) let the camera follow the characters over [-165, 0]: the bg slid from side to side (Baku on the stairs).
+- Widescreen.NarrowCams (after the LateUpdates, FieldMap scene, ActualPsxScreenWidth >= 401): sets the main camera's rect as
+  PSXCameraAspect does under 401 and holds camera.localPosition.x at round((bg w - PsxFieldWidth) / 2), the bg filling the
+  narrowed picture as on the PlayStation. Logs "widescreen: field N camera C narrowed to W of F".
+- Thor, wm size 1080x2340, New Game to Baku: before, the bg's right edge went to 1555 px of 2340 mid-descent; after, 398-1940 in
+  every frame, Baku on the stairs. 16:9 untouched (returns under 401). The other RestrictedCams fields not visited.

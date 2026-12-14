@@ -216,6 +216,7 @@ public static class Player {
             var b = phase.List[i];
             if (Runs(b) && b.Started) ScriptMethods.Call(b, b.Methods.LateUpdate, null, b.Methods.LateCall);
         }
+        Widescreen.NarrowCams();
         DebugDump.TraceChoco("late");
         Prof.Part(5, ref ps);
         // What Object.Destroy was asked to remove goes before the frame is drawn, as in Unity. It went after:

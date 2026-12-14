@@ -271,7 +271,7 @@ public static class D3D9ToGlsl {
                 case "dp4": Assign(a[0], V($"dot({S(1)}, {S(2)})"), sat); break;
                 case "dp2add": Assign(a[0], V($"dot({S(1)}.xy, {S(2)}.xy) + {X(3)}"), sat); break;
                 case "rcp": Assign(a[0], V($"1.0 / {X(1)}"), sat); break;
-                case "rsq": Assign(a[0], V($"inversesqrt(abs({X(1)}))"), sat); break;
+                case "rsq": Assign(a[0], V($"d3dRsq({X(1)})"), sat); break;
                 case "exp": case "expp": Assign(a[0], V($"exp2({X(1)})"), sat); break;
                 case "log": case "logp": Assign(a[0], V($"log2(abs({X(1)}))"), sat); break;
                 case "pow": Assign(a[0], V($"pow(abs({X(1)}), {X(2)})"), sat); break;
@@ -282,7 +282,7 @@ public static class D3D9ToGlsl {
                 case "sgn": Assign(a[0], $"sign({S(1)})", sat); break;
                 case "abs": Assign(a[0], $"abs({S(1)})", sat); break;
                 case "frc": Assign(a[0], $"fract({S(1)})", sat); break;
-                case "nrm": Assign(a[0], $"vec4(normalize({S(1)}.xyz), 0.0)", sat); break;   // w undefined in D3D9
+                case "nrm": Assign(a[0], $"vec4(d3dNrm({S(1)}.xyz), 0.0)", sat); break;   // w undefined in D3D9
                 case "crs": Assign(a[0], $"vec4(cross({S(1)}.xyz, {S(2)}.xyz), 0.0)", sat); break;
                 case "lrp": Assign(a[0], $"mix({S(3)}, {S(2)}, {S(1)})", sat); break;
                 case "cmp": Assign(a[0], $"mix({S(3)}, {S(2)}, vec4(greaterThanEqual({S(1)}, vec4(0.0))))", sat); break;
@@ -410,6 +410,12 @@ public static class D3D9ToGlsl {
         public string Finish() {
             var sb = new StringBuilder();
             sb.Append("#version 300 es\nprecision highp float;\nprecision highp int;\n");
+            // D3D9's rsq of 0 is the largest float and its nrm of a zero vector is zero (0 x inf = 0 on D3D9
+            // hardware); GLSL's inversesqrt(0) is inf and normalize(0) NaN. Memoria's NormalSolver leaves zero
+            // normals on thin two-sided parts (a lizard's fin, Freya's ears): its battle Realism shader
+            // normalizes them, and they were drawn solid black instead of lit by the ambient (GitHub #104).
+            sb.Append("float d3dRsq(float x) { x = abs(x); return x > 0.0 ? min(inversesqrt(x), 3.4e38) : 3.4e38; }\n");
+            sb.Append("vec3 d3dNrm(vec3 v) { float d = dot(v, v); return d > 0.0 ? v * min(inversesqrt(d), 3.4e38) : vec3(0.0); }\n");
             int nconst = Math.Max(maxConst + 1, 1);
             if (usesRelative) nconst = p.IsPixel ? Math.Max(nconst, 32) : Math.Max(nconst, 64);
             p.ConstCount = nconst;

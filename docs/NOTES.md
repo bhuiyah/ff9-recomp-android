@@ -1771,3 +1771,13 @@ The swirl stayed black. Three things, all needed:
 - #105: GameActivity.leaveGame started a new LauncherActivity on top of the one under the game, so each played game added one
   and Quit (finishAndRemoveTask from a non-root activity) closed only the top one. Now CLEAR_TOP|SINGLE_TOP returns to the
   same launcher (onNewIntent); its after-game Steam upload waits for the game's process to end (afterGame, while resumed).
+
+## D3D9 rsq/nrm of zero (1.0.43, GitHub #104)
+- Memoria's NormalSolver.SmoothCharacterMesh (custom shaders on) runs Mesh.RecalculateNormals then its own angle-threshold
+  RecalculateNormals(mesh, 120). A vertex used by both faces of a thin two-sided part (a lizard's fin, Freya's ears) sums
+  opposite face normals: zero. PSX/BattleMap_StatusEffect_RealLighting normalizes it in both stages (rsq + mul, nrm). On D3D9
+  hardware 0 x inf = 0, so the part keeps base x (wrap diffuse + ambient); GLSL gave inf x 0 / normalize(0) = NaN: solid black.
+- D3D9ToGlsl: rsq -> d3dRsq (largest float for 0), nrm -> d3dNrm (zero for a zero vector, also for NaN). Every translated shader.
+- Not changed: the ambient is still one colour (L0) measured from the battle camera's picture, so it follows the camera angle
+  (more sky = brighter); the PC renders a 128 cube probe at (632, 500, -1560), all layers, and gets L1/L2 (top/bottom light)
+  too. A real probe render (6 faces, SH projection into unity_SHA/B/C) would be the next step.

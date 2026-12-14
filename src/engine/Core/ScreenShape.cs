@@ -41,6 +41,7 @@ public static unsafe class ScreenShape {
     }
 
     public static void Tick() {
+        if (!played && Player.LastSceneLoaded is "FieldMap" or "BattleMap" or "WorldMap") played = true;
         int w = Gfx.Device.Width, h = Gfx.Device.Height;
         if (w >= 2 && h >= 2 && (w != widthsW || h != widthsH)) {
             widthsW = w; widthsH = h;
@@ -117,11 +118,32 @@ public static unsafe class ScreenShape {
             if (help.GetField("DefaultClipRect", F) is { } clip && clip.GetValue(null) is Vector4 r) { r.z += dc; clip.SetValue(null, r); }
         }
         Game.GetType("SFX")?.GetMethod("UpdateScreenSize", F)?.Invoke(null, null);
+        if (!played) ScreenWide(map);
 
         int d = Half(map) - half;
         if (d != 0) MoveField(map, d);
         Log.Info($"screen: {ow}x{oh} -> {Display.Width}x{Display.Height}, half field {half} -> {half + d}, menus {content:0} -> {content + dc:0}");
     }
+
+    /// FieldMap.OnWidescreenSupportChanged narrows the field to the width of the field that is loaded
+    /// (fldMapNo). Before the first field there is none: a change at the logo or the title (the window
+    /// getting its real size while the game starts) narrowed it for field 0 to 320, and the first room
+    /// was then laid out from that, half of it off to the side, in the dark (GitHub #103). Until a field
+    /// has been played the widths are the screen's, as FieldMap's static constructor makes them.
+    static void ScreenWide(Type map) {
+        short Calc(string name) => (short)map.GetMethod(name, F)!.Invoke(null, null)!;
+        short fw = Calc("CalcPsxFieldWidth"), sw = Calc("CalcPsxScreenWidth");
+        Set(map, "PsxFieldWidth", fw);
+        Set(map, "PsxScreenWidth", sw);
+        Set(map, "HalfFieldWidth", (short)(fw / 2));
+        Set(map, "HalfScreenWidth", (short)(sw / 2));
+        foreach (var axis in new[] { "X", "Y" })
+            if (map.GetMethod("CalcShaderMul" + axis, F)?.Invoke(null, null) is float mul) {
+                Set(map, "ShaderMul" + axis, mul);
+                Shader.SetGlobalFloat("_Mul" + axis, mul);
+            }
+    }
+    static bool played;     // a field, battle or the world map has been loaded
 
     static int Half(Type map) => Convert.ToInt32(map.GetField("HalfFieldWidth", F)!.GetValue(null));
     static void Set(Type t, string name, object? v) { if (v != null) t.GetField(name, F)?.SetValue(null, v); }

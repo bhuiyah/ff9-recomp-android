@@ -1840,3 +1840,15 @@ The swirl stayed black. Three things, all needed:
   under way (runningActions[].sfxList) the turn eases away, and outside PHASE_NORMAL.
 - Tests: FF9_TRACE_BATTLECAM=1; PAD takes --ei rx / ry (-32767..32767) and lt (0..255). -memoria-battle takes the party
   of the save in place: with the shared test save (level 99) battle 1 is over before anything can be pressed.
+
+## Battle camera stays during regular attacks (1.0.48, GitHub #109)
+- Only effects other than Memoria's "short" ones (SFXData.IsShortSpecialEffect: the weapon attacks) ease the turn away.
+  During an action without any (or with only those) the plugin's matrix is held under the turn (BattleCamera.held), so an
+  enemy attack's PlayCamera doesn't cut; let go 0.5 s after the last one.
+- A short effect is an SFXDataMesh.Raw: its frames are recorded at LoadSFX, in PSX screen places (z = -depth) for the
+  camera of that moment. BattleCamera.Flash (from Pipeline.DrawMeshNow, found by the vertex array itself) takes each
+  mesh's middle back to the world and to the turned camera, and sizes it by the depths. The plugin draws a flash 200-550
+  nearer than its target, so it is turned at the target's depth.
+- The vertices are changed, not the matrix: SFX_*.txt multiply x and y by the vertex's own z.
+- Thor: battle 336 and 1 with -memoria-party 0,3,2,1, FF9_TEST_IMMORTAL=1, the turn at 54, 76 and 119 degrees; Fire
+  (-memoria-party 1: DOWN, A, A, A) still brings the game's view back. FF9_TEST_EFFECT did not change the Ogre's attacks.

@@ -1234,6 +1234,7 @@ public static class Pipeline {
 
     public static void DrawMeshNow(NMesh mesh, Matrix4x4 m, int sub) {
         long t0 = Core.Prof.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        if (!Core.BattleCamera.Flash(mesh, Proj)) return;
         if (!BindCurrentPass(m)) return;
         long t1 = t0 != 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         mesh.Upload();

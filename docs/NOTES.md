@@ -1795,3 +1795,18 @@ The swirl stayed black. Three things, all needed:
 - FF9_TEST_ENV_SCREEN=1: the 1.0.37 to 1.0.43 screen measurement (L0 only) instead, for A/B. FF9_TRACE_ENV=1 also writes
   files/probe_0..5.png (+X, -X, +Y, -Y, +Z, -Z). The screen measurement stays as the fallback when no probe was drawn.
 - Not compared with a PC capture; the PC's colour space (the 4.5947938 skybox factor) is kept as in 1.0.37.
+
+## The freeze at a battle's start (1.0.46, GitHub #91)
+- Two parts. Around the swirl: _Swirl calls UnloadUnusedAssets in the frame it asks for SwirlScene, with the old scene still loaded
+  (nothing to free), and ChangeScene again as the swirl ends. Each was up to five full collections: 42 + 99 ms on the Thor, 423 + 423 ms
+  in the reporter's log (Helio G99). The first is skipped now (Unloader.Asked), and the second is one collection: what a material or
+  sprite holds hangs on its managed object in a ConditionalWeakTable while the GC runs, so its textures are found in the same pass. ~30 ms.
+- After the swirl: HonoluluBattleMain.Start, one frame of 1.3-1.6 s on the Thor (new session), 1.2 s of it decoding ~190 animation
+  clips through TreeFields (a dictionary of boxed floats per key). Keys are plain floats in the mapped bundle: KeySpan reads them there.
+  Now ~0.5 s for a session's first battle, 0.13 s for the next one. What is left of the first is materials (shaders), textures, the game's code.
+- Bundles.Find keeps the answer for names that aren't full paths (it went through every name of the bundle each time).
+- FF9_TRACE_HITCH=ms logs every frame that took longer, with its parts, scripts, engine calls and asset classes read.
+  FF9_TEST_CLIP_CHECK=1 decodes every clip the old way too and compares (Thor: 250 clips, 185,338 keys, none differ).
+  FF9_TEST_UNLOAD_ROUNDS=3 is the old repeated unload: FF9_TEST_FIELDS over 10 maps with the swirl leaves the same textures either way.
+- Seen on the way, older than this and not fixed: each field change leaves about two field models' 512x512 render textures
+  ("98_0 (Instance)_RT"), ~2 MB, something still reaches them. Also left: SFX_Rush.CreateScreen's ReadPixels, ~45 ms before the swirl.

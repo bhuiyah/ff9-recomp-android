@@ -15,7 +15,7 @@ public sealed class NMaterial : NObject, ICloneable {
     public UnityEngine.Shader? ShaderObj;
     public readonly Dictionary<int, float> Floats = new();
     public readonly Dictionary<int, Vector4> Vectors = new();
-    public readonly Dictionary<int, Texture?> Textures = new();
+    public Dictionary<int, Texture?> Textures = new();          // Core/Unloader.cs takes it away while the GC runs
     public readonly Dictionary<int, Vector4> TexST = new();     // (scale.x, scale.y, offset.x, offset.y)
     public readonly Dictionary<int, Matrix4x4> Matrices = new();
     public readonly KeywordSet Keywords = new();

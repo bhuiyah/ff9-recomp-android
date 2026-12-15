@@ -12,16 +12,38 @@ using UObject = UnityEngine.Object;
 
 namespace FF9Engine.Anim;
 
-public sealed class QuatKey { public float Time; public Quaternion Value, In, Out; }
-public sealed class Vec3Key { public float Time; public Vector3 Value, In, Out; }
+/// A rotation, position or scale curve's keys: time, value, slope in, slope out, all floats. They are read where they
+/// lie in the mapped file: a battle loads some 270 clips and plays a few, and copying every key out took 1.2 s at the
+/// start of each on the Thor, several on a weaker phone (GitHub #91).
+public sealed unsafe class KeySpan {
+    readonly Mem? mem;          // keeps the mapping there
+    readonly byte* p;
+    readonly float[]? copy;     // a file that lays its keys out another way
+    readonly int stride;        // bytes from key to key
+    public readonly int Count;
+
+    public KeySpan(Mem m, long pos, int count, int stride) { mem = m; p = m.Ptr + pos; Count = count; this.stride = stride; }
+    public KeySpan(float[] keys, int floats) { copy = keys; Count = keys.Length / floats; stride = floats * 4; }
+
+    public float this[int key, int i] => copy != null ? copy[key * (stride / 4) + i] : *(float*)(p + (long)key * stride + i * 4);
+    public float Time(int key) => this[key, 0];
+    public Vector3 V3(int key, int i) => new(this[key, i], this[key, i + 1], this[key, i + 2]);
+    public Quaternion Quat(int key, int i) => new(this[key, i], this[key, i + 1], this[key, i + 2], this[key, i + 3]);
+
+    /// The last key at or before t.
+    public int At(float t) {
+        int lo = 0, hi = Count - 1;
+        while (lo < hi) { int mid = (lo + hi + 1) / 2; if (Time(mid) <= t) lo = mid; else hi = mid - 1; }
+        return lo;
+    }
+}
 
 public sealed class ClipCurve {
     public string Path = "";
     public string Property = "";          // localPosition.x, m_LocalRotation.w, ...
     public Type? Target;
     public CurveData? Float;
-    public List<QuatKey>? Rot;
-    public List<Vec3Key>? Pos, Scale;
+    public KeySpan? Rot, Pos, Scale;
 }
 
 public sealed class NClip : NObject, ICloneable {
@@ -35,9 +57,9 @@ public sealed class NClip : NObject, ICloneable {
         float len = 0;
         foreach (var c in Curves) {
             if (c.Float != null && c.Float.Keys.Count > 0) len = Math.Max(len, c.Float.Keys[^1].time);
-            if (c.Rot != null && c.Rot.Count > 0) len = Math.Max(len, c.Rot[^1].Time);
-            if (c.Pos != null && c.Pos.Count > 0) len = Math.Max(len, c.Pos[^1].Time);
-            if (c.Scale != null && c.Scale.Count > 0) len = Math.Max(len, c.Scale[^1].Time);
+            if (c.Rot != null && c.Rot.Count > 0) len = Math.Max(len, c.Rot.Time(c.Rot.Count - 1));
+            if (c.Pos != null && c.Pos.Count > 0) len = Math.Max(len, c.Pos.Time(c.Pos.Count - 1));
+            if (c.Scale != null && c.Scale.Count > 0) len = Math.Max(len, c.Scale.Time(c.Scale.Count - 1));
         }
         Length = len;
     }
@@ -51,30 +73,25 @@ public sealed class NClip : NObject, ICloneable {
         return (2 * s3 - 3 * s2 + 1) * v0 + (s3 - 2 * s2 + s) * dt * out0 + (-2 * s3 + 3 * s2) * v1 + (s3 - s2) * dt * in1;
     }
 
-    static int Find(int n, Func<int, float> time, float t) {
-        int lo = 0, hi = n - 1;
-        while (lo < hi) { int mid = (lo + hi + 1) / 2; if (time(mid) <= t) lo = mid; else hi = mid - 1; }
-        return lo;
+    public static Quaternion SampleRot(KeySpan k, float t) {
+        int n = k.Count;
+        if (n == 1 || t <= k.Time(0)) return k.Quat(0, 1);
+        if (t >= k.Time(n - 1)) return k.Quat(n - 1, 1);
+        int i = k.At(t);
+        float ta = k.Time(i), tb = k.Time(i + 1);
+        Quaternion a = k.Quat(i, 1), b = k.Quat(i + 1, 1), o = k.Quat(i, 9), e = k.Quat(i + 1, 5);
+        return M.Normalize(new Quaternion(Hermite(t, ta, tb, a.x, b.x, o.x, e.x), Hermite(t, ta, tb, a.y, b.y, o.y, e.y),
+            Hermite(t, ta, tb, a.z, b.z, o.z, e.z), Hermite(t, ta, tb, a.w, b.w, o.w, e.w)));
     }
 
-    public static Quaternion Sample(List<QuatKey> k, float t) {
-        if (k.Count == 1 || t <= k[0].Time) return k[0].Value;
-        if (t >= k[^1].Time) return k[^1].Value;
-        int i = Find(k.Count, j => k[j].Time, t);
-        var a = k[i]; var b = k[i + 1];
-        var q = new Quaternion(
-            Hermite(t, a.Time, b.Time, a.Value.x, b.Value.x, a.Out.x, b.In.x), Hermite(t, a.Time, b.Time, a.Value.y, b.Value.y, a.Out.y, b.In.y),
-            Hermite(t, a.Time, b.Time, a.Value.z, b.Value.z, a.Out.z, b.In.z), Hermite(t, a.Time, b.Time, a.Value.w, b.Value.w, a.Out.w, b.In.w));
-        return M.Normalize(q);
-    }
-
-    public static Vector3 Sample(List<Vec3Key> k, float t) {
-        if (k.Count == 1 || t <= k[0].Time) return k[0].Value;
-        if (t >= k[^1].Time) return k[^1].Value;
-        int i = Find(k.Count, j => k[j].Time, t);
-        var a = k[i]; var b = k[i + 1];
-        return new Vector3(Hermite(t, a.Time, b.Time, a.Value.x, b.Value.x, a.Out.x, b.In.x), Hermite(t, a.Time, b.Time, a.Value.y, b.Value.y, a.Out.y, b.In.y),
-            Hermite(t, a.Time, b.Time, a.Value.z, b.Value.z, a.Out.z, b.In.z));
+    public static Vector3 SampleVec(KeySpan k, float t) {
+        int n = k.Count;
+        if (n == 1 || t <= k.Time(0)) return k.V3(0, 1);
+        if (t >= k.Time(n - 1)) return k.V3(n - 1, 1);
+        int i = k.At(t);
+        float ta = k.Time(i), tb = k.Time(i + 1);
+        Vector3 a = k.V3(i, 1), b = k.V3(i + 1, 1), o = k.V3(i, 7), e = k.V3(i + 1, 4);
+        return new Vector3(Hermite(t, ta, tb, a.x, b.x, o.x, e.x), Hermite(t, ta, tb, a.y, b.y, o.y, e.y), Hermite(t, ta, tb, a.z, b.z, o.z, e.z));
     }
 
     /// Applies the clip at time t under root (paths are relative to it).
@@ -84,9 +101,9 @@ public sealed class NClip : NObject, ICloneable {
         foreach (var c in Curves) {
             if (!cache.TryGetValue(c.Path, out var tr)) cache[c.Path] = tr = c.Path.Length == 0 ? root : root.Find(c.Path);
             if (tr == null) continue;
-            if (c.Rot != null && c.Rot.Count > 0) { tr.LocalRotation = Sample(c.Rot, t); continue; }
-            if (c.Pos != null && c.Pos.Count > 0) { tr.LocalPosition = Sample(c.Pos, t); continue; }
-            if (c.Scale != null && c.Scale.Count > 0) { tr.LocalScale = Sample(c.Scale, t); continue; }
+            if (c.Rot != null && c.Rot.Count > 0) { tr.LocalRotation = SampleRot(c.Rot, t); continue; }
+            if (c.Pos != null && c.Pos.Count > 0) { tr.LocalPosition = SampleVec(c.Pos, t); continue; }
+            if (c.Scale != null && c.Scale.Count > 0) { tr.LocalScale = SampleVec(c.Scale, t); continue; }
             if (c.Float == null || c.Float.Keys.Count == 0) continue;
             float v = c.Float.Evaluate(t);
             string p = c.Property;
@@ -231,55 +248,119 @@ public static class Clips {
     }
 
     static float F(object? o) => o switch { float f => f, int i => i, _ => 0 };
-    static Quaternion Q(object? o) { var d = (Dictionary<string, object?>)o!; return new Quaternion(F(d["x"]), F(d["y"]), F(d["z"]), F(d["w"])); }
-    static Vector3 V(object? o) { var d = (Dictionary<string, object?>)o!; return new Vector3(F(d["x"]), F(d["y"]), F(d["z"])); }
+    // FF9_TEST_CLIP_CHECK=1 (tests, GitHub #91): every clip's keys are decoded the general way too and compared
+    static readonly bool check = Environment.GetEnvironmentVariable("FF9_TEST_CLIP_CHECK") != null;
+    static int checkedClips, checkedKeys, badKeys;
 
     static void ReadTree(NClip c, NAsset a, BinReader r, TypeTree tree) {
-        var d = new Dictionary<string, object?>();
+        int rate = 0;
         foreach (var n in tree.Root.Children) {
             // stop before the mecanim muscle data (large, unused by legacy clips)
             if (n.Name == "m_MuscleClipSize") break;
-            d[n.Name] = TreeFields.Decode(n, r);
+            switch (n.Name) {
+                case "m_RotationCurves": ReadCurves(c, n, r, 4, (cc, k) => cc.Rot = k); continue;
+                case "m_PositionCurves": ReadCurves(c, n, r, 3, (cc, k) => cc.Pos = k); continue;
+                case "m_ScaleCurves": ReadCurves(c, n, r, 3, (cc, k) => cc.Scale = k); continue;
+                case "m_FloatCurves": ReadCurves(c, n, r, 1, (cc, k) => {
+                    var cd = new CurveData();
+                    for (int i = 0; i < k.Count; i++) cd.Keys.Add(new Keyframe(k[i, 0], k[i, 1], k[i, 2], k[i, 3]));
+                    cc.Float = cd;
+                }); continue;
+            }
+            object? v = TreeFields.Decode(n, r);
+            switch (n.Name) {
+                case "m_Name": a.Name = v as string ?? ""; break;
+                case "m_Legacy": c.Legacy = v is true; break;
+                case "m_SampleRate": c.FrameRate = F(v); rate++; break;
+                case "m_WrapMode": if (v is int w) c.Wrap = (WrapMode)w; break;
+                case "m_CompressedRotationCurves":
+                    if (v is List<object?> { Count: > 0 }) Log.Once("compressedrot", $"clip '{a.Name}': compressed rotation curves not decoded");
+                    break;
+            }
         }
-        a.Name = d["m_Name"] as string ?? "";
-        c.Legacy = d.TryGetValue("m_Legacy", out var lg) && lg is bool b && b;
-        c.FrameRate = d.TryGetValue("m_SampleRate", out var sr) ? F(sr) : 60;
-        c.Wrap = d.TryGetValue("m_WrapMode", out var wm) && wm is int wi ? (WrapMode)wi : WrapMode.Default;
-        if (d.TryGetValue("m_RotationCurves", out var rc) && rc is List<object?> rcs)
-            foreach (Dictionary<string, object?> e in rcs) {
-                var curve = (Dictionary<string, object?>)e["curve"]!;
-                var keys = ((List<object?>)curve["m_Curve"]!).Cast<Dictionary<string, object?>>()
-                    .Select(k => new QuatKey { Time = F(k["time"]), Value = Q(k["value"]), In = Q(k["inSlope"]), Out = Q(k["outSlope"]) }).ToList();
-                c.Curves.Add(new ClipCurve { Path = e["path"] as string ?? "", Rot = keys, Target = typeof(Transform) });
-            }
-        foreach (var (field, isPos) in new[] { ("m_PositionCurves", true), ("m_ScaleCurves", false) })
-            if (d.TryGetValue(field, out var pc) && pc is List<object?> pcs)
-                foreach (Dictionary<string, object?> e in pcs) {
-                    var curve = (Dictionary<string, object?>)e["curve"]!;
-                    var keys = ((List<object?>)curve["m_Curve"]!).Cast<Dictionary<string, object?>>()
-                        .Select(k => new Vec3Key { Time = F(k["time"]), Value = V(k["value"]), In = V(k["inSlope"]), Out = V(k["outSlope"]) }).ToList();
-                    var cc = new ClipCurve { Path = e["path"] as string ?? "", Target = typeof(Transform) };
-                    if (isPos) cc.Pos = keys; else cc.Scale = keys;
-                    c.Curves.Add(cc);
-                }
-        if (d.TryGetValue("m_FloatCurves", out var fc) && fc is List<object?> fcs)
-            foreach (Dictionary<string, object?> e in fcs) {
-                var curve = (Dictionary<string, object?>)e["curve"]!;
-                var cd = new CurveData();
-                foreach (Dictionary<string, object?> k in (List<object?>)curve["m_Curve"]!)
-                    cd.Keys.Add(new Keyframe(F(k["time"]), F(k["value"]), F(k["inSlope"]), F(k["outSlope"])));
-                c.Curves.Add(new ClipCurve { Path = e["path"] as string ?? "", Property = e["attribute"] as string ?? "", Float = cd, Target = ClassIds.ManagedType(e["classID"] is int ci ? ci : 4) });
-            }
-        if (d.TryGetValue("m_CompressedRotationCurves", out var crc) && crc is List<object?> crcs && crcs.Count > 0)
-            Log.Once("compressedrot", $"clip '{a.Name}': compressed rotation curves not decoded");
+        if (rate == 0) c.FrameRate = 60;
+        if (check && ++checkedClips % 50 == 0) Log.Info($"clip check: {checkedClips} clips, {checkedKeys} keys, {badKeys} differ");
     }
 
-    static List<T> ReadKeys<T>(BinReader r, Func<BinReader, T> key) {
+    /// A list of curves { curve { m_Curve: keys, ... }, path, and for a float curve attribute, classID ... }.
+    static void ReadCurves(NClip c, TypeTree.Node list, BinReader r, int size, Action<ClipCurve, KeySpan> keys) {
+        var arr = list.IsArray ? list : list.Children[0];
+        var elem = arr.Children[1];
         int n = r.I32();
-        var l = new List<T>(n);
-        for (int i = 0; i < n; i++) l.Add(key(r));
+        for (int i = 0; i < n; i++) {
+            var cc = new ClipCurve { Target = typeof(Transform) };
+            foreach (var f in elem.Children) {
+                if (f.Name == "curve") {
+                    foreach (var g in f.Children)
+                        if (g.Name == "m_Curve") keys(cc, ReadKeys(g, r, size)); else TreeFields.Decode(g, r);
+                    if (f.Align) r.Align4();
+                    continue;
+                }
+                object? v = TreeFields.Decode(f, r);
+                switch (f.Name) {
+                    case "path": cc.Path = v as string ?? ""; break;
+                    case "attribute": cc.Property = v as string ?? ""; break;
+                    case "classID": cc.Target = ClassIds.ManagedType(v is int ci ? ci : 4); break;
+                }
+            }
+            if (elem.Align) r.Align4();
+            c.Curves.Add(cc);
+        }
+        if (arr.Align || list.Align) r.Align4();
+    }
+
+    static readonly string[] keyParts = { "time", "value", "inSlope", "outSlope" };
+
+    static KeySpan ReadKeys(TypeTree.Node node, BinReader r, int size) {
+        var arr = node.IsArray ? node : node.Children[0];
+        var key = arr.Children[1];
+        int floats = 1 + 3 * size;
+        long start = r.Pos;
+        if (key.ByteSize == floats * 4 && key.Children.Count == 4 && Enumerable.Range(0, 4).All(i => key.Children[i].Name == keyParts[i])) {
+            int n = r.I32();
+            if (n < 0 || (long)n * floats * 4 > r.Remaining || r.Pos + (long)n * floats * 4 > r.Memory.Length) throw new System.IO.InvalidDataException($"{n} keys at {r.Pos}");
+            var k = new KeySpan(r.Memory, r.Pos, n, floats * 4);
+            r.Skip((long)n * floats * 4);
+            if (arr.Align || node.Align) r.Align4();
+            if (check) {
+                long end = r.Pos;
+                r.Pos = start;
+                var g = General(node, r, size);
+                if (r.Pos != end || g.Count != n) { badKeys++; Log.Warn($"clip check: {g.Count} keys to {r.Pos}, not {n} to {end}"); }
+                else for (int i = 0; i < n; i++) {
+                    checkedKeys++;
+                    for (int j = 0; j < floats; j++)
+                        if (BitConverter.SingleToInt32Bits(g[i, j]) != BitConverter.SingleToInt32Bits(k[i, j])) { badKeys++; break; }
+                }
+                r.Pos = end;
+            }
+            return k;
+        }
+        Log.Once("clipkeys" + size, $"animation keys of {key.ByteSize} bytes are read one by one");
+        return General(node, r, size);
+    }
+
+    static KeySpan General(TypeTree.Node node, BinReader r, int size) {
+        var l = (List<object?>)TreeFields.Decode(node, r)!;
+        int floats = 1 + 3 * size;
+        var o = new float[l.Count * floats];
+        int at = 0;
+        foreach (Dictionary<string, object?> k in l)
+            foreach (var part in keyParts) {
+                if (k[part] is not Dictionary<string, object?> v) { o[at++] = F(k[part]); continue; }
+                o[at++] = F(v["x"]); o[at++] = F(v["y"]); o[at++] = F(v["z"]);
+                if (size == 4) o[at++] = F(v["w"]);
+            }
+        return new KeySpan(o, floats);
+    }
+
+    static KeySpan ReadKeys(BinReader r, int size) {
+        int n = r.I32(), bytes = (1 + 3 * size) * 4;
+        if (n < 0 || r.Pos + (long)n * bytes > Math.Min(r.End, r.Memory.Length)) throw new System.IO.InvalidDataException($"{n} keys at {r.Pos}");
+        var k = new KeySpan(r.Memory, r.Pos, n, bytes);
+        r.Skip((long)n * bytes);
         r.I32(); r.I32();      // pre/post infinity
-        return l;
+        return k;
     }
 
     /// AnimationClip (5.2, no type tree): name, legacy/compressed/highQuality flags, rotation,
@@ -289,7 +370,7 @@ public static class Clips {
         c.Legacy = r.Bool(); bool compressed = r.Bool(); r.Bool(); r.Align4();
         int nr = r.I32();
         for (int i = 0; i < nr; i++) {
-            var keys = ReadKeys(r, b => new QuatKey { Time = b.F32(), Value = b.Quat(), In = b.Quat(), Out = b.Quat() });
+            var keys = ReadKeys(r, 4);
             c.Curves.Add(new ClipCurve { Rot = keys, Path = r.String(), Target = typeof(Transform) });
         }
         int ncr = r.I32();
@@ -297,7 +378,7 @@ public static class Clips {
         foreach (bool isPos in new[] { true, false }) {
             int np = r.I32();
             for (int i = 0; i < np; i++) {
-                var keys = ReadKeys(r, b => new Vec3Key { Time = b.F32(), Value = b.V3(), In = b.V3(), Out = b.V3() });
+                var keys = ReadKeys(r, 3);
                 var cc = new ClipCurve { Path = r.String(), Target = typeof(Transform) };
                 if (isPos) cc.Pos = keys; else cc.Scale = keys;
                 c.Curves.Add(cc);

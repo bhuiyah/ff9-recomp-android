@@ -158,6 +158,9 @@ public static class Player {
     public static void RequestLevel(int index, bool additive, AsyncOps.Op? op) =>
         levelRequests.Enqueue(new LevelRequest { Index = index, Additive = additive, Op = op });
 
+    /// The battle swirl's scene is asked for and loads at the end of this frame.
+    public static bool SwirlNext => levelRequests.Any(r => !r.Additive && System.IO.Path.GetFileNameWithoutExtension(SceneNames[r.Index]) == "SwirlScene");
+
     public static int SceneIndex(string name) {
         for (int i = 0; i < SceneNames.Length; i++) {
             string n = SceneNames[i];
@@ -496,11 +499,15 @@ public static class Prof {
     public static long Render, Present;
     static long total, worst;
     static int frames;
-    public static bool On => every > 0;
+    // FF9_TRACE_HITCH=ms (tests, GitHub #91): each frame that took longer, with its parts and scripts
+    static readonly int hitch = int.TryParse(Environment.GetEnvironmentVariable("FF9_TRACE_HITCH"), out var h) ? h : 0;
+    public static bool On => every > 0 || hitch > 0;
     // time in chosen engine calls (FF9_TRACE_PROFILE): bucket -> ticks, calls
-    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX", "panels.Build", "panels.Windows", "ra" };
-    public static readonly long[] CallTicks = new long[16], CallCount = new long[16];
-    public static long T0() => every > 0 ? Stopwatch.GetTimestamp() : 0;
+    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX", "panels.Build", "panels.Windows", "ra", "bundle.scan", "bundle.load", "asset.read", "tex.upload", "sfx.load", "file.read", "instantiate", "res.load" };
+    public static readonly long[] CallTicks = new long[24], CallCount = new long[24];
+    static readonly Dictionary<int, (long t, int n)> reads = new();     // asset readers by class
+    public static void Read(int classId, long t0) { if (t0 == 0) return; reads.TryGetValue(classId, out var v); reads[classId] = (v.t + Stopwatch.GetTimestamp() - t0, v.n + 1); }
+    public static long T0() => On ? Stopwatch.GetTimestamp() : 0;
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern unsafe int ff9_sfx_prof(ulong* o, int n);
     public static void Call(int i, long t0) { if (t0 == 0) return; CallTicks[i] += Stopwatch.GetTimestamp() - t0; CallCount[i]++; }
     // the scripts' messages (Update, LateUpdate...) that took the most time
@@ -517,8 +524,24 @@ public static class Prof {
     }
     public static void Script(MethodInfo m, long ticks) { scripts.TryGetValue(m, out var t); scripts[m] = t + ticks; }
 
+    static void Hitch(long ticksAll) {
+        double ms(long t) => t * 1000.0 / Stopwatch.Frequency;
+        if (ms(ticksAll) >= hitch) {
+            var top = scripts.OrderByDescending(k => k.Value).Take(4).Select(k => $"{k.Key.DeclaringType?.Name}.{k.Key.Name} {ms(k.Value):F0}");
+            var p = partNames.Select((n, i) => (n, t: ms(parts[i]))).Where(x => x.t >= 1).Select(x => $"{x.n} {x.t:F0}");
+            Log.Info($"hitch f{Clock.Frame} t{Clock.Unscaled:F2}: {ms(ticksAll):F0} ms: {string.Join(", ", p)}, scene load {ms(ticksAll - parts.Sum()):F0}; scripts {string.Join(", ", top)}; GC {GC.CollectionCount(0)}/{GC.CollectionCount(1)}, heap {GC.GetTotalMemory(false) >> 20} MB");
+        }
+        if (ms(ticksAll) >= hitch)
+            Log.Info("hitch calls: " + string.Join(", ", CallNames.Select((n, i) => (n, i)).Where(x => ms(CallTicks[x.i]) >= 1).Select(x => $"{x.n} {CallCount[x.i]}x {ms(CallTicks[x.i]):F0}"))
+                + "; read " + string.Join(", ", reads.OrderByDescending(k => k.Value.t).Take(5).Select(k => $"{Assets.ClassIds.Name(k.Key)} {k.Value.n}x {ms(k.Value.t):F0}")));
+        reads.Clear();
+        Array.Clear(CallTicks); Array.Clear(CallCount);
+        Array.Clear(parts);
+        scripts.Clear();
+    }
+
     public static void Frame(long ticksAll) {
-        if (every <= 0) return;
+        if (every <= 0) { if (hitch > 0) Hitch(ticksAll); return; }
         total += ticksAll; worst = Math.Max(worst, ticksAll); frames++;
         if (frames < every) return;
         double ms(long t) => t * 1000.0 / Stopwatch.Frequency / frames;

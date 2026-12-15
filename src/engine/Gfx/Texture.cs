@@ -53,7 +53,7 @@ public class NTexture : NObject {
     public unsafe void Upload() {
         if (!Device.Ready) return;
         long pt0 = Core.Prof.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        try { UploadImpl(); } finally { if (pt0 != 0) { ProfUpload += System.Diagnostics.Stopwatch.GetTimestamp() - pt0; ProfUploads++; } }
+        try { UploadImpl(); } finally { if (pt0 != 0) { ProfUpload += System.Diagnostics.Stopwatch.GetTimestamp() - pt0; ProfUploads++; Core.Prof.Call(19, pt0); } }
     }
 
     unsafe void UploadImpl() {

@@ -110,10 +110,10 @@ static class ObjectIcalls {
     static UObject[] FindAll(Type type) => Find(type, true, true);
 
     [Icall("UnityEngine.Object::Internal_CloneSingle")]
-    static UObject Clone(UObject data) => Cloner.Clone(data, null, null);
+    static UObject Clone(UObject data) { long p0 = Prof.T0(); var o = Cloner.Clone(data, null, null); Prof.Call(22, p0); return o; }
 
     [Icall("UnityEngine.Object::INTERNAL_CALL_Internal_InstantiateSingle")]
-    static UObject Instantiate(UObject data, ref Vector3 pos, ref Quaternion rot) => Cloner.Clone(data, pos, rot);
+    static UObject Instantiate(UObject data, ref Vector3 pos, ref Quaternion rot) { long p0 = Prof.T0(); var o = Cloner.Clone(data, pos, rot); Prof.Call(22, p0); return o; }
 }
 
 public static class GameObjectIcalls {

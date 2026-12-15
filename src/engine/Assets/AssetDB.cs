@@ -135,7 +135,9 @@ public static class AssetDB {
         if (dumpTree != null && dumpTree == info.ClassId.ToString() && treesDumped.Add(info.ClassId) && f.TreeOf(info) is { } tree)
             DumpTree(tree.Root, 0);
         if (Readers.TryGetValue(info.ClassId, out var reader)) {
+            long p0 = Prof.T0();
             try { reader(a, r); } catch (Exception e) { Log.Exception(e, $"reading {ClassIds.Name(info.ClassId)} {f.Name}:{info.PathId}"); }
+            Prof.Call(18, p0); Prof.Read(info.ClassId, p0);
         } else if (IsNamed(info.ClassId)) {
             a.Name = r.String();
             Log.Once("reader" + info.ClassId, $"no reader for {ClassIds.Name(info.ClassId)} assets (first: '{a.Name}')");

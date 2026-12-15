@@ -78,7 +78,9 @@ public static class ResourcesDB {
 
     [Icall("UnityEngine.Resources::Load")]
     static UObject? LoadIcall(string path, Type t) {
+        long p0 = Prof.T0();
         var o = Load(path, t ?? typeof(UObject));
+        Prof.Call(23, p0);
         if (o == null && Environment.GetEnvironmentVariable("FF9_LOG_MISSING") != null) Log.Info($"Resources.Load({path}, {t?.Name}): missing");
         return o;
     }
@@ -112,7 +114,7 @@ public static class ResourcesDB {
 
     [Icall("UnityEngine.Resources::UnloadAsset")] static void Unload(UObject o) { }
     [Icall("UnityEngine.Resources::UnloadUnusedAssets")]
-    static AsyncOperation UnloadUnused() { Unloader.Run(); var m = AsyncOps.Create<AsyncOperation>(out var op); op.Complete(); return m; }
+    static AsyncOperation UnloadUnused() { Unloader.Asked(); var m = AsyncOps.Create<AsyncOperation>(out var op); op.Complete(); return m; }
 }
 
 public static class TextAssets {
@@ -137,6 +139,9 @@ public static class TextAssets {
 public sealed class NBundle : NObject {
     public SerializedFile File = null!;
     public readonly Dictionary<string, List<(int fi, long pi)>> Container = new(StringComparer.OrdinalIgnoreCase);
+    /// What a name that isn't a full path was found as (null: nothing). Looking through p0data5's 9,278 names takes
+    /// milliseconds, and the game asks for the same ones at every battle.
+    public readonly Dictionary<string, string?> Short = new();
     public (int fi, long pi) MainAsset;
     public string Path = "";
 }
@@ -208,10 +213,14 @@ public static class Bundles {
     static IEnumerable<UObject> Find(NBundle b, string name) {
         if (!b.Container.TryGetValue(name, out var l)) {
             // also by file name without extension
-            string n = name.Replace('\\', '/');
-            var key = b.Container.Keys.FirstOrDefault(k => k.EndsWith("/" + n, StringComparison.OrdinalIgnoreCase) ||
-                Path.GetFileNameWithoutExtension(k).Equals(n, StringComparison.OrdinalIgnoreCase) ||
-                Path.ChangeExtension(k, null)!.EndsWith("/" + n, StringComparison.OrdinalIgnoreCase));
+            if (!b.Short.TryGetValue(name, out var key)) {
+                long p0 = Prof.T0();
+                string n = name.Replace('\\', '/');
+                b.Short[name] = key = b.Container.Keys.FirstOrDefault(k => k.EndsWith("/" + n, StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileNameWithoutExtension(k).Equals(n, StringComparison.OrdinalIgnoreCase) ||
+                    Path.ChangeExtension(k, null)!.EndsWith("/" + n, StringComparison.OrdinalIgnoreCase));
+                Prof.Call(16, p0);
+            }
             if (key == null) yield break;
             l = b.Container[key];
         }
@@ -261,7 +270,7 @@ public static class Bundles {
 
     [Icall("UnityEngine.AssetBundle::Contains")] static bool Contains(AssetBundle a, string name) => Find(B(a), name).Any();
     [Icall("UnityEngine.AssetBundle::Load")]
-    [Icall("UnityEngine.AssetBundle::LoadAsset_Internal")] static UObject? Load(AssetBundle a, string name, Type t) => Pick(Find(B(a), name), t ?? typeof(UObject));
+    [Icall("UnityEngine.AssetBundle::LoadAsset_Internal")] static UObject? Load(AssetBundle a, string name, Type t) { long p0 = Prof.T0(); var o = Pick(Find(B(a), name), t ?? typeof(UObject)); Prof.Call(17, p0); return o; }
 
     [Icall("UnityEngine.AssetBundle::LoadAsync")]
     [Icall("UnityEngine.AssetBundle::LoadAssetAsync_Internal")]

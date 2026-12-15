@@ -384,6 +384,8 @@ public class LauncherActivity extends Activity {
         if (!busy) { View f = getCurrentFocus(); refresh(); if (f != null && !inContent(f)) f.requestFocus(); }
         // Back from the game. Once it has closed (not just gone to the background), send what Upload wrote to Steam.
         afterGame.run();
+        content.removeCallbacks(tempLater);
+        content.postDelayed(tempLater, 1500);
     }
 
     /** Back from the game: once it has closed, send what Upload wrote to Steam. Leave brings this launcher back while
@@ -396,7 +398,7 @@ public class LauncherActivity extends Activity {
         syncCloud(null);
     }
 
-    @Override protected void onPause() { super.onPause(); if (content != null) content.removeCallbacks(afterGame); }
+    @Override protected void onPause() { super.onPause(); if (content != null) { content.removeCallbacks(afterGame); content.removeCallbacks(tempLater); } }
 
     /** adb test API: am start ... --ez test_play true presses Play once the launcher is ready. */
     private void handleTestIntent(Intent i) {
@@ -642,6 +644,19 @@ public class LauncherActivity extends Activity {
                 nb.setContentDescription(null);
             }
         }
+        // the app itself has an update (GitHub #109): the same dot beside Game files, where its Update button is
+        Button gb = nav.get("game");
+        if (gb != null) {
+            if (up != null) {
+                android.text.SpannableString t = new android.text.SpannableString("Game files  \u25CF");
+                t.setSpan(new ForegroundColorSpan(0xFFFFD24A), t.length() - 1, t.length(), 0);
+                gb.setText(t);
+                gb.setContentDescription("Game files, FF9Recomp " + up.version + " is out");
+            } else {
+                gb.setText("Game files");
+                gb.setContentDescription(null);
+            }
+        }
     }
 
     private void focusContent() {
@@ -708,6 +723,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void startGame(Intent g) {
+        Settings.prefs(this).edit().putBoolean("temp_played", true).apply();
         if (Settings.prefs(this).getBoolean("swap_screens", false)) {
             android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
             android.view.Display[] ds = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
@@ -738,7 +754,7 @@ public class LauncherActivity extends Activity {
     private static final String[][] GROUPS = {
         { "Frame rate", "fps" },
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "rotation_lock", "pip", "skip_intros", "sharpen", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
-        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "bplus_revive", "turbo_dialog" },
+        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "bplus_revive", "turbo_dialog", "battle_camera" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
         { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
@@ -3126,6 +3142,7 @@ public class LauncherActivity extends Activity {
         ms.addView(button(mc == null ? "Choose a mods folder" : "Choose another mods folder", v -> modsFolder()));
         if (mc != null) ms.addView(button("Move the mods back", v -> moveMods(null)));
         col.addView(ms);
+        tempFilesSection(col);
 
         h = heading("App");
         h.setPadding(0, dp(14), 0, dp(4));
@@ -3136,6 +3153,86 @@ public class LauncherActivity extends Activity {
         ap.addView(button(up != null ? "Update to " + up.version : "Check for updates", v -> updateOrCheck()));
         col.addView(ap);
         return col;
+    }
+
+    // ------------------------------------------------------------------ temporary files (GitHub #109)
+
+    /** What can be deleted at any time: the engine's cache folder, the app's own cache (downloaded updates, report
+     *  zips, guide files) and Get mods' pictures. Mods are not in there: FF9's are installed unpacked. */
+    private File[] tempDirs() {
+        return new File[] { new File(install.game, "cache"), getCacheDir(), new File(ModCatalog.dir(this), "previews") };
+    }
+
+    private static long tempSize(File[] dirs) {
+        long n = 0;
+        for (File d : dirs) if (d.isDirectory()) n += Storage.size(d);
+        return n;
+    }
+
+    private static void tempClear(File[] dirs) {
+        for (File d : dirs) {
+            File[] l = d.listFiles();
+            if (l != null) for (File f : l) Storage.deleteTree(f);
+        }
+    }
+
+    /** Game files > Storage > Temporary files. */
+    private void tempFilesSection(LinearLayout col) {
+        TextView th = text("Temporary files", 16, TEXT);
+        th.setPadding(0, dp(10), 0, dp(2));
+        col.addView(th);
+        col.addView(note("Files the game and the launcher make for themselves: downloaded app updates, report zips, the pictures in Get mods and the game's cache. "
+                + "Deleting them is safe. Your game, mods and saves aren't touched, and what is needed is made again."));
+        TextView size = text("Size: counting...", 14, TEXT);
+        col.addView(size);
+        File[] dirs = tempDirs();
+        Runnable count = () -> new Thread(() -> {
+            long n = tempSize(dirs);
+            runOnUiThread(() -> size.setText("Size: " + Storage.human(n)));
+        }, "temp-size").start();
+        count.run();
+        ViewGroup b = buttons();
+        b.addView(button("Clear the temporary files", v -> {
+            if (TestControl.gamePid(this) > 0) { status.setText("Leave the game first."); return; }
+            if (Updater.busy) { status.setText("Wait for the update first."); return; }
+            size.setText("Size: clearing...");
+            new Thread(() -> { tempClear(dirs); runOnUiThread(count); }, "temp-clear").start();
+        }));
+        col.addView(b);
+        android.content.SharedPreferences p = Settings.prefs(this);
+        CheckBox close = new CheckBox(this);
+        close.setText(withNote("Clear them when the game closes", "each time you leave the game"));
+        close.setChecked(p.getBoolean("temp_clear_close", false));
+        close.setOnCheckedChangeListener((x, on) -> p.edit().putBoolean("temp_clear_close", on).apply());
+        col.addView(close);
+        CheckBox update = new CheckBox(this);
+        update.setText(withNote("Clear them after an app update", "the downloaded update goes too"));
+        update.setChecked(p.getBoolean("temp_clear_update", true));
+        update.setOnCheckedChangeListener((x, on) -> p.edit().putBoolean("temp_clear_update", on).apply());
+        col.addView(update);
+    }
+
+    private final Runnable tempLater = this::tempAuto;
+
+    /** In front: clears the temporary files after a game or an app update, when that is on. The marks are saved, so
+     *  a launcher started again meanwhile still does it. A game still on its way out is looked at again. */
+    private void tempAuto() {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        long now;
+        try { now = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return; }
+        boolean updated = p.getLong("temp_version", 0) != now, played = p.getBoolean("temp_played", false);
+        if (!updated && !played || content == null || install == null) return;
+        content.removeCallbacks(tempLater);
+        if (busy || Updater.busy || JobService.busy() || TestControl.gamePid(this) > 0) { content.postDelayed(tempLater, 2000); return; }
+        p.edit().putLong("temp_version", now).putBoolean("temp_played", false).apply();
+        if (!(updated && p.getBoolean("temp_clear_update", true)) && !(played && p.getBoolean("temp_clear_close", false))) return;
+        File[] dirs = tempDirs();
+        new Thread(() -> {
+            long n = tempSize(dirs);
+            if (TestControl.gamePid(this) > 0) return;     // started again meanwhile
+            tempClear(dirs);
+            android.util.Log.i("FF9Recomp", "temporary files cleared after " + (updated ? "an update" : "the game") + ": " + Storage.human(n));
+        }, "temp-clear").start();
     }
 
     /** Game files > Saves: Steam Cloud saves. Enables syncing with Steam Cloud via the game's Cloud menu on the title screen. */

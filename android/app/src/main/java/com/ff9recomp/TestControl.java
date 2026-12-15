@@ -57,6 +57,8 @@ public class TestControl extends BroadcastReceiver {
             TYPES.put(k, Integer.class);
         TYPES.put("touch_float", Boolean.class);
         TYPES.put("touch_single", Boolean.class);
+        TYPES.put("temp_clear_close", Boolean.class);     // Game files > Storage > Temporary files (GitHub #109)
+        TYPES.put("temp_clear_update", Boolean.class);
         TYPES.put("touch_layout", String.class);
         // Side by side: the panels hidden by their button (GameActivity reads it when the game starts)
         TYPES.put("side_hidden", Boolean.class);

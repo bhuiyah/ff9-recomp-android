@@ -38,6 +38,24 @@ __attribute__((visibility("default"))) int ff9_voice_stopping(void *s, unsigned 
     return stopping;
 }
 
+// How many voices SoLoud mixes at once. Its default is 16, and past that it drops the quietest ones
+// until a louder one ends: in a battle effect with many sounds that was the music (GitHub issue 108).
+__attribute__((visibility("default"))) void ff9_voice_limit(void *s, int n) { ((Soloud *)s)->setMaxActiveVoiceCount((unsigned)n); }
+
+// tests (MusicTrace): voices playing, and 1 if this one is among those mixed
+__attribute__((visibility("default"))) int ff9_voice_mixed(void *s, unsigned int h, int *playing, int *mixed) {
+    auto *so = (Soloud *)s;
+    so->lockAudioMutex_internal();
+    int ch = so->getVoiceFromHandle_internal(h), in = 0;
+    *playing = 0;
+    for (unsigned i = 0; i < so->mHighestVoice; i++)
+        if (so->mVoice[i] && !(so->mVoice[i]->mFlags & (AudioSourceInstance::INAUDIBLE | AudioSourceInstance::PAUSED))) ++*playing;
+    *mixed = (int)so->mActiveVoiceCount;
+    for (unsigned i = 0; i < so->mActiveVoiceCount; i++) if ((int)so->mActiveVoice[i] == ch) in = 1;
+    so->unlockAudioMutex_internal();
+    return in;
+}
+
 __attribute__((visibility("default"))) void WavStream_setLoopStartPoint(void *w, double t) { ((WavStream *)w)->setLoopPoint(t); }
 __attribute__((visibility("default"))) double WavStream_getLoopStartPoint(void *w) { return ((WavStream *)w)->getLoopPoint(); }
 __attribute__((visibility("default"))) void WavStream_setLoopEndPoint(void *w, double t) { ((WavStream *)w)->mLoopEnd = t; }

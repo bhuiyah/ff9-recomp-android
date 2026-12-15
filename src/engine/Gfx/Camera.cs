@@ -39,7 +39,7 @@ public sealed class NCamera : NComponent {
     /// World to camera: Unity's camera looks down +Z; camera space is right-handed (-Z forward).
     public Matrix4x4 View {
         get {
-            if (CustomView is { } v) return v;
+            if (CustomView is { } v) return Core.BattleCamera.View(this, v);
             var t = GameObject.Transform;
             var w = M.TRS(t.Position, t.Rotation, new Vector3(1, 1, 1));
             var flip = M.Identity; flip.m22 = -1;
@@ -134,7 +134,7 @@ public static class Cameras {
     [Icall("UnityEngine.Camera::get_pixelWidth")] static int PW(Camera c) => (int)OnScreen(C(c)).width;
     [Icall("UnityEngine.Camera::get_pixelHeight")] static int PH(Camera c) => (int)OnScreen(C(c)).height;
     [Icall("UnityEngine.Camera::INTERNAL_get_cameraToWorldMatrix")] static void C2W(Camera c, ref Matrix4x4 v) => v = M.Inverse(C(c).View);
-    [Icall("UnityEngine.Camera::INTERNAL_get_worldToCameraMatrix")] static void W2C(Camera c, ref Matrix4x4 v) => v = C(c).View;
+    [Icall("UnityEngine.Camera::INTERNAL_get_worldToCameraMatrix")] static void W2C(Camera c, ref Matrix4x4 v) => v = C(c).CustomView ?? C(c).View;   // without BattleCamera's turn: Memoria's smoothing puts it back frames later
     [Icall("UnityEngine.Camera::INTERNAL_set_worldToCameraMatrix")] static void SetW2C(Camera c, ref Matrix4x4 v) => C(c).CustomView = v;
     [Icall("UnityEngine.Camera::INTERNAL_CALL_ResetWorldToCameraMatrix")] static void ResetW2C(Camera c) => C(c).CustomView = null;
     [Icall("UnityEngine.Camera::INTERNAL_get_projectionMatrix")] static void GetProj(Camera c, ref Matrix4x4 v) => v = C(c).Projection;

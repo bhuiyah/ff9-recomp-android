@@ -249,6 +249,7 @@ public static class Player {
         ImmortalTest.Tick();
         BattleTrace.Tick();
         BattlePlus.Tick();
+        BattleCamera.Tick();
         HarmonyTest.Tick();
         Native.Compat.LanguageTick();
         TestLoad.Tick();

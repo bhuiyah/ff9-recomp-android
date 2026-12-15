@@ -241,11 +241,30 @@ public static class Bundles {
 
     [Icall("UnityEngine.AssetBundle::CreateFromFile")] static AssetBundle? CreateFromFile(string path) => OpenFile(path)?.Managed as AssetBundle;
 
+    static bool cacheSwept;
+
     [Icall("UnityEngine.AssetBundle::CreateFromMemoryImmediate")]
     static AssetBundle? FromMemory(byte[] data) {
-        string tmp = Path.Combine(Directory.GetCurrentDirectory(), "cache", $"bundle{data.Length:x}_{data.GetHashCode():x}.bin");
-        Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
-        System.IO.File.WriteAllBytes(tmp, data);
+        // named by the contents and kept for the next start. Up to 1.0.46 the name was the array's GetHashCode,
+        // another one at each start, and nothing deleted the old files: 3.7 MB more each time the game was
+        // started, 2.6 GB after 800 starts (GitHub #109). Those go at the first bundle of a start.
+        string dir = Path.Combine(Directory.GetCurrentDirectory(), "cache");
+        string tmp = Path.Combine(dir, $"mem{data.Length:x}_{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data))[..16]}.bin");
+        Directory.CreateDirectory(dir);
+        if (!cacheSwept) {
+            cacheSwept = true;
+            System.Threading.Tasks.Task.Run(() => {
+                int n = 0; long bytes = 0;
+                try {
+                    foreach (var f in new DirectoryInfo(dir).GetFiles("bundle*_*.bin")) { long l = f.Length; f.Delete(); n++; bytes += l; }
+                } catch (Exception e) { Log.Warn("cache: " + e.Message); }
+                if (n > 0) Log.Info($"cache: {n} files left by earlier starts deleted, {bytes >> 20} MB");
+            });
+        }
+        if (!(new FileInfo(tmp) is { Exists: true } had && had.Length == data.Length)) {
+            System.IO.File.WriteAllBytes(tmp + ".part", data);
+            System.IO.File.Move(tmp + ".part", tmp, true);
+        }
         return OpenFile(tmp)?.Managed as AssetBundle;
     }
 

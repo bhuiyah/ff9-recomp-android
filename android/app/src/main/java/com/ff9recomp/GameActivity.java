@@ -1101,6 +1101,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
                 Os.setenv("FF9_SHARPEN", String.valueOf(Settings.get(this, Settings.find("sharpen"))), true);   // GitHub #94
+                Os.setenv("FF9_BATTLE_CAMERA", Settings.get(this, Settings.find("battle_camera")) != 0 ? "1" : "0", true);   // Core/BattleCamera.cs
                 Os.setenv("FF9_BPLUS_REVIVE", Settings.get(this, Settings.find("bplus_revive")) != 0 ? "1" : "0", true);   // Core/BattlePlus.cs
                 {   // Settings > RetroArch shaders: the preset and its changed parameters (src/host/slang.c)
                     String sp = SlangShaders.ENABLED ? getSharedPreferences("launcher", MODE_PRIVATE).getString("slang_preset", "") : "";
@@ -1232,7 +1233,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         int all = pad[0] | dpad | testButtons | keyButtons | tpad[0] | backButtons;
         // L1+R1+L2+R2 held: the game's own soft-reset combo (Memoria's [Control] SoftReset, with
         // Start+Select), so none of the Select combos below are ours then (GitHub #100)
-        int ltAll = Math.max(pad[1], tpad[1]), rtAll = Math.max(pad[2], tpad[2]);
+        int ltAll = Math.max(testLt, Math.max(pad[1], tpad[1])), rtAll = Math.max(pad[2], tpad[2]);
         boolean shoulders = (all & (LB | RB)) == (LB | RB) && ltAll > 128 && rtAll > 128;
         // Select+Start together is ours (leave the game): the game sees neither while both are held
         int toGame = panelKey(all);
@@ -1242,7 +1243,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         boolean realStick = rx != 0 || ry != 0, realLeft = lx != 0 || ly != 0;
         if (testPhysical != 0) Log.i(TAG, "test pad " + Integer.toHexString(testPhysical) + " as " + Integer.toHexString(toGame) + " lt " + ltAll + " rt " + rtAll);
         nativePad(toGame, ltAll, rtAll, realLeft ? lx : touchLx, realLeft ? ly : touchLy,
-                  realStick ? rx : touchRx, realStick ? ry : touchRy);
+                  testRx != 0 ? testRx : realStick ? rx : touchRx, testRy != 0 ? testRy : realStick ? ry : touchRy);
         // Select+L1: the guide or the panels on the second screen
         boolean guideCombo = (all & (BACK | LB)) == (BACK | LB) && !shoulders;
         if (guideCombo && !guideHeld) toggleGuide();
@@ -1552,14 +1553,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // game to see reliably). Only the shell can send it (DUMP):
     //   am broadcast -a com.ff9recomp.test.PAD -p com.ff9recomp --ei buttons 0x1000 --ei ms 100
     // --ez physical true: as the controller's own buttons, through Settings > Buttons
-    private int testButtons, testPhysical;
-    private final Runnable testRelease = () -> { testButtons = testPhysical = 0; send(); };
+    // --ei rx / ry -32767..32767: the right stick; --ei lt 0..255: L2
+    private int testButtons, testPhysical, testRx, testRy, testLt;
+    private final Runnable testRelease = () -> { testButtons = testPhysical = testRx = testRy = testLt = 0; send(); };
     private final android.content.BroadcastReceiver testPad = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c, android.content.Intent i) {
             ui.removeCallbacks(testRelease);
             boolean physical = i.getBooleanExtra("physical", false);
             testButtons = physical ? 0 : i.getIntExtra("buttons", 0);
             testPhysical = physical ? i.getIntExtra("buttons", 0) : 0;
+            testRx = i.getIntExtra("rx", 0); testRy = i.getIntExtra("ry", 0); testLt = i.getIntExtra("lt", 0);
             send();
             ui.postDelayed(testRelease, Math.max(16, Math.min(10000, i.getIntExtra("ms", 100))));
         }

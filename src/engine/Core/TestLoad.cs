@@ -177,7 +177,30 @@ public static class TestLoad {
     static long soundsSince = -1;
     static int soundsAt;
 
+    // FF9_TEST_MANY_SOUNDS=first:count:every (tests, GitHub #108): plays count different effects through
+    // SoundEffectPlayer, one every so many frames: from the 21st on it unloads the ones still playing
+    static readonly string? manySpec = Environment.GetEnvironmentVariable("FF9_TEST_MANY_SOUNDS");
+    static int manyAt, manyTried;
+
+    static void TestManySounds() {
+        if (manySpec == null || Player.LastSceneLoaded != "FieldMap") return;
+        if (soundsSince < 0) { soundsSince = Clock.Frame; return; }
+        var p = manySpec.Split(':').Select(int.Parse).ToArray();
+        if (manyAt >= p[1] || Clock.Frame - soundsSince < 600 + manyAt * p[2]) return;
+        try {
+            var known = (System.Collections.IDictionary)T("SoundMetaData").GetField("SoundEffectIndex", F)!.GetValue(null)!;
+            while (!known.Contains(p[0] + manyTried) && manyTried < 5000) manyTried++;
+            int id = p[0] + manyTried++;
+            manyAt++;
+            var player = T("SoundLib").GetProperty("SoundEffectPlayer", F)?.GetValue(null) ?? T("SoundLib").GetField("SoundEffectPlayer", F)!.GetValue(null)!;
+            var play = player.GetType().GetMethods(F).First(m => m.Name == "PlaySoundEffect" && m.GetParameters().Length == 5);
+            play.Invoke(player, new object[] { id, 1f, 0f, 1f, Enum.Parse(play.GetParameters()[4].ParameterType, "SoundEffect") });
+            Log.Info($"test sounds: effect {id}, {manyAt} of {p[1]}, f{Clock.Frame}");
+        } catch (Exception e) { manyAt = int.MaxValue; Log.Warn("test sounds failed: " + e); }
+    }
+
     static void TestSounds() {
+        TestManySounds();
         if (soundsSpec == null) return;
         if (Player.LastSceneLoaded != "FieldMap") { soundsSince = -1; return; }
         if (soundsSince < 0) { soundsSince = Clock.Frame; return; }

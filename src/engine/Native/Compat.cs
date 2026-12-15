@@ -143,6 +143,9 @@ public static class Compat {
             return;
         }
         Detour(start, M(nameof(SoloudStart)));
+        slNative = so!.GetField("objhandle", I);
+        var stop = t!.GetMethod("SdSoundSystem_SoundCtrl_Stop", I, null, new[] { typeof(int), typeof(int) }, null);
+        if (stop != null && stop.ReturnType == typeof(void) && Environment.GetEnvironmentVariable("FF9_TEST_OLD_STOP") == null) Detour(stop, M(nameof(SoloudStop)));
         if (Environment.GetEnvironmentVariable("FF9_TEST_NO_EFFECT_VOICES") == null) InstallEffectVoices(so!);
     }
 
@@ -203,10 +206,44 @@ public static class Compat {
         if (made > 0) spSoundID.SetValue(profile, made);
     }
 
+    // SoLoud mixes 16 voices at once by default, the loudest ones: the rest, the music first as it is
+    // set quieter than the effects, go silent until voices end (GitHub issue 108)
+    static readonly int voiceLimit = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_VOICE_LIMIT"), out int vl) ? vl : 64;
+    static IntPtr voiceLimitSet;
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern void ff9_voice_limit(IntPtr soloud, int voices);
+
+    static void RaiseVoiceLimit(object so) {
+        if (slNative?.FieldType != typeof(IntPtr)) return;
+        var h = (IntPtr)slNative.GetValue(so)!;
+        if (h == voiceLimitSet || h == IntPtr.Zero) return;
+        voiceLimitSet = h;
+        ff9_voice_limit(h, voiceLimit);
+    }
+
+    // SdLibAPIWithSoloud.SdSoundSystem_SoundCtrl_Stop's steps without its log line, which looks the
+    // sound's data up and throws when that has been unloaded (the effects' data is, 20 effects later or
+    // at the next battle effect). SoundEffectPlayer.Update stops each voice that has ended, so the
+    // throw came back every frame until another sound was made, and no player after it was updated.
+    static void SoloudStop(object self, int soundID, int transTimeMSec) {
+        var sounds = (System.Collections.IDictionary)slSounds!.GetValue(self)!;
+        if (!sounds.Contains(soundID)) return;
+        object so = slSoloud!.GetValue(null)!;
+        uint h = (uint)soundID;
+        if ((int)slGetPause!.Invoke(so, new object[] { h })! != 0) {
+            slStop!.Invoke(so, new object[] { h });
+            sounds.Remove(soundID);
+            return;
+        }
+        double time = Math.Max(transTimeMSec, 100) / 1000.0;
+        slFade!.Invoke(so, new object[] { h, 0f, time });
+        slSchedStop!.Invoke(so, new object[] { h, time });
+    }
+
     static int SoloudStart(object self, int soundID, int offsetTimeMSec) {
         var sounds = (System.Collections.IDictionary)slSounds!.GetValue(self)!;
         if (!sounds.Contains(soundID)) return 0;
         object so = slSoloud!.GetValue(null)!;
+        RaiseVoiceLimit(so);
         int Int(MethodInfo m, uint v) => (int)m.Invoke(so, new object[] { v })!;
         object me = sounds[soundID]!;
         int bank = (int)slBankID!.GetValue(me)!;

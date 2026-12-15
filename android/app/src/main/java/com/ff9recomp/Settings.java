@@ -63,6 +63,8 @@ final class Settings {
         // GitHub #82: for players who don't want the cheats in the way
         new Option("speed_only", "Speed only (no cheats)", "No battles, Battle assist and 9999 damage aren't offered: the second screen's buttons and its Extras tab keep only Speed, and the touch pad's BOOST becomes a Speed button.", 0),
         new Option("bplus_revive", "Battle+ revives", "While Battle+ (the Battle Assistance booster) is on, a party member who falls gets up again with full HP and MP. Battles the story wants you to lose can't be lost that way: turn Battle+ off there.", 0),
+        // GitHub #109 (engine Core/BattleCamera.cs)
+        new Option("battle_camera", "Battle camera", "In battle the right stick turns the camera, L2 with the right stick up or down zooms, and R3 puts the game's own view back. While a spell or an attack's effect plays, the game's view returns by itself.", 1),
         new Option("boosters", "Boosters", "The game's own boosters: High Speed, Battle Assistance, No Encounters and more (in-game menu).", 1),
         new Option("turbo_dialog", "Fast dialog", "Holding confirm speeds text along.", 1),
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),

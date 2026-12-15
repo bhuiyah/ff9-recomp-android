@@ -13,7 +13,28 @@ public static class ImmortalTest {
     static readonly bool weak = Environment.GetEnvironmentVariable("FF9_TEST_IMMORTAL") == "2";
     const BindingFlags F = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
+    // FF9_TEST_EFFECT=n (tests): every enemy attack plays battle effect n (Memoria's SpecialEffect; 154 = LV5 Death)
+    static readonly string? effect = Environment.GetEnvironmentVariable("FF9_TEST_EFFECT");
+    static object? effectScene;
+
+    static void Effect() {
+        try {
+            var battleState = Type.GetType("FF9StateSystem, Assembly-CSharp")?.GetProperty("Battle", F)?.GetValue(null);
+            var battle = battleState?.GetType().GetField("FF9Battle", F)?.GetValue(battleState);
+            var scene = battle?.GetType().GetField("btl_scene", F)?.GetValue(battle);
+            if (scene == null || scene == effectScene || scene.GetType().GetField("atk", F)?.GetValue(scene) is not Array { Length: > 0 } atk || atk.GetValue(0) == null) return;
+            effectScene = scene;
+            foreach (var a in atk) {
+                var info = a!.GetType().GetField("Info", F)!.GetValue(a)!;
+                info.GetType().GetField("VfxIndex", F)!.SetValue(info, short.Parse(effect!));
+                a.GetType().GetField("Vfx2", F)!.SetValue(a, ushort.Parse(effect!));
+            }
+            Log.Info($"test effect: {atk.Length} enemy attacks play effect {effect}");
+        } catch (Exception e) { Log.Once("testeffect", "test effect: " + e); }
+    }
+
     public static void Tick() {
+        if (effect != null && Player.LastSceneLoaded == "BattleMap") Effect();
         if (!on || Player.LastSceneLoaded != "BattleMap") return;
         try {
             var ss = Type.GetType("FF9StateSystem, Assembly-CSharp");

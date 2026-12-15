@@ -1810,3 +1810,33 @@ The swirl stayed black. Three things, all needed:
   FF9_TEST_UNLOAD_ROUNDS=3 is the old repeated unload: FF9_TEST_FIELDS over 10 maps with the swirl leaves the same textures either way.
 - Seen on the way, older than this and not fixed: each field change leaves about two field models' 512x512 render textures
   ("98_0 (Instance)_RT"), ~2 MB, something still reaches them. Also left: SFX_Rush.CreateScreen's ReadPixels, ~45 ms before the swirl.
+
+## Sounds: the crash after unloaded effects, 64 voices (1.0.47, GitHub #108)
+- #108: with the Playstation Sounds mod the music goes silent for a moment in LV5 Death. Both logs of the report have
+  SoundLib.Update throwing KeyNotFoundException: SdLibAPIWithSoloud.SoundCtrl_Stop's log line looks up the sound's
+  data, which SoundEffectPlayer unloads (all of it, every 20 effects) while voices still use it. It stops each ended
+  voice in Update, so it threw every frame until a new voice was made, and the players after it were not updated.
+  Compat.SoloudStop does the same steps without the lookup. FF9_TEST_OLD_STOP=1 is the old way.
+- SoLoud mixes 16 voices at once and leaves out the quietest: past 16 the music went silent and came back when
+  voices ended. The limit is 64 now (FF9_TEST_VOICE_LIMIT).
+- Thor, test_load 1:1, FF9_TEST_MANY_SOUNDS=600:45:3 (45 different effects, 3 frames apart), FF9_TRACE_MIX=1: before,
+  1000+ exceptions and "music LEFT OUT"; after, none of either with 38 voices.
+- NOT reproduced: the mod itself (not downloaded here). LV5 Death (effect 154, FF9_TEST_EFFECT=154 makes every enemy
+  attack play it) has 5 voices with the game's own sounds, so neither cause is proven for that spell.
+
+## Temporary files; the cache that grew at every start (1.0.47, GitHub #109)
+- AssetBundle.CreateFromMemory wrote game/cache/bundle<len>_<GetHashCode>.bin: an array's hash code is another one at
+  each start, so 3.7 MB stayed behind each time (834 files, 2.6 GB on the Thor). Now mem<len>_<SHA-256>.bin, kept and
+  reused; the old ones are deleted at the first bundle of a start.
+- Game files > Storage > Temporary files: size, Clear, when the game closes (off), after an app update (on):
+  game/cache, the app's cache dir, mods/previews. No size limit as in FF7/FF8Recomp: mods are installed unpacked here,
+  there is no mod cache to grow. A gold dot beside Game files when an app update is out.
+
+## Battle camera (1.0.47, GitHub #109)
+- Core/BattleCamera.cs: right stick turns, L2 + right stick up/down zooms, R3 resets (Settings > Game > Battle camera).
+  It is applied in NCamera.View only. Scripts reading worldToCameraMatrix get the game's own: Memoria's smoothing
+  (SmoothFrameUpdater_Battle) puts back what it read on a later frame, and the turn added itself up to a black picture.
+- Battle effects are drawn at screen places worked out for the plugin's camera: while an action with an effect is
+  under way (runningActions[].sfxList) the turn eases away, and outside PHASE_NORMAL.
+- Tests: FF9_TRACE_BATTLECAM=1; PAD takes --ei rx / ry (-32767..32767) and lt (0..255). -memoria-battle takes the party
+  of the save in place: with the shared test save (level 99) battle 1 is over before anything can be pressed.

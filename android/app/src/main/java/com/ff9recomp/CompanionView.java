@@ -58,7 +58,7 @@ public class CompanionView extends View {
             { 0xFF2A2A40, 0xFFC8C8E0, 0xFF6A6A90 }, { 0xFF2A3A20, 0xFFC8E0A8, 0xFF7A9A5A } };
 
     // the deck's commands (Core/Companion.cs; Save and Load go through the app's save states)
-    private static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100;
+    static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100;
 
     private static final int TAB_AUTO = 0, TAB_ABIL = 1, TAB_MAP = 2, TAB_ITEMS = 3, TAB_KEYS = 4, TAB_EXTRA = 5;
     private static final String[] TAB_NAMES = { "Auto", "Abilities", "Map", "Items", "Key items", "Extras" };
@@ -97,10 +97,11 @@ public class CompanionView extends View {
         final RectF box = new RectF(); final int kind, arg;
         Hit(RectF r, int kind, int arg) { box.set(r); this.kind = kind; this.arg = arg; }
     }
-    private static final int H_CMD = 0, H_TAB = 1, H_HIDE = 2, H_BOOK = 3, H_PANELS = 4, H_MISS = 5;
+    static final int H_CMD = 0, H_TAB = 1, H_HIDE = 2, H_BOOK = 3, H_PANELS = 4, H_MISS = 5;
     /** Missable warnings (Missables.java): a gold strip on the Auto tab while the story is in a stretch
      *  with things that can't be done later; a tap opens its list. It opens by itself once per stretch. */
-    private boolean missOpen, missOn = true;
+    private boolean missOpen;
+    boolean missOn = true;
     private int missShownFor;   // the stretch opened by itself in this session
     private static final int SHOW_MISS = 100;
     private final List<Hit> hits = new ArrayList<>();
@@ -109,7 +110,7 @@ public class CompanionView extends View {
     private static final String[] DECK_ALL = { "Menu", "Save", "Load", "Speed", "Battles", "Battle+" };
     /** Settings > Game > Speed only (GitHub #82): no No battles, Battle assist or 9999 damage anywhere. */
     private static final String[] DECK_SPEED_ONLY = { "Menu", "Save", "Load", "Speed" };
-    private final boolean speedOnly;
+    final boolean speedOnly;
     private final String[] DECK;
     private final int[] DECK_CMD;
     private static final int[] DECK_CMD_ALL = { CMD_MENU, CMD_SAVE, CMD_LOAD, CMD_SPEED, CMD_BATTLES, CMD_BPLUS };
@@ -129,8 +130,9 @@ public class CompanionView extends View {
     private long flashUntil;
 
     // a list panel scrolls by dragging
-    private final RectF panelBox = new RectF();
-    private float scroll, contentH, downX, downY, downScroll;
+    final RectF panelBox = new RectF();
+    float scroll;
+    private float contentH, downX, downY, downScroll;
     private boolean dragging;
     private int scrolledTab = -1;
 
@@ -183,6 +185,7 @@ public class CompanionView extends View {
         // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
         battleUi = Settings.get(c, Settings.find("battle_ui"));
         bmOn = battleUi != 2;
+        if (Settings.get(c, Settings.find("second_style")) == 1) ds = new DsView(this);
         fullView = Settings.get(c, Settings.find("battle_full")) != 0;   // Settings > Screens > Always the full view
     }
     private boolean fullView, inBattle;
@@ -211,7 +214,7 @@ public class CompanionView extends View {
     private final HashMap<String, Bitmap> images = new HashMap<>();
     private final HashMap<String, Long> missing = new HashMap<>();
 
-    private Bitmap image(String name) {
+    Bitmap image(String name) {
         if (name == null || name.isEmpty()) return null;
         Bitmap b = images.get(name);
         if (b != null) return b;
@@ -229,7 +232,7 @@ public class CompanionView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        drawPanels(c);
+        if (ds != null && onHide == null && DsView.fits(getWidth(), getHeight())) drawDs(c); else drawPanels(c);
         if (slotPick != 0) {
             if (state.optInt("ready") == 1) drawSlotPick(c); else slotPick = 0;
         }
@@ -239,7 +242,7 @@ public class CompanionView extends View {
     // slots, each with its place and time, in a window over the panels; a tap outside closes it.
     private static final int H_SLOT = 10, H_SLOT_CLOSE = 11, H_WMAP = 12;
     private static final float WORLD_ZOOM = 3f;   // the close-up shows about a third of the world's width (the game's map picture is small)
-    private boolean worldClose;
+    boolean worldClose;
     private float wZoom = 1f, wCX = -1, wCY = -1;
     private int slotPick;            // 0, or CMD_SAVE / CMD_LOAD while the window is open
     private final String[] slotDesc = new String[SaveStates.SLOTS + 1];
@@ -291,6 +294,65 @@ public class CompanionView extends View {
             if (usable) hits.add(new Hit(b, H_SLOT, i));
         }
     }
+
+    // ---- the DS view (DsView), Settings > Screens > Second screen look: it draws; this view feeds it,
+    // takes its touches and sends the D-pad through its battle menu as through the panels'.
+    private DsView ds;
+    static final int H_DS = 20;
+
+    private void drawDs(Canvas c) {
+        c.drawColor(BG);
+        hits.clear();
+        if (state.optInt("ready") != 1) { panelBox.setEmpty(); return; }
+        String gs = GuideInstaller.status;
+        if (gs != null && System.currentTimeMillis() < GuideInstaller.statusUntil) { flash = gs; flashUntil = SystemClock.uptimeMillis() + 500; }
+        if (SystemClock.uptimeMillis() - guideCheckedAt > 5000) refreshGuide();
+        ds.draw(c, getWidth(), getHeight(), state);
+    }
+
+    Typeface typeface() { return sansBold; }
+    boolean typefaceReady() { return gameFont; }
+    boolean guideMissing() { return guideIntent == null && !GameActivity.hasGuide(); }
+    void hit(RectF r, int kind, int arg) { hits.add(new Hit(r, kind, arg)); }
+    boolean hot(int kind, int arg) { return pressed != null && pressed.kind == kind && pressed.arg == arg; }
+    void toggleWorld() {
+        worldClose = !worldClose;
+        prefs.edit().putBoolean("world_close", worldClose).apply();
+        invalidate();
+    }
+
+    /** A list of the DS view's in box, content tall: where it is scrolled to. The game's cursor (its row's top, or -1) is kept in view when it moves. */
+    float listScroll(RectF box, float content, float at, float row) {
+        panelBox.set(box);
+        if (at >= 0 && (int) at != bmLastCur) {
+            bmLastCur = (int) at;
+            if (at < scroll) scroll = at; else if (at + row > scroll + box.height()) scroll = at + row - box.height();
+        }
+        return scroll = Math.max(0, Math.min(Math.max(0, content - box.height()), scroll));
+    }
+
+    int beginNav(String g, JSONObject bm) {
+        navBuild = new Nav();
+        navBuild.g = g;
+        navBuild.all = "tgt".equals(g) && bm.optInt("ct", 0) != 0;
+        if (!g.equals(bmLastG)) { scroll = 0; bmLastG = g; bmLastCur = -2; }
+        return hits.size();
+    }
+    void navList(int cols, int count, int cur, int base) { navBuild.cols = cols; navBuild.count = count; navBuild.curIdx = cur; navBuild.base = base; }
+    void navAt(RectF r) { if (navBuild != null) navBuild.cur = r; }
+    void endNav(int from) {
+        for (int i = from; i < hits.size(); i++) {
+            Hit h = hits.get(i);
+            int grp = h.arg / 10000;
+            if (h.kind == H_BM && (grp == BM_CMD || grp == BM_ENEMY || grp == BM_PLAYER)) { navBuild.rects.add(new RectF(h.box)); navBuild.codes.add(h.arg); }
+        }
+        nav = navBuild;
+        navAt = SystemClock.uptimeMillis();
+        navBuild = null;
+    }
+
+    /** The enemy panel as the panels have it (Battle menu: Main screen only). */
+    void drawFoes(Canvas c, RectF in) { drawEnemies(c, in, 1.25f); }
 
     private void drawPanels(Canvas c) {
         int w = getWidth(), h = getHeight();
@@ -508,7 +570,7 @@ public class CompanionView extends View {
         drawFlashAndDim(c, panel, w, h, u);
     }
 
-    private void drawFlashAndDim(Canvas c, RectF panel, int w, int h, float u) {
+    void drawFlashAndDim(Canvas c, RectF panel, int w, int h, float u) {
         if (flash != null) {
             text.setTypeface(sansBold);
             text.setTextSize(30 * u);
@@ -529,11 +591,11 @@ public class CompanionView extends View {
     // menu the game shows, cmd / abil / item / tgt, "" while nobody's turn; who: whose turn; cur:
     // where the game's cursor is). A tap sends 10000 * group + index and the game's cursor goes
     // there and OK is pressed, so the buttons and touch can be mixed at any point.
-    private static final int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6, BM_ALL = 7;
-    private static final int H_BM = 6, H_FOE = 7, H_FOE_CLOSE = 8;
-    private boolean bmOn = true;
+    static final int BM_CMD = 1, BM_ABIL = 2, BM_ITEM = 3, BM_ENEMY = 4, BM_PLAYER = 5, BM_BACK = 6, BM_ALL = 7;
+    static final int H_BM = 6, H_FOE = 7, H_FOE_CLOSE = 8;
+    boolean bmOn = true;
     private int battleUi;
-    private int foeOpen = -1;           // an enemy's detail, open from its tile
+    int foeOpen = -1;           // an enemy's detail, open from its tile
     private int bmLastCur = -2;
     private String bmLastG = "";
     // the command colours (as FF7Recomp 2.0.20): attack blue, magic green, skills teal, summons purple,
@@ -564,7 +626,7 @@ public class CompanionView extends View {
     private boolean bmMore;
     private static final int H_MORE = 9;
 
-    private void battleMenuDrawn() {
+    void battleMenuDrawn() {
         if (battleUi != 0) return;
         GameActivity.battleMenuShown();   // the game hides its own battle windows while these come
         bmDrawnAt = SystemClock.uptimeMillis();
@@ -575,7 +637,7 @@ public class CompanionView extends View {
         return Color.HSVToColor(new float[] { (SystemClock.uptimeMillis() / 4f + phase * 360f) % 360f, 0.55f, 1f });
     }
 
-    private JSONObject member(int bi, long id) {
+    JSONObject member(int bi, long id) {
         JSONArray party = state.optJSONArray("party");
         if (party != null) for (int i = 0; i < party.length(); i++) {
             JSONObject m = party.optJSONObject(i);
@@ -584,7 +646,7 @@ public class CompanionView extends View {
         return null;
     }
 
-    private JSONObject enemyAt(int bi) {
+    JSONObject enemyAt(int bi) {
         JSONArray en = state.optJSONArray("enemies");
         if (en != null) for (int i = 0; i < en.length(); i++) { JSONObject e = en.optJSONObject(i); if (e != null && e.optInt("bi", -2) == bi) return e; }
         return null;
@@ -947,7 +1009,7 @@ public class CompanionView extends View {
 
     /** Rows (top first) of columns (left first) of the commands by their place in the game's
      *  window; null in a place the member has no command (or "None"). Null without places. */
-    private static List<List<JSONObject>> gameGrid(JSONArray cmds) {
+    static List<List<JSONObject>> gameGrid(JSONArray cmds) {
         List<Integer> xs = new ArrayList<>(), ys = new ArrayList<>();
         for (int i = 0; i < cmds.length(); i++) {
             JSONObject o = cmds.optJSONObject(i);
@@ -1153,7 +1215,7 @@ public class CompanionView extends View {
     }
 
     /** How a target takes the chosen spell's element: Weak ×2, Half, Immune or Absorbs (null: as usual). */
-    private static String elementOn(JSONObject foe, JSONArray el) {
+    static String elementOn(JSONObject foe, JSONArray el) {
         if (foe == null || el == null || el.length() == 0) return null;
         String[] keys = { "absorb", "immune", "half", "weak" }, says = { "Absorbs", "Immune", "Half", "Weak ×2" };
         for (int k = 0; k < keys.length; k++) {
@@ -1293,7 +1355,7 @@ public class CompanionView extends View {
         textRow(c, in, y, "EXP · Gil", String.format(Locale.US, "%,d · %,d", e.optLong("exp"), e.optLong("gilw")), TEXT, u);
     }
 
-    private boolean isOn(int cmd) {
+    boolean isOn(int cmd) {
         switch (cmd) {
             case CMD_SPEED: return state.optInt("speed") == 1;
             case CMD_BATTLES: return state.optInt("noenc") == 1;
@@ -1306,7 +1368,7 @@ public class CompanionView extends View {
     private int speedFactor() { return Settings.get(getContext(), Settings.find("speed")) + 2; }
 
     /** The speed the game runs at now ("1.5", "2", ...), from the engine's "speedx". */
-    private String speedText() {
+    String speedText() {
         String s = state.optString("speedx", "");
         return s.isEmpty() ? String.valueOf(speedFactor()) : s;
     }
@@ -1788,9 +1850,12 @@ public class CompanionView extends View {
     // ---- the area map (Core/AreaMap.cs): the field's walkable floor, its exits with where they
     // lead, chests, items and moogles, built on the device from the field the party is in; the
     // player's arrow, a trail, and the other people. Key names shared with FF7/FF8 Recomp and PSXRecomp.
-    private JSONObject area;
-    private int areaRev = -1, areaId = -1;
-    private final Path areaFloor = new Path(), areaEdge = new Path();
+    JSONObject area;
+    int areaId = -1;
+    String areaKey = "";          // the floor and the ways out: the DS view paints its chart again when it changes
+    private int areaRev = -1;
+    final Path areaFloor = new Path();
+    private final Path areaEdge = new Path();
     private float aMinX, aMaxX, aMinZ, aMaxZ, fMinX, fMaxX, fMinZ, fMaxZ, pX, pZ, pDeg, tPX, tPZ, tPDeg;
     private boolean havePlayer, framed;
     private long areaAt;
@@ -1815,6 +1880,10 @@ public class CompanionView extends View {
             int id = geo.optInt("id");
             area = geo;
             buildArea(geo, id != areaId);
+            JSONArray sh = geo.optJSONArray("s");
+            int hash = 7;
+            for (int i = 0; sh != null && i < sh.length(); i++) { JSONArray e = sh.optJSONArray(i); if (e != null && (e.optInt(0) == 0 || e.optInt(0) == 4)) hash = hash * 31 + e.toString().hashCode(); }
+            areaKey = id + ":" + hash;
             if (id != areaId) { areaId = id; areaAt = SystemClock.uptimeMillis(); trailN = 0; if (p != null) { pX = tPX; pZ = tPZ; pDeg = tPDeg; } }
         } catch (Exception e) { android.util.Log.w("FF9Companion", "area map", e); }
     }
@@ -2363,6 +2432,9 @@ public class CompanionView extends View {
             case H_HIDE:
                 partyHidden = !partyHidden;
                 prefs.edit().putBoolean("deck_party_hidden", partyHidden).apply();
+                return;
+            case H_DS:
+                ds.touch(h.arg);
                 return;
             case H_PANELS:
                 if (onHide != null) onHide.run();

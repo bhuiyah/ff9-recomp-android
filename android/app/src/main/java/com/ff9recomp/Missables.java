@@ -107,6 +107,34 @@ final class Missables {
             "Pasado el Mundo de Cristal no hay vuelta atrás: termina antes las misiones secundarias que quieras.");
     }
 
+    // the same things in a few words, for the DS view's line under the place's name (English, then Spanish)
+    private static final java.util.Map<Integer, String[][]> BRIEF = new java.util.HashMap<>();
+    private static String[] a(String... s) { return s; }
+    private static void brief(int from, String[] en, String[] es) { BRIEF.put(from, new String[][] { en, es }); }
+    static {
+        brief(1000, a("chests on board, on the roofs", "the sword fight's reward"), a("cofres a bordo y en los tejados", "la recompensa del duelo"));
+        brief(2020, a("the forest's chests"), a("los cofres del bosque"));
+        brief(3000, a("the Festival of the Hunt", "Vivi winning the Hunt"), a("el Festival de la Caza", "que Vivi gane la Caza"));
+        brief(3800, a("Stiltzkin's bundle, 333 Gil"), a("el lote de Stiltzkin, 333 guiles"));
+        brief(4650, a("Cleyra's chests and items", "Stiltzkin's bundle, 444 Gil", "Cleyra's people, led to safety"), a("cofres y objetos de Cleyra", "el lote de Stiltzkin, 444 guiles", "salvar a la gente de Cleyra"));
+        brief(5900, a("Stiltzkin's bundle, 555 Gil"), a("el lote de Stiltzkin, 555 guiles"));
+        brief(6300, a("Stiltzkin's bundle, 666 Gil"), a("el lote de Stiltzkin, 666 guiles"));
+        brief(7010, a("Stiltzkin's bundle, 777 Gil"), a("el lote de Stiltzkin, 777 guiles"));
+        brief(7550, a("the \"Hallucination\" event"), a("el evento \"Hallucination\""));
+        brief(9000, a("the \"Give Me My Money\" event"), a("el evento \"Give Me My Money\""));
+        brief(9605, a("Oeilvert's chests", "Stiltzkin's bundle, 888 Gil"), a("los cofres de Oeilvert", "el lote de Stiltzkin, 888 guiles"));
+        brief(9990, a("Mount Gulug's chests"), a("los cofres del Monte Gulug"));
+        brief(10830, a("chests in Terra and Bran Bal", "Stiltzkin's bundle, 2,222 Gil"), a("cofres de Terra y Bran Bal", "el lote de Stiltzkin, 2.222 guiles"));
+        brief(10930, a("Pandemonium's chests"), a("los cofres de Pandemónium"));
+        brief(11100, a("Stiltzkin's last bundle", "Excalibur II", "your side quests"), a("el último lote de Stiltzkin", "Excalibur II", "tus misiones secundarias"));
+    }
+
+    /** The things in a few words each, in the game's language. */
+    static String[] brief(Stretch s) {
+        String[][] t = BRIEF.get(s.from);
+        return t == null ? new String[0] : t[PanelText.es() ? 1 : 0];
+    }
+
     /** The heading in the game's language. */
     static String heading(Stretch s) {
         String[] t = PanelText.es() ? ES.get(s.from) : null;

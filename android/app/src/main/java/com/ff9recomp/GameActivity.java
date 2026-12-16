@@ -369,11 +369,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     /** The area map's geometry (Core/AreaMap.cs), or null. */
     static String companionMap() {
+        if (feedDir != null) return recorded("map.json");
         try { return nativeCompanionMap(); } catch (UnsatisfiedLinkError e) { return null; }
+    }
+
+    /** adb tests: the panels draw a recorded state (FF9_TEST_FEED's files) with no game running (LauncherActivity, test_panels). */
+    static volatile File feedDir;
+    private static String recorded(String name) {
+        try { return new String(java.nio.file.Files.readAllBytes(new File(feedDir, name).toPath()), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException e) { return null; }
     }
 
     /** The game's latest panel state (JSON) for CompanionView, or null. */
     static String companionState() {
+        if (feedDir != null) return recorded("state.json");
         try { return nativeCompanion(); } catch (UnsatisfiedLinkError e) { return null; }
     }
 
@@ -1131,6 +1140,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 boolean autoload = getIntent().getBooleanExtra("autoload", false)
                         || getSharedPreferences("launcher", MODE_PRIVATE).getInt("start", 0) == 1;
                 if (autoload && SaveStates.autosave(this).isFile()) Os.setenv("FF9_AUTOLOAD", "1", true);   // loaded from the title (engine Core/TestLoad.cs)
+                if (Settings.get(this, Settings.find("second_style")) == 1) Os.setenv("FF9_DS_VIEW", "1", true);   // the DS view's art (DsView)
+                else Os.unsetenv("FF9_DS_VIEW");
                 String testLoad = getIntent().getStringExtra("test_load");
                 if (testLoad != null && testLoad.matches("\\d+:\\d+")) Os.setenv("FF9_LOAD_FILE", "900:" + testLoad, true);
                 String testArgs = getIntent().getStringExtra("test_args");
@@ -1310,7 +1321,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // ---- the panels' deck and book (CompanionView), on the UI thread
     static boolean hasGuide() { GameActivity g = current; return g != null && g.guide != null; }
     static void toggleGuideFromPanel() { GameActivity g = current; if (g != null) g.toggleGuide(); }
-    static void commandFromPanel(int cmd) { try { nativeCommand(cmd); } catch (UnsatisfiedLinkError ignored) { } }
+    static void commandFromPanel(int cmd) { if (feedDir != null) Log.i(TAG, "panel command " + cmd); try { nativeCommand(cmd); } catch (UnsatisfiedLinkError ignored) { } }
     /** The second screen is drawing the touch battle menu (Settings > Screens > Battle menu: second
      *  screen only): the game hides its own battle windows until these stop for half a second. */
     static void battleMenuShown() { try { nativeBattleMenuShown(); } catch (UnsatisfiedLinkError ignored) { } }

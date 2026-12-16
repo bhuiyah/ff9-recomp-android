@@ -69,6 +69,13 @@ final class PanelText {
         es("Treasure hunter points", "Puntos de cazatesoros"); es("Chocographs", "Chocogramas");
         es("Cards (won / lost / draw)", "Cartas (ganadas / perdidas / empates)");
         es("time is up", "se acabó el tiempo");
+        // the DS view
+        es("Guide", "Guía"); es("COMMAND", "COMANDO"); es("Weak to", "Débil a"); es("Still to steal", "Por robar"); es("Back", "Atrás");
+        es("Don't miss:", "No te pierdas:"); es("Whole world", "Mundo entero"); es("Close up", "De cerca"); es("Airship", "Aeronave");
+        es("What are you looking for, kupo?", "¿Qué buscas, kupó?"); es("Touch the book for the guide.", "Toca el libro para ver la guía.");
+        es("Can be missed", "Se puede perder"); es("Records", "Récords"); es("Save state", "Guardar estado"); es("Load state", "Cargar estado");
+        es("Nothing can be missed right now, kupo.", "Ahora no hay nada que perder, kupó.");
+        es("The map isn't here yet, kupo.", "El mapa aún no está aquí, kupó.");
         es("Settings > Screens turns these off.", "Se desactivan en Settings > Screens.");
     }
 
@@ -85,6 +92,9 @@ final class PanelText {
     static String ap(int ap, int max) { return ap + " / " + max + (es() ? " PH" : " AP"); }
     static String hp(String v) { return v + (es() ? " PV" : " HP"); }
     static String left(String hms) { return es() ? "quedan " + hms : hms + " left"; }
+    static String equipment(String name) { return es() ? "Equipo de " + name : name + "'s equipment"; }
+    static String learning(int n) { return (es() ? "Aprendiendo  " : "Learning  ") + n; }
+    static String andMore(int n) { return es() ? "y " + n + " más" : "and " + n + " more"; }
     static String canMiss(int n) { return (es() ? "Se puede perder aquí: " : "Can be missed here: ") + n; }
     static String map(boolean chocobo, boolean airship) {
         return es() ? "▲ Tú" + (chocobo ? "   ● Chocobo" : "") + (airship ? "   ● Aeronave" : "")

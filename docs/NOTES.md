@@ -1875,3 +1875,19 @@ The swirl stayed black. Three things, all needed:
 - FF9_TEST_SCENE_SHOTS=n, FF9_TEST_MSG_SHOTS=n, FF9_TEST_FLASHES=1 (Core/SceneShots.cs): pictures of single frames.
 - Colour saturation: Crt.cs (FF9_SATURATION, percent), the last step of the pass, after the CRT styles; a pass of its
   own after a RetroArch preset (that combination not tested).
+
+## The DS view (1.0.51)
+- Settings > Screens > Second screen look (`second_style`, 0 Panels, 1 DS view): DsView.java draws, CompanionView feeds it, takes its
+  touches (Hit, H_DS for its own pages) and sends the D-pad through it (Nav). Only where the view is at least as wide as tall and
+  not Side by side; else the panels. Drawn on 1240 x 1080 units, scaled to fit.
+- FF9_DS_VIEW=1 (set by GameActivity) makes Core/Companion.cs save more of the game's art (DsArt) and send `row` (0 back), `gearI`,
+  `by` (which gear teaches it), `stealI` and `ui` (UIManager.State: with the game's menu open the party leaves the second screen).
+- The areas' chart (DsView.paint, on its own thread, once per area): the world map picture's blank paper and burnt edge, the floor as
+  land. A name the game cuts short ("By the Stee") is completed from the place's or the neighbours' names.
+- The world map picture now comes from a mod's own file when there is one (ModPicture: Moguri's painting); the asset loaded by its
+  resource name is the original.
+- A command that Trance changes is known from the member's command set too (TranceOnly), for a battle that opens in Trance.
+- Missables.brief: each thing in a few words, for the line under the place's name; keep it beside the long texts (English, Spanish).
+- Without the game: FF9_TEST_FEED=1 (files/env.txt) records files/feed (state.json, map-<field>.json, the UI atlases); then
+  `am start -n com.ff9recomp/.LauncherActivity --ez test_panels true` draws the panels on files/feed/state.json and map.json, also on
+  an x86 emulator with arm64 translation, where the game itself crashes at its start.

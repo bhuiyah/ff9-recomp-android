@@ -70,6 +70,8 @@ final class Settings {
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),
         new Option("analog_run", "Analog walk and run", "Walk or run by how far the stick is pushed.", 1),
         new Option("bottom_screen", "Second screen panels", "On two-screen devices: party HP/MP, ATB, enemies and gil on the second screen. Off leaves it to other apps.", 1),
+        new Option("second_style", "Second screen look", "Panels: everything at once, with tabs and a command deck. DS view: as if FF9 had come out on the DS, one big thing at a time drawn with the game's own art: the area on FF9's parchment chart, the battle's command window, the help moogle for everything else. On one screen (Side by side, portrait) the panels stay.", 0,
+                "Panels", "DS view"),
         new Option("bottom_buttons", "Second screen buttons", "The command deck under the panels, also where they are on the only screen: Menu, Save, Load, Speed, Battles, Battle+.", 1),
         new Option("panel_dim", "Dim the panels in cutscenes", "The second screen darkens while a scene plays and you have no control, and brightens when you have it again.", 1),
         new Option("battle_ui", "Battle menu", "Second screen only: in battle the second screen shows the game's battle menu with big buttons (the enemies, whose turn it is, the commands, spells, items and targets; a tap works it like the buttons do) and the game's own battle windows are hidden on the main screen while it shows. Both screens: the game's windows stay too. Main screen only: the game's own menu, as before.", 0,

@@ -154,6 +154,16 @@ public static class Companion {
     // each member's command per menu slot outside Trance: the slots Trance changes flash
     static readonly Dictionary<(int, int), string> baseCommand = new();
 
+    /// Does this member's command set have another command in this place while in Trance?
+    static bool TranceOnly(int who, int menu) {
+        try {
+            var unit = CallOn(Get(Get(typeof(FF9StateSystem), "Battle"), "FF9Battle"), "GetUnit", who);
+            if (Get(Get(unit, "Player"), "PresetId") is not object preset || Get(T("Memoria.Database.CharacterCommands"), "CommandSets") is not IDictionary sets || !sets.Contains(preset)) return false;
+            var m = Enum.ToObject(T("Memoria.Data.BattleCommandMenu")!, menu);
+            return CallOn(sets[preset], "Get", false, m)?.ToString() != CallOn(sets[preset], "Get", true, m)?.ToString();
+        } catch (Exception e) { Log.Once("tranceonly", "companion trance commands: " + e.Message); return false; }
+    }
+
     // Settings > Screens > Battle menu, second screen only: while the panels draw the touch menu
     // (CompanionView pings the host every frame it does) the game's own battle windows (the menu,
     // the party's HP window, the hand pointer) are made transparent: NGUI's panel alpha, so they
@@ -374,7 +384,8 @@ public static class Companion {
                     try { id = Call(T("BattleHUD"), "GetCommandFromCommandIndex", Enum.ToObject(T("Memoria.Data.BattleCommandMenu")!, menu), who)?.ToString() ?? ""; } catch { }
                     bool changed = false;
                     if (!trance) baseCommand[(who, menu)] = id;
-                    else changed = baseCommand.TryGetValue((who, menu), out var was) && was != id;
+                    else if (baseCommand.TryGetValue((who, menu), out var was)) changed = was != id;
+                    else changed = TranceOnly(who, menu);      // in Trance since the battle's start: its usual commands were never seen
                     if (!first) b.Append(',');
                     first = false;
                     // the button's own label, else the command's name in the game's text (mods' and Trance's included)
@@ -642,9 +653,32 @@ public static class Companion {
 
     static string Fl(float v) => v.ToString("0.####", CultureInfo.InvariantCulture);
 
+    /// A mod's own file for the map (Moguri's painted one) is copied as it is: the asset loaded by its
+    /// resource name is the game's original. True when there is one.
+    static bool ModPicture(string name, string outPath) {
+        try {
+            if (Get(T("AssetManager"), "FolderHighToLow") is not Array folders) return false;
+            foreach (var f in folders) {
+                string root = S(Get(f, "FolderPath"));
+                if (root.Length == 0) continue;
+                foreach (var dir in new[] { "FF9_Data/EmbeddedAsset/UI/Sprites/", "FF9_Data/EmbeddedAsset/ui/sprites/" }) {
+                    string src = System.IO.Path.Combine(root, dir + name + ".png");
+                    if (!System.IO.File.Exists(src)) continue;
+                    if (!System.IO.File.Exists(outPath) || new System.IO.FileInfo(outPath).Length != new System.IO.FileInfo(src).Length) {
+                        System.IO.Directory.CreateDirectory(mapDir!);
+                        System.IO.File.Copy(src, outPath, true);
+                        Log.Info($"world map {name}: {src}");
+                    }
+                    return true;
+                }
+            }
+        } catch (Exception e) { Log.Once("modmap" + name, $"world map {name} from a mod: {e.Message}"); }
+        return false;
+    }
+
     static void ExportMap(string name) {
         string outPath = System.IO.Path.Combine(mapDir!, name + ".png");
-        if (System.IO.File.Exists(outPath)) return;
+        if (ModPicture(name, outPath) || System.IO.File.Exists(outPath)) return;
         var am = T("AssetManager")!;
         var load = Array.Find(am.GetMethods(F), m => m.Name == "Load" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2)!
             .MakeGenericMethod(typeof(UnityEngine.Sprite));
@@ -676,6 +710,7 @@ public static class Companion {
 
     // a few per tick: an atlas is read back from the GPU once, then cut
     static void ExportQueued() {
+        if (spriteQueue.Count == 0) { if (atlasPixels.Count > 0) atlasPixels.Clear(); return; }   // the atlases' pixels: megabytes each
         for (int n = 0; n < 4 && spriteQueue.Count > 0; n++) {
             var (atlas, sprite) = spriteQueue.Dequeue();
             try { ExportSprite(atlas, sprite); }
@@ -784,6 +819,8 @@ public static class Companion {
                 names.Add(ItemName(it!));
             }
             b.Append(",\"gear\":"); Str(b, string.Join(" · ", names));
+            b.Append(",\"row\":").Append(L(Get(info, "row")));      // 1 front, 0 back
+            if (dsView) { b.Append(",\"gearI\":["); for (int i = 0; i < items.Count; i++) { if (i > 0) b.Append(','); Str(b, ItemIcon(items[i])); } b.Append(']'); }
             b.Append(",\"learn\":[");
             var abil = T("FF9.ff9abil");
             var data = Get(T("ff9item"), "_FF9Item_Data") as IDictionary;
@@ -804,6 +841,7 @@ public static class Companion {
                         b.Append(",\"ap\":").Append(L(Call(abil, "FF9Abil_GetAp", p, id)));
                         b.Append(",\"max\":").Append(L(Call(abil, "FF9Abil_GetMax", p, id)));
                         b.Append(",\"done\":").Append(Call(abil, "FF9Abil_IsMaster", p, id) is true ? 1 : 0);
+                        b.Append(",\"by\":").Append(items.IndexOf(it));     // which of the gear teaches it
                         b.Append(",\"sa\":").Append(active ? 0 : 1).Append('}');
                     }
                 }
@@ -811,6 +849,26 @@ public static class Companion {
             b.Append(']');
         } catch (Exception e) { Log.Once("companiongear", "companion gear: " + e.Message); }
         return gearJson[p] = b.ToString();
+    }
+
+    // ---- the DS view (DsView.java; Settings > Screens > Second screen look): more of the game's own art
+    static readonly bool dsView = Environment.GetEnvironmentVariable("FF9_DS_VIEW") == "1";
+    static bool dsAsked;
+
+    static string ItemIcon(object id) {
+        if (Get(T("ff9item"), "_FF9Item_Data") is not IDictionary data || !data.Contains(id)) return "";
+        return WantSprite("Icon", $"item{L(Get(data[id], "shape")):00}_{L(Get(data[id], "color")):00}");
+    }
+
+    static void DsArt() {
+        if (dsAsked || mapDir == null) return;
+        dsAsked = true;
+        foreach (var n in "cursor_hand_choice mbook_01 menu_bg ap_bar_bg ap_bar_complete ap_bar_complete_star ap_bar_frame ap_bar_progress battle_bar_bg battle_bar_trance world_map_mini_pointer_character".Split(' ')) WantSprite("General", n);
+        foreach (var n in "dialog_bg dialog_frame_info dialog_hilight".Split(' ')) WantSprite("Blue", n);
+        WantSprite("Gray", "dialog_frame_chat");
+        foreach (var n in "help_mog_dialog help_mog_hand_1 help_mog_hand_2 skill_stone_on ability_stone icon_world_map icon_new_exclamation icon_time icon_equip_1 virtual_map item22_06 item35_03".Split(' ')) WantSprite("Icon", n);
+        try { if (exported.Add("world_map_full_all")) ExportMap("world_map_full_all"); }   // its paper is the ground of the areas' charts
+        catch (Exception e) { Log.Once("dsmap", "ds view map: " + e.Message); }
     }
 
     static readonly string[] ElementNames = { "Fire", "Ice", "Thunder", "Earth", "Water", "Wind", "Holy", "Shadow" };
@@ -850,6 +908,12 @@ public static class Companion {
             Elements(b, "half", Get(u, "HalfElement"));
             var enemy = Get(u, "Enemy");
             ItemList(b, "steal", Get(enemy, "StealableItems"));
+            if (dsView && Get(enemy, "StealableItems") is IEnumerable st) {
+                b.Append(",\"stealI\":[");
+                bool f1 = true;
+                foreach (var it in st) { if (NoItem(it)) continue; if (!f1) b.Append(','); f1 = false; Str(b, ItemIcon(it!)); }
+                b.Append(']');
+            }
             ItemList(b, "drop", Get(enemy, "DroppableItems"));
             b.Append(",\"exp\":").Append(L(Get(enemy, "BonusExperience"))).Append(",\"gilw\":").Append(L(Get(enemy, "BonusGil")));
             // the statuses it is immune to (the game's names, its own custom ones left out)
@@ -1017,6 +1081,10 @@ public static class Companion {
         // FF9's classic grey window skin for the panels (GrayAtlas: its stone texture and silver frame)
         b.Append(",\"skinBg\":"); Str(b, WantSprite("Gray", "dialog_bg"));
         b.Append(",\"skinFrame\":"); Str(b, WantSprite("Gray", "dialog_frame_info"));
+        if (dsView) {
+            DsArt();
+            b.Append(",\"ui\":"); Str(b, Get(Get(typeof(PersistenSingleton<>).MakeGenericType(T("UIManager")!), "Instance"), "State")?.ToString() ?? "");
+        }
         if (!listedAtlases) {   // once: the UI atlases' sprite names in the log (for the panels' window skin)
             listedAtlases = true;
             foreach (var an in new[] { "Window", "General", "Gray", "Blue" }) {

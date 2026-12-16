@@ -407,6 +407,13 @@ public class LauncherActivity extends Activity {
             File d = Storage.sdRoot(this) != null ? Storage.sdRoot(this) : Storage.internalRoot(this);
             new Thread(() -> { String p = Storage.writeTest(d); Storage.noteWriteTest(this, d, p); android.util.Log.i("FF9Recomp", "write test " + d + ": " + (p == null ? "ok" : p)); }).start();
         }
+        if (i != null && i.getBooleanExtra("test_panels", false)) {   // adb tests: the panels alone, on the recorded state in files/feed
+            i.removeExtra("test_panels");
+            GameActivity.feedDir = new File(new GameInstall(this).files, "feed");
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            setContentView(new CompanionView(this));
+            return;
+        }
         if (i != null && i.getBooleanExtra("test_steam_sign_in", false)) {   // adb tests: the Steam sign-in dialog, even when signed in
             i.removeExtra("test_steam_sign_in");
             content.post(this::steamSignIn);
@@ -756,7 +763,7 @@ public class LauncherActivity extends Activity {
         { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "rotation_lock", "pip", "skip_intros", "saturation", "sharpen", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
         { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "bplus_revive", "turbo_dialog", "battle_camera" },
         { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
-        { "Screens", "bottom_screen", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
+        { "Screens", "bottom_screen", "second_style", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
         { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
     };
 

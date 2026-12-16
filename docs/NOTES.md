@@ -1863,3 +1863,15 @@ The swirl stayed black. Three things, all needed:
 - Thor: New Game, the Potion at the back of map 50 (the dot goes when it is taken), and maps 302, 801, 1863, 3053. FF9_TEST_MAP=1 logs it all.
 - Tents and inns (GitHub #110): in the game's scripts a moogle's tent gives half of the maximum HP and MP, an inn everything (SETHP 9999).
   FF9_TEST_HURT=1 with FF9_TEST_SCRIPT=7:12:200, FF9_TEST_FIELDS=1860:1500 (Alexandria's inn): 1 HP -> full for all twelve.
+
+## Scripts run in their execution order; the sky on black after a battle; Colour saturation (1.0.50, GitHub #112, #113)
+- Each MonoScript has an execution order (UIPanel 300, HonoBehaviorSystem 600, the tweens -95 to -91, 30-odd others).
+  Only Awake and Start followed it; Update and LateUpdate ran in creation order. UIPanel.LateUpdate built the menus'
+  meshes before HonoluluBattleMain.LateUpdate placed the battle numbers, so a new one was drawn where its pooled label
+  was last (or mid-screen) for a frame. Player.BuildPhases sorts now; AssetDB.Order has AddComponent's types.
+  FF9_TEST_NO_ORDER=1 is the old way. Menus, equip, status and field compared step by step: the same.
+- Back on the world map after a battle, part of the sky dome showed on the black for as long as the map had taken to
+  load: Core/LoopDelay.cs has why. To see it: FF9_TEST_LOOP_DELAY=1, the camera turned north-west before the battle.
+- FF9_TEST_SCENE_SHOTS=n, FF9_TEST_MSG_SHOTS=n, FF9_TEST_FLASHES=1 (Core/SceneShots.cs): pictures of single frames.
+- Colour saturation: Crt.cs (FF9_SATURATION, percent), the last step of the pass, after the CRT styles; a pass of its
+  own after a RetroArch preset (that combination not tested).

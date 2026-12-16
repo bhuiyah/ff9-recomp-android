@@ -95,6 +95,9 @@ final class Settings {
         // GitHub #94, as FF7Recomp's #132 (engine Gfx/Crt.cs)
         new Option("sharpen", "Sharpen", "Makes small details crisper, with hardly any work for the device; it helps most with Resolution below Full. The CRT filter's TV, Sharp monitor and Soft TV styles and RetroArch shaders don't use it.", 0,
                 "Off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"),
+        // GitHub #113 (engine Gfx/Crt.cs)
+        new Option("saturation", "Colour saturation", "How strong the game's colours are: over 100% for a more vivid picture, for screens that look pale; under it for a softer one. It costs the device very little. The panels keep their own colours.", 2,
+                "50%", "75%", "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%", "190%", "200%"),
         // GitHub #92: OnGUI mods are laid out for a PC screen (engine Gfx/Imgui.cs, Zoom)
         new Option("mod_overlay", "Mod overlay size", "Mods that draw their own windows and buttons over the game (a multiplayer mod's): larger ones are easier to tap on a phone.", 0,
                 "100%", "125%", "150%", "175%", "200%", "250%"),
@@ -122,6 +125,12 @@ final class Settings {
     /** Upload on the title screen's Cloud Data menu goes to Steam at once, while the game runs (GitHub issue 21). */
     static final String CLOUD_UPLOAD_NOW = "cloud_upload_now";
     static boolean cloudUploadNow(Context c) { return prefs(c).getBoolean(CLOUD_UPLOAD_NOW, true); }
+
+    /** Colour saturation in percent (GitHub #113). */
+    static int saturation(Context c) {
+        Option o = find("saturation");
+        return Integer.parseInt(o.choices[get(c, o)].replace("%", ""));
+    }
 
     static int get(Context c, Option o) {
         SharedPreferences p = prefs(c);

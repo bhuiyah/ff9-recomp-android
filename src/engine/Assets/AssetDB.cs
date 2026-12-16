@@ -53,6 +53,7 @@ public static class AssetDB {
                 for (int i = 0; i < nl; i++) Layers.Add(r.String());
             }
         }
+        ReadOrders();
         Log.Info($"build: {SceneNames.Length} scenes, {Tags.Count} tags, {Layers.Count} layers");
     }
 
@@ -174,6 +175,29 @@ public static class AssetDB {
         }
         return m;
     }
+
+    // Unity's script execution order: each MonoScript of the build carries its own. The scripts of a scene's
+    // objects are read through Script(); a behaviour added by AddComponent has only its type (Order).
+    static readonly Dictionary<string, int> orders = new();
+
+    static void ReadOrders() {
+        foreach (string name in new[] { "mainData", "sharedassets0.assets", "resources.assets" }) {
+            if (!System.IO.File.Exists(Path.Combine(DataDir, name)) || File(name) is not { } f) continue;
+            foreach (var o in f.ObjectList) {
+                if (o.ClassId != ClassIds.MonoScript) continue;
+                var r = f.Reader(o);
+                r.String();
+                int order = r.I32();
+                if (order == 0) continue;
+                r.Skip(16);
+                string cls = r.String(), ns = r.String();
+                orders[ns.Length > 0 ? ns + "." + cls : cls] = order;
+            }
+        }
+        Log.Info($"script execution order: {orders.Count} scripts have one");
+    }
+
+    public static int Order(Type t) => orders.GetValueOrDefault(t.FullName ?? "");
 
     // ---- MonoScript -> System.Type ----
     static readonly Dictionary<(SerializedFile, long), (Type? type, int order)> scripts = new();

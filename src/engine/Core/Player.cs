@@ -15,7 +15,9 @@ public static class Clock {
     public static float Now;                // scaled game time (Time.time)
     public static float Unscaled;           // Time.unscaledTime
     public static float Delta = 1 / 60f, UnscaledDelta = 1 / 60f, SmoothDelta = 1 / 60f;
-    public static float TimeScale = 1, FixedDelta = 0.02f, MaxDelta = 1 / 3f, FixedTime;
+    // FF9_TEST_MAX_DELTA=seconds (tests): a fast device's loading then counts as a slow one's (LoopDelay)
+    public static float TimeScale = 1, FixedDelta = 0.02f, FixedTime,
+        MaxDelta = float.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_MAX_DELTA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float md) ? md : 1 / 3f;
     /// The Speed button's 1.5x (Core/Companion.cs): on top of the game's own Time.timeScale, which
     /// QuitUI and Tetra Master set for their pauses.
     public static float SpeedMul = 1;
@@ -111,6 +113,7 @@ public static class Player {
             long r0 = Stopwatch.GetTimestamp();
             Gfx.Pipeline.RenderFrame();
             Prof.Render += Stopwatch.GetTimestamp() - r0;
+            SceneShots.Drawn();
             if (shotFrames.Contains(Clock.Frame)) Gfx.Device.Screenshot(System.IO.Path.Combine(shotDir, $"frame{Clock.Frame:D5}.png"));
         };
         // WaitForEndOfFrame's coroutines run between the two, as in Unity: the frame is drawn but
@@ -177,6 +180,7 @@ public static class Player {
     static void Frame() {
         Native.FaultHandlers.Tick();
         Clock.Tick();
+        LoopDelay.Tick();
         long ps = Prof.On ? Stopwatch.GetTimestamp() : 0;
         PollInput?.Invoke();
         Prof.Part(0, ref ps);
@@ -273,10 +277,15 @@ public static class Player {
     // New arrays when a behaviour comes or goes, so a walk under way isn't disturbed.
     static NMonoBehaviour[] withFixed = Array.Empty<NMonoBehaviour>(), withGui = withFixed;
     static int listVersion, builtVersion = -1;
+    // FF9_TEST_NO_ORDER=1 (tests): Update and LateUpdate in the order of creation, as before 1.0.50
+    static readonly bool noOrder = Environment.GetEnvironmentVariable("FF9_TEST_NO_ORDER") != null;
     static void BuildPhases() {
         if (builtVersion == listVersion) return;
         builtVersion = listVersion;
-        var l = Behaviours;
+        // in the scripts' execution order, as Unity calls them, and as created within one order. UIPanel (300) builds
+        // the menus' meshes in LateUpdate: called as created, before HonoluluBattleMain's, it drew the battle's
+        // numbers where they were a frame ago, and a new one in the middle of the screen first (GitHub #112).
+        var l = noOrder ? Behaviours : Behaviours.OrderBy(b => b.ExecutionOrder).ToList();
         Phase.Update = new Phase(l.Where(b => b.Methods.Update != null).ToArray(), false);
         Phase.Late = new Phase(l.Where(b => b.Methods.LateUpdate != null).ToArray(), true);
         withFixed = l.Where(b => b.Methods.FixedUpdate != null).ToArray();
@@ -366,6 +375,7 @@ public static class Player {
     /// Registers a newly created MonoBehaviour (scene load, AddComponent, Instantiate).
     public static void AddBehaviour(NMonoBehaviour b) {
         b.Methods = ScriptMethods.For(b.Managed!.GetType());
+        if (b.ExecutionOrder == 0) b.ExecutionOrder = Assets.AssetDB.Order(b.Managed.GetType());   // AddComponent's
         listVersion++;
         behaviours.Add(b);   // new, so never in `forgotten`: no compaction needed
     }
@@ -418,6 +428,7 @@ public static class Player {
         if (!additive) ActiveScene = scene;
         var created = Assets.SceneLoader.Load(index, scene);
         Clock.LevelLoadTime = Clock.Now;
+        LoopDelay.Loaded = true;
         if (scene.Name is not ("Loading" or "SwirlScene")) LastSceneLoaded = scene.Name;   // the last real scene, not the in-between ones
         Log.Info($"scene {index} '{scene.Name}': {created.Count} behaviours, {sw.ElapsedMilliseconds} ms");
         foreach (var b in created.OrderBy(b => b.ExecutionOrder)) Awaken(b);

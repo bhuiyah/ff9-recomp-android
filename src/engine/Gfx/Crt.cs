@@ -10,6 +10,8 @@
 // the battle swirl's screen capture (SFX_Rush.CreateScreen) gets the frame without the lines.
 // FF9_SHARPEN = 0 to 10 (Settings > Display > Sharpen, GitHub #94, as FF7Recomp's #132): contrast-adaptive
 // sharpening in the same pass, with the filter off or Classic; the other styles and a preset don't use it.
+// FF9_SATURATION = percent (Settings > Display > Colour saturation, GitHub #113): the last step, over every style; after
+// a RetroArch preset it is a pass of its own.
 // A RetroArch preset (FF9_SLANG, src/host/slang.c through librashader) takes the place of the
 // filter over the picture; if it fails, the filter's own style draws instead (when one is on).
 using System;
@@ -22,6 +24,7 @@ public static unsafe class Crt {
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern int ff9_slang_frame(int x, int y, int w, int h);
 
     static readonly int style, curve, vignette, sharpen;
+    static readonly float saturation = 1;
     public static readonly bool On;
     static bool slang;
 
@@ -33,7 +36,9 @@ public static unsafe class Crt {
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FF9_SLANG")))
             try { slang = ff9_slang_init() != 0; } catch (Exception e) { Log.Warn("RetroArch shader: " + e.Message); }
         sharpen = int.TryParse(Environment.GetEnvironmentVariable("FF9_SHARPEN"), out int sh) ? Math.Max(0, Math.Min(10, sh)) : 0;
-        On = style > 0 || slang || sharpen > 0;
+        if (int.TryParse(Environment.GetEnvironmentVariable("FF9_SATURATION"), out int sat)) saturation = Math.Max(0, Math.Min(300, sat)) / 100f;
+        On = style > 0 || slang || sharpen > 0 || saturation != 1;
+        if (saturation != 1) Log.Info($"colour saturation: {saturation * 100:0}%");
         if (sharpen > 0) Log.Info($"sharpen: {sharpen * 10}%");
         if (style > 0) Log.Info($"CRT filter: style {style}, curvature {curve}, vignette {vignette}");
         if (slang) Log.Info("CRT filter: a RetroArch shader preset draws the picture");
@@ -48,7 +53,7 @@ public static unsafe class Crt {
 
     static uint prog, tex, fbo, vao;
     static int texW, texH;
-    static int locTex, locParams, locRect, locScreen;
+    static int locTex, locParams, locRect, locScreen, locColour;
     static bool failed;
 
     /// Copies the screen and draws it back through the CRT shader. Leaves GL as the renderer
@@ -58,6 +63,7 @@ public static unsafe class Crt {
         pending = false;
         int w = Device.Width, h = Device.Height;
         if (w <= 0 || h <= 0) return;
+        bool colourOnly = false;        // the preset has drawn the picture: only the colours are left
         if (slang) {
             // the picture's rect, whole pixels on the screen
             int x0 = Math.Max(0, (int)Math.Round(picture.x)), y0 = Math.Max(0, (int)Math.Round(picture.y));
@@ -69,10 +75,11 @@ public static unsafe class Crt {
             bool drawn = ff9_slang_frame(x0, y0, x1 - x0, y1 - y0) != 0;
             GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
             Pipeline.ResetState();
-            if (drawn) return;
-            slang = false;      // failed: the reason is in slang/status.txt; the filter's own style from now on
+            if (drawn && saturation == 1) return;
+            if (drawn) colourOnly = true;
+            else slang = false;      // failed: the reason is in slang/status.txt; the filter's own style from now on
         }
-        if ((style == 0 && sharpen == 0) || failed) return;
+        if ((style == 0 && sharpen == 0 && saturation == 1) || failed) return;
         if (prog == 0 && !Build()) { failed = true; return; }
         if (tex == 0 || texW != w || texH != h) {
             if (tex == 0) tex = GL.GenTexture();
@@ -100,14 +107,14 @@ public static unsafe class Crt {
         GL.glBindFramebuffer(GL.DRAW_FRAMEBUFFER, fbo);
         GL.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.COLOR_BUFFER_BIT, GL.NEAREST);
         GL.glBindFramebuffer(GL.FRAMEBUFFER, 0);
-        Draw(w, h);
+        Draw(w, h, colourOnly);
         GL.glBindTexture(GL.TEXTURE_2D, 0);
         GL.glBindVertexArray(0);
         GL.glBindFramebuffer(GL.FRAMEBUFFER, RenderTargets.CurrentFbo);
         Pipeline.ResetState();
     }
 
-    static void Draw(int w, int h) {
+    static void Draw(int w, int h, bool colourOnly) {
         GL.glViewport(0, 0, w, h);
         GL.glDisable(GL.BLEND);
         GL.glDisable(GL.DEPTH_TEST);
@@ -121,7 +128,10 @@ public static unsafe class Crt {
         var r = picture.width >= 1 && picture.height >= 1 ? picture : new Rect(0, 0, w, h);
         float* v = stackalloc float[4];
         v[0] = style; v[1] = curve; v[2] = vignette; v[3] = sharpen / 10f;
+        if (colourOnly) v[0] = v[1] = v[2] = v[3] = 0;
         GL.glUniform4fv(locParams, 1, v);
+        v[0] = saturation; v[1] = v[2] = v[3] = 0;
+        GL.glUniform4fv(locColour, 1, v);
         v[0] = r.x; v[1] = r.y; v[2] = r.width; v[3] = r.height;
         GL.glUniform4fv(locRect, 1, v);
         v[0] = w; v[1] = h; v[2] = 1f / w; v[3] = 1f / h;
@@ -144,6 +154,7 @@ public static unsafe class Crt {
         prog = p;
         locTex = GL.UniformLocation(p, "u_tex");
         locParams = GL.UniformLocation(p, "u_params");
+        locColour = GL.UniformLocation(p, "u_colour");
         locRect = GL.UniformLocation(p, "u_rect");
         locScreen = GL.UniformLocation(p, "u_screen");
         vao = GL.GenVertexArray();      // no attributes: the triangle comes from gl_VertexID
@@ -168,6 +179,7 @@ uniform sampler2D u_tex;
 uniform vec4 u_params;
 uniform vec4 u_rect;
 uniform vec4 u_screen;
+uniform vec4 u_colour;      // x: saturation, 1 as it is
 out vec4 o_color;
 
 // a point of the picture (0-1 over u_rect) in the screen's texture
@@ -255,6 +267,21 @@ vec3 sharpened(vec2 uv, vec3 c, float amount) {
     return clamp((c + (n + s + w + e) * k) / (vec3(1.0) + 4.0 * k), 0.0, 1.0);
 }
 
+// away from (or towards) its own grey; a colour goes no further than the screen can show it, so
+// bright ones keep their hue and their shading instead of running into each other
+vec3 coloured(vec3 c) {
+    float s = u_colour.x;
+    if (s == 1.0) return c;
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 d = c - vec3(l);
+    if (s > 1.0) {
+        float up = max(d.r, max(d.g, d.b)), down = -min(d.r, min(d.g, d.b));
+        float most = min((1.0 - l) / max(up, 0.0001), l / max(down, 0.0001));
+        s = min(s, max(most, 1.0));
+    }
+    return clamp(vec3(l) + d * s, 0.0, 1.0);
+}
+
 void main() {
     vec2 frag = gl_FragCoord.xy;
     vec4 color = texture(u_tex, frag * u_screen.zw);
@@ -271,14 +298,14 @@ void main() {
             color = offScreen(cpos) ? vec4(0.0, 0.0, 0.0, 1.0) : texture(u_tex, picTex(cpos));
         }
         if (u_params.w > 0.0 && !offScreen(cpos)) color.rgb = sharpened(picTex(cpos), color.rgb, u_params.w);
-        if (style < 0.5) { o_color = vec4(color.rgb, 1.0); return; }
+        if (style < 0.5) { o_color = vec4(coloured(color.rgb), 1.0); return; }
         float scan = 0.5 + 0.5 * cos(6.2831853 * cpos.y * 240.0);
         float grille = mod(floor(frag.x), 3.0) < 0.5 ? 1.0 : 0.92;
         vec2 d = cpos - vec2(0.5);
         float keep = (0.76 + 0.24 * scan) * grille * (vig > 0.5 ? 1.0 - 0.3 * min(dot(d, d), 0.5) : 1.0);
         color.rgb *= clamp(keep, 0.0, 1.0);
     }
-    o_color = vec4(color.rgb, 1.0);
+    o_color = vec4(coloured(color.rgb), 1.0);
 }
 ";
 }

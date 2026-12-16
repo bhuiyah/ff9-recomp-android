@@ -1101,6 +1101,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // Settings > Display > CRT filter: its style and switches (engine Gfx/Crt.cs; GitHub #74)
                 Os.setenv("FF9_CRT", Settings.crtEnv(getSharedPreferences("launcher", MODE_PRIVATE)), true);
                 Os.setenv("FF9_SHARPEN", String.valueOf(Settings.get(this, Settings.find("sharpen"))), true);   // GitHub #94
+                Os.setenv("FF9_SATURATION", String.valueOf(Settings.saturation(this)), true);   // GitHub #113
                 Os.setenv("FF9_BATTLE_CAMERA", Settings.get(this, Settings.find("battle_camera")) != 0 ? "1" : "0", true);   // Core/BattleCamera.cs
                 Os.setenv("FF9_BPLUS_REVIVE", Settings.get(this, Settings.find("bplus_revive")) != 0 ? "1" : "0", true);   // Core/BattlePlus.cs
                 {   // Settings > RetroArch shaders: the preset and its changed parameters (src/host/slang.c)

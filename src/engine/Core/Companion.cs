@@ -605,7 +605,9 @@ public static class Companion {
         if (slow) nextSlow = Clock.Unscaled + 1f;
         try {
             pt = Prof.T0();
-            ff9_companion_set(Build(slow));
+            string feed = Build(slow);
+            ff9_companion_set(feed);
+            if (FeedDump.On && slow) { FeedDump.Write("state.json", feed); FeedDump.Atlases(); }
             Prof.Call(13, pt);
         } catch (Exception e) {
             if (!failedOnce) { failedOnce = true; Log.Warn("companion: " + e); }

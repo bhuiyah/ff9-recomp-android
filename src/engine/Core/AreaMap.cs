@@ -92,6 +92,7 @@ public static class AreaMap {
         b.Append("]}");
         string json = b.ToString();
         if (log) Log.Info($"area map {fld} rev {rev}: {json.Length} bytes, {things}");
+        FeedDump.Write($"map-{fld}.json", json);
         try { ff9_companion_map_set(json); } catch (Exception e) { Log.Once("areamapset", "area map: " + e.Message); }
     }
 

@@ -223,7 +223,21 @@ public static class TestLoad {
     static long scriptSince = -1;
     static bool scriptDone;
 
+    // FF9_TEST_HURT=1: everyone's HP and MP are 1 just before that, then logged (does an inn's script heal? GitHub #110)
+    static readonly bool hurt = Environment.GetEnvironmentVariable("FF9_TEST_HURT") != null;
+    static void LogHealth(bool set) {
+        var b = new System.Text.StringBuilder(set ? "test hurt:" : "test health:");
+        if (Companion.Get(Companion.Get(typeof(FF9StateSystem).GetMethod("get_Common", F)?.Invoke(null, null), "FF9"), "PlayerList") is System.Collections.IEnumerable all)
+            foreach (var q in all) {
+                object? cur = Companion.Get(q, "cur"), max = Companion.Get(q, "max");
+                if (set && cur != null) foreach (var n in new[] { "hp", "mp" }) { var f = cur.GetType().GetField(n, F)!; f.SetValue(cur, Convert.ChangeType(1, f.FieldType)); }
+                b.Append($" {Companion.Get(q, "Index")} {Companion.Get(cur, "hp")}/{Companion.Get(max, "hp")} {Companion.Get(cur, "mp")}/{Companion.Get(max, "mp")},");
+            }
+        Log.Info(b.ToString());
+    }
+
     static void TestScript() {
+        if (hurt && scriptDone && Clock.Frame % 120 == 0) LogHealth(false);
         if (scriptSpec == null || scriptDone || fieldsDone == 0 && fieldsSpec != null) return;
         if (Player.LastSceneLoaded != "FieldMap") { scriptSince = -1; return; }
         if (scriptSince < 0) { scriptSince = Clock.Frame; return; }
@@ -231,6 +245,7 @@ public static class TestLoad {
         if (Clock.Frame - scriptSince < (p.Length > 2 ? int.Parse(p[2]) : 300)) return;
         scriptDone = true;
         try {
+            if (hurt) LogHealth(true);
             object ee = Inst("PersistenSingleton`1", "EventEngine")!;
             var obj = ee.GetType().GetMethod("FindObjByUID", F)!.Invoke(ee, new object[] { int.Parse(p[0]) });
             var request = ee.GetType().GetMethods(F).First(m => m.Name == "Request" && m.GetParameters().Length == 4);

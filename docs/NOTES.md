@@ -1852,3 +1852,14 @@ The swirl stayed black. Three things, all needed:
 - The vertices are changed, not the matrix: SFX_*.txt multiply x and y by the vertex's own z.
 - Thor: battle 336 and 1 with -memoria-party 0,3,2,1, FF9_TEST_IMMORTAL=1, the turn at 54, 76 and 119 degrees; Fire
   (-memoria-party 1: DOWN, A, A, A) still brings the game's view back. FF9_TEST_EFFECT did not change the Ogre's attacks.
+
+## Hidden finds on the area map (1.0.49, GitHub #111)
+- What has no model was missing from the Map tab. AreaMap.Code now reads it from the field's script (so mods' scripts count too).
+  All 204 hidden finds are one macro, a code entry looping over the player's distance to a place: "set G6[220] = x, G6[222] = z,
+  G5[226] = G1[taken bit], G6[224] = item". 74 more have the item 29999: nothing there, only a line of text.
+- Chests, people and regions that give something set their own bit, G1[7168..7807] of gEventGlobal, to 1: taken finds go, opened chests
+  are an outline. FICON (0x68) is the bubble: 0 is ?, 1 is !. Regions with one and no exit, and loops with a place, are small dots;
+  those within 350 units are one (the Cargo Room's table has four regions).
+- Thor: New Game, the Potion at the back of map 50 (the dot goes when it is taken), and maps 302, 801, 1863, 3053. FF9_TEST_MAP=1 logs it all.
+- Tents and inns (GitHub #110): in the game's scripts a moogle's tent gives half of the maximum HP and MP, an inn everything (SETHP 9999).
+  FF9_TEST_HURT=1 with FF9_TEST_SCRIPT=7:12:200, FF9_TEST_FIELDS=1860:1500 (Alexandria's inn): 1 HP -> full for all twelve.

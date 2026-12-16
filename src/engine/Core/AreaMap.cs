@@ -3,13 +3,15 @@
 //   geometry (only when "rev" changes, ff9_companion_map_set):
 //     {rev, id, name, s:[[kind, corner, v..., label?]...]}
 //     kind 0 floor (x,z pairs: the walkmesh's triangles), 4 exit (x,z,w,d box, label = where it leads),
-//     5 item lying in the field (x,z,0,0), 6 treasure chest, 7 save point (a moogle): marks only, unnamed
+//     5 item lying in the field (x,z,0,0), 6 treasure chest (w = 1: opened), 7 save point (a moogle),
+//     8 a hidden find not taken yet, 9 something else that shows ! or ?: marks only, unnamed
 //   live, in the panels' state every 0.1 s: "map":{rev, id, p:[x,z,deg], a:[[x,z]...]}
 //     deg: facing, 0 = +z, clockwise; a: the other people in the field
 // The map is turned so that up is where the field's camera looks (its matrix's third row): up on the
 // map is up on the screen. Field units (the walkmesh's: BGI vertices + floor origin + BGI origin, the actors' pos[0], pos[2]).
 // The exits are the script's regions (QUAD objects) whose code jumps to another field (MAPJUMP);
-// items are objects whose code adds one (ITEMADD); chests and moogles by their model's name.
+// items are objects whose code adds one (ITEMADD); chests and moogles by their model's name. What has
+// no model (hidden finds, things to look at: GitHub #111) is read from the script too, see Code.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -151,23 +153,62 @@ public static class AreaMap {
         return kindOfModel[m] = k;
     }
 
-    static readonly Dictionary<byte[], (int jump, int item)> code = new(ReferenceEqualityComparer.Instance);
+    sealed class What {
+        public int jump = -1, item = -1;    // the field it jumps to, the item it gives
+        public bool icon, at, find;         // shows ! or ? (FICON), has a place of its own, is a hidden find
+        public int x, z;                    // that place, field units
+        public readonly List<int> taken = new();   // the treasure bits of gEventGlobal it sets
+    }
+    static readonly Dictionary<byte[], What> code = new(ReferenceEqualityComparer.Instance);
+
+    // bytes at a place in a script; -1 is any byte
+    static bool Is(byte[] c, int i, params int[] p) {
+        if (i < 0 || i + p.Length > c.Length) return false;
+        for (int k = 0; k < p.Length; k++) if (p[k] >= 0 && c[i + k] != p[k]) return false;
+        return true;
+    }
+    static int S16(byte[] c, int i) => (short)(c[i] | c[i + 1] << 8);
+
     // what an object's piece of the script does: the field it jumps to (MAPJUMP 0x2B, a constant
-    // field number), the item it gives (ITEMADD 0x48, a constant item and count)
-    static (int jump, int item) Code(byte[] c) {
+    // field number), the item it gives (ITEMADD 0x48, a constant item and count), the bubble over the
+    // player's head (FICON 0x68: 0 is ?, 1 is !). The bits 7168 to 7807 of gEventGlobal are the treasures
+    // taken: "set G1[bit] = 1" in an object that gives something names its own.
+    // A find with no region is a loop that measures how far the player (object 250) is from a constant
+    // place. All 204 hidden ones are one macro: place x, place z, taken, item (29999: there is nothing).
+    static What Code(byte[] c) {
         if (code.TryGetValue(c, out var r)) return r;
-        int jump = -1, item = -1;
-        for (int i = 0; i + 4 < c.Length; i++) {
-            if (c[i] == 0x2B && c[i + 1] == 0 && jump < 0) {
+        r = new What();
+        bool gives = false, px = false, pz = false;
+        for (int i = 0; i + 2 < c.Length; i++) {
+            if (Is(c, i, 0x2B, 0, -1, -1) && r.jump < 0) {
                 int f = c[i + 2] | c[i + 3] << 8;
-                if (f > 0 && f < 4000 && f != 70) jump = f;
-            } else if (c[i] == 0x48 && c[i + 1] == 0 && item < 0 && i + 4 < c.Length) {
+                if (f > 0 && f < 4000 && f != 70) r.jump = f;
+            } else if (Is(c, i, 0x48, 0, -1, -1, -1)) {
                 int it = c[i + 2] | c[i + 3] << 8, cnt = c[i + 4];
-                if (it < 512 && cnt is > 0 and < 100) item = it;
+                if (it < 1024 && cnt is > 0 and < 100) { gives = true; if (r.item < 0 && it < 512) r.item = it; }
+            } else if (c[i] == 0x68 && c[i + 1] == 0 && c[i + 2] < 2) r.icon = true;
+            else if (Is(c, i, 0x05, 0xE4, -1, -1, 0x7D, 1, 0, 0x2C, 0x7F)) {
+                int bit = c[i + 2] | c[i + 3] << 8;
+                if (bit is >= 7168 and < 7808 && !r.taken.Contains(bit)) r.taken.Add(bit);
+            } else if (!px && Is(c, i, 0x78, 250, 0, 0x7D, -1, -1, 0x15)) { px = true; if (!r.find) r.x = S16(c, i + 4); }
+            else if (!pz && Is(c, i, 0x78, 250, 2, 0x7D, -1, -1, 0x15)) { pz = true; if (!r.find) r.z = S16(c, i + 4); }
+            else if (!r.find && Is(c, i, 0x05, 0xD8, 0xDC, 0x7D, -1, -1, 0x2C, 0x7F, 0x05, 0xD8, 0xDE, 0x7D, -1, -1, 0x2C, 0x7F, 0x05, 0xD4, 0xE2, 0xE4, -1, -1, 0x2C, 0x7F, 0x05, 0xD8, 0xE0, 0x7D)) {
+                r.find = r.at = true; r.x = S16(c, i + 4); r.z = S16(c, i + 12);
+                r.taken.Clear(); r.taken.Add(c[i + 20] | c[i + 21] << 8);
+                break;
             }
         }
+        if (px && pz) r.at = true;
+        if (!gives && !r.find) r.taken.Clear();
         if (code.Count > 2000) code.Clear();
-        return code[c] = (jump, item);
+        return code[c] = r;
+    }
+
+    // everything it gives has been taken (false when its script keeps no such bit)
+    static bool Taken(What w, byte[]? g) {
+        if (g == null || w.taken.Count == 0) return false;
+        foreach (int bit in w.taken) if (bit >> 3 >= g.Length || (g[bit >> 3] >> (bit & 7) & 1) == 0) return false;
+        return true;
     }
 
     static string ItemLabel(int it) {
@@ -177,7 +218,7 @@ public static class AreaMap {
         } catch { return ""; }
     }
 
-    // exits, chests, items and moogles: what the field's objects are now
+    // exits, chests, items, moogles, hidden finds and what else can be looked at: the field's objects now
     static string Things(object? ee) {
         var b = new StringBuilder(1024);
         int n = 0;
@@ -187,12 +228,27 @@ public static class AreaMap {
             b.Append(']');
         }
         var me = Companion.CallOn(ee, "GetControlChar");
+        var g = Get(Get(typeof(FF9StateSystem), "EventState"), "gEventGlobal") as byte[];
+        var looks = new List<(int x, int z, int n)>();
+        // several regions around one thing (the Cargo Room's table has four) are one dot
+        void Look(int x, int z) {
+            for (int i = 0; i < looks.Count; i++) {
+                var (lx, lz, ln) = looks[i];
+                long dx = lx / ln - x, dz = lz / ln - z;
+                if (dx * dx + dz * dz < 350 * 350) { looks[i] = (lx + x, lz + z, ln + 1); return; }
+            }
+            looks.Add((x, z, 1));
+        }
+        int TX(float x, float z) => (int)(x * cs - z * sn);
+        int TZ(float x, float z) => (int)(x * sn + z * cs);
         for (var l = Get(Get(ee, "_context"), "activeObj"); l != null; l = Get(l, "next")) {
             var ob = Get(l, "obj");
             if (ob == null || ReferenceEquals(ob, me) || Get(ob, "ebData") is not byte[] c) continue;
-            var (jump, item) = Code(c);
+            var w = Code(c);
+            int jump = w.jump, item = w.item;
+            bool taken = Taken(w, g);
             long cid = L(Get(ob, "cid"));
-            if (cid == 3 && jump >= 0 && Get(ob, "q") is Array q && q.Length > 0) {
+            if (cid == 3 && (jump >= 0 || w.icon && !taken) && Get(ob, "q") is Array q && q.Length > 0) {
                 int count = Math.Min(q.Length, Math.Max(1, (int)L(Get(ob, "n"))));
                 int x0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, z1 = int.MinValue;
                 for (int i = 0; i < count; i++) {
@@ -200,15 +256,22 @@ public static class AreaMap {
                     int x = (int)(qx * cs - qz * sn), z = (int)(qx * sn + qz * cs);
                     x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); z0 = Math.Min(z0, z); z1 = Math.Max(z1, z);
                 }
-                Add(4, x0, z0, x1 - x0, z1 - z0, Where(jump));
+                if (jump >= 0) Add(4, x0, z0, x1 - x0, z1 - z0, Where(jump));
+                else if (item >= 0 || w.taken.Count > 0) Add(8, (x0 + x1) / 2, (z0 + z1) / 2, 0, 0, "");
+                else Look((x0 + x1) / 2, (z0 + z1) / 2);
             } else if (cid == 4 && Get(ob, "pos") is float[] p && p.Length > 2) {
                 int kind = Kind(ob);
-                int x = (int)(p[0] * cs - p[2] * sn), z = (int)(p[0] * sn + p[2] * cs);
+                int x = TX(p[0], p[2]), z = TZ(p[0], p[2]);
                 if (kind == 7) Add(7, x, z, 0, 0, "");
-                else if (kind == 6 || item >= 0) Add(kind == 6 ? 6 : 5, x, z, 0, 0, "");   // a mark only, not what it is
+                else if (kind == 6) Add(6, x, z, taken ? 1 : 0, 0, "");   // a mark only, not what it is
+                else if (item >= 0 && !taken) Add(5, x, z, 0, 0, "");
+            } else if (cid != 3 && cid != 4 && w.icon && w.at && !taken) {
+                int x = TX(w.x, w.z), z = TZ(w.x, w.z);
+                if (w.find || item >= 0) Add(8, x, z, 0, 0, ""); else Look(x, z);
             }
-            if (log && logObjs && (jump >= 0 || item >= 0)) Log.Info($"area map obj uid {L(Get(ob, "uid"))} cid {cid} model {L(Get(ob, "model"))} jump {jump} item {item}");
+            if (log && logObjs && (jump >= 0 || item >= 0 || w.icon)) Log.Info($"area map obj uid {L(Get(ob, "uid"))} cid {cid} model {L(Get(ob, "model"))} jump {jump} item {item} icon {w.icon} find {w.find} at {w.x},{w.z} bits {string.Join("/", w.taken)} taken {taken}");
         }
+        foreach (var (x, z, c) in looks) Add(9, x / c, z / c, 0, 0, "");
         logObjs = false;
         return b.ToString();
     }

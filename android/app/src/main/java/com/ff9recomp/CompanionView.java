@@ -1848,6 +1848,7 @@ public class CompanionView extends View {
                 }
             } else if (kind >= 4) {
                 float x = e.optInt(2), z = e.optInt(3), w = e.optInt(4), d = e.optInt(5);
+                if (kind > 4) w = d = 0;      // a mark's w is its state
                 x0 = Math.min(x0, x); x1 = Math.max(x1, x + w); z0 = Math.min(z0, z); z1 = Math.max(z1, z + d);
             }
         }
@@ -1937,7 +1938,7 @@ public class CompanionView extends View {
                 label(c, lab, lx, ly, ts, alpha(0xFFFFD68C, fade), Paint.Align.LEFT);
             }
         }
-        // items, chests, moogles
+        // items, chests, moogles, hidden finds (a gold dot), other things with a ! or ? (a small pale one)
         for (int i = 0; s != null && i < s.length(); i++) {
             JSONArray e = s.optJSONArray(i);
             if (e == null) continue;
@@ -1951,6 +1952,18 @@ public class CompanionView extends View {
                 line.setStrokeWidth(2 * u); c.drawLine(X, Y - 15 * u, X, Y - 24 * u, line);
                 fill.setColor(0xFFE0405A); c.drawCircle(X, Y - 28 * u, 7 * u, fill);
 
+            } else if (kind == 8) {
+                float ph = 0.5f + 0.5f * (float) Math.sin(T * 3 + i);
+                fill.setColor(alpha(GOLD, 0.15f + 0.2f * ph)); c.drawCircle(X, Y, (11 + 5 * ph) * u, fill);
+                fill.setColor(GOLD); c.drawCircle(X, Y, 7 * u, fill);
+                line.setColor(0xFF201810); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 7 * u, line);
+            } else if (kind == 9) {
+                fill.setColor(0xE6E8EEFF); c.drawCircle(X, Y, 5 * u, fill);
+                line.setColor(0xFF1A2038); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 5 * u, line);
+            } else if (kind == 6 && e.optInt(4) == 1) {   // an opened chest: its outline
+                line.setColor(0x90C89A60); line.setStrokeWidth(2.5f * u);
+                c.drawRoundRect(X - 14 * u, Y - 10 * u, X + 14 * u, Y + 10 * u, 4 * u, 4 * u, line);
+                c.drawLine(X - 14 * u, Y - 3 * u, X + 14 * u, Y - 3 * u, line);
             } else if (kind == 6) {   // a chest
                 RectF b = new RectF(X - 16 * u, Y - 12 * u, X + 16 * u, Y + 12 * u);
                 fill.setColor(0xFFB0702C); c.drawRoundRect(b, 4 * u, 4 * u, fill);

@@ -232,7 +232,7 @@ public class CompanionView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        if (ds != null && onHide == null && DsView.fits(getWidth(), getHeight())) drawDs(c); else drawPanels(c);
+        if (ds != null && onHide == null && (dsBelow || DsView.fits(getWidth(), getHeight()))) drawDs(c); else drawPanels(c);
         if (slotPick != 0) {
             if (state.optInt("ready") == 1) drawSlotPick(c); else slotPick = 0;
         }
@@ -299,6 +299,10 @@ public class CompanionView extends View {
     // takes its touches and sends the D-pad through its battle menu as through the panels'.
     private DsView ds;
     static final int H_DS = 20;
+    /** On the only screen (GameActivity's portrait layout; FF7Recomp #145): the DS view below the game
+     *  with its own setting, centred in whatever room there is; beside or over the game (onHide) the panels stay. */
+    private boolean dsBelow;
+    void setOneScreen(boolean dsView) { dsBelow = dsView; ds = dsView ? new DsView(this) : null; }
 
     private void drawDs(Canvas c) {
         c.drawColor(BG);

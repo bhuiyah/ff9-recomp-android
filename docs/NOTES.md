@@ -1902,3 +1902,7 @@ The swirl stayed black. Three things, all needed:
   costs) in FolderNames. Alternate Fantasy itself was not on the Thor.
 - Abilities a character can't learn under the mod, or that don't exist there, are still left out by Memoria (JsonParser).
 - The Thor's shell grep has no \| : use grep -E.
+- On one screen (1.0.52; FF7Recomp #145): `ds_view_below`, off by default, the DS view under the game in the portrait layout (and Side by
+  side held upright), centred in its room; without it that area keeps the panels whatever `second_style` says (1.0.51 went by its shape).
+  The Thor as a phone: `wm size 2340x1080`, `wm fixed-to-user-rotation enabled`, `wm user-rotation lock 1`; back: `wm user-rotation free`,
+  `wm fixed-to-user-rotation default`, `wm size reset`.

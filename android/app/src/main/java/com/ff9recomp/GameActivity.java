@@ -93,6 +93,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         } else if (panelsButton || panelKeyBit != 0) {
             panel = new CompanionView(this);
         }
+        boolean below = Settings.get(this, Settings.find("ds_view_below")) == 1;
+        if (panel != null) panel.setOneScreen(below && (portrait || side));
         // Settings > Display > Lock rotation (GitHub #94, as FF7Recomp's #73): a phone lying flat can turn the game by
         // itself. Portrait needs a layout that has one (Portrait, Side by side).
         int lock = prefs.getInt("rotation_lock", 0);
@@ -1140,7 +1142,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 boolean autoload = getIntent().getBooleanExtra("autoload", false)
                         || getSharedPreferences("launcher", MODE_PRIVATE).getInt("start", 0) == 1;
                 if (autoload && SaveStates.autosave(this).isFile()) Os.setenv("FF9_AUTOLOAD", "1", true);   // loaded from the title (engine Core/TestLoad.cs)
-                if (Settings.get(this, Settings.find("second_style")) == 1) Os.setenv("FF9_DS_VIEW", "1", true);   // the DS view's art (DsView)
+                if (Settings.get(this, Settings.find("second_style")) == 1 || Settings.get(this, Settings.find("ds_view_below")) == 1) Os.setenv("FF9_DS_VIEW", "1", true);   // the DS view's art (DsView)
                 else Os.unsetenv("FF9_DS_VIEW");
                 String testLoad = getIntent().getStringExtra("test_load");
                 if (testLoad != null && testLoad.matches("\\d+:\\d+")) Os.setenv("FF9_LOAD_FILE", "900:" + testLoad, true);

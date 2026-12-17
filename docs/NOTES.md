@@ -1891,3 +1891,14 @@ The swirl stayed black. Three things, all needed:
 - Without the game: FF9_TEST_FEED=1 (files/env.txt) records files/feed (state.json, map-<field>.json, the UI atlases); then
   `am start -n com.ff9recomp/.LauncherActivity --ez test_panels true` draws the panels on files/feed/state.json and map.json, also on
   an x86 emulator with arm64 translation, where the game itself crashes at its start.
+
+## Abilities stay on when a mod changes their cost (1.0.52, GitHub #114)
+
+- PLAYER.ValidateSupportAbility (each load) compares max - cur stones with the sum of the costs there are now, and clears all of a
+  character's support abilities when they differ. A mod with its own AbilityGems.csv (Alternate Fantasy) makes them differ; the PC
+  has it too. Core/AbilityCosts.cs replaces it: counts again, keeps them, takes the last ones off only while they don't fit.
+- FF9_TEST_NO_ABILITY_COSTS=1 (files/env.txt) is the game's own check. Log: "ability costs: Zidane: ... 11 of 11 abilities kept".
+- To test without downloading a mod: a folder in game/ with only StreamingAssets/Data/Characters/Abilities/AbilityGems.csv (other
+  costs) in FolderNames. Alternate Fantasy itself was not on the Thor.
+- Abilities a character can't learn under the mod, or that don't exist there, are still left out by Memoria (JsonParser).
+- The Thor's shell grep has no \| : use grep -E.

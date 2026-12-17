@@ -1906,3 +1906,20 @@ The swirl stayed black. Three things, all needed:
   side held upright), centred in its room; without it that area keeps the panels whatever `second_style` says (1.0.51 went by its shape).
   The Thor as a phone: `wm size 2340x1080`, `wm fixed-to-user-rotation enabled`, `wm user-rotation lock 1`; back: `wm user-rotation free`,
   `wm fixed-to-user-rotation default`, `wm size reset`.
+
+## Abilities that no active mod defines (1.0.54, GitHub #115)
+
+- The Kupo Heroes Pack has a second set of options, "Compatibility for Alternate Fantasy". Chosen with Alternate Fantasy off, Zidane's
+  list (Abilities/Zidane.csv) names SA 10002 and AA 20005, which nothing defines. AbilityUI.InitialData and CheckAAType look them up
+  without asking first: KeyNotFoundException, and the Ability menu stays empty. The PC would do the same.
+- Core/AbilityLists.cs, as a field, world map or battle loads: such entries become the empty entry (ID 0, AP 0), in place, since PLAYER.pa
+  goes by position. The commands' ability lists too. Log: "ability lists: Zidane has abilities that no active mod defines, left out: ...".
+  FF9_TEST_NO_ABILITY_LISTS=1 (files/env.txt) is the game's own behaviour.
+- The launcher says it under the options' title when the mod it names is in the catalog and not on (ModCatalog.neededOff).
+- To test without the mod: a folder in game/ with the game's Zidane.csv plus the lines SA:10002;10 and AA:20005;10, in FolderNames.
+
+## The guide page (1.0.54, GitHub #116)
+
+- GuidePage.java: the page and its two buttons. The last page is in the preferences file "guide" (the game's process writes it; the
+  launcher's own file belongs to the launcher's process), with the address it was set for: another address starts over.
+- Alone, also on the emulator: `am start -n com.ff9recomp/.LauncherActivity --es test_guide https://...`.

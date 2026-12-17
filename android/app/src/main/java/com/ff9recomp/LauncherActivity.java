@@ -414,6 +414,13 @@ public class LauncherActivity extends Activity {
             setContentView(new CompanionView(this));
             return;
         }
+        if (i != null && i.getStringExtra("test_guide") != null) {   // adb tests: the guide page alone, with this address
+            GuidePage g = new GuidePage(this, i.getStringExtra("test_guide"), () -> android.util.Log.i("FF9Recomp", "guide: to the panels"));
+            i.removeExtra("test_guide");
+            setContentView(g);
+            g.open();
+            return;
+        }
         if (i != null && i.getBooleanExtra("test_steam_sign_in", false)) {   // adb tests: the Steam sign-in dialog, even when signed in
             i.removeExtra("test_steam_sign_in");
             content.post(this::steamSignIn);
@@ -900,7 +907,7 @@ public class LauncherActivity extends Activity {
         TextView gh = heading("Guide");
         gh.setPadding(0, dp(14), 0, dp(4));
         col.addView(gh);
-        col.addView(note("A walkthrough page of your choice on the second screen: Select+L1 switches between it and the panels; scroll it by touch. Leave empty for none."));
+        col.addView(note("A walkthrough page of your choice on the second screen: Select+L1, or the book on the panels, opens it; the arrow at its bottom right goes back to the panels, and the one at its bottom left to the page before. It opens on the page you left it on; a new address here starts over. Leave empty for none."));
         android.widget.EditText url = new android.widget.EditText(this);
         url.setSingleLine(true);
         url.setHint("https://... (a guide page you like)");
@@ -1908,6 +1915,12 @@ public class LauncherActivity extends Activity {
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 t.setPadding(0, dp(8), 0, dp(2));
                 box.addView(t);
+                String other = ModCatalog.neededOff(this, header);     // GitHub #115
+                if (other != null) {
+                    TextView w = note("These options are made for " + other + ", which is off. Turn " + other + " on to use them, or choose the mod's other options instead.");
+                    w.setTextColor(ACCENT);
+                    box.addView(w);
+                }
                 header = null;
             }
             CheckBox cb = new CheckBox(this);

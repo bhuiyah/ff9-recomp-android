@@ -430,6 +430,7 @@ public static class Player {
         Clock.LevelLoadTime = Clock.Now;
         LoopDelay.Loaded = true;
         if (scene.Name is not ("Loading" or "SwirlScene")) LastSceneLoaded = scene.Name;   // the last real scene, not the in-between ones
+        AbilityLists.SceneLoaded(scene.Name);    // abilities that no active mod defines (GitHub #115)
         Log.Info($"scene {index} '{scene.Name}': {created.Count} behaviours, {sw.ElapsedMilliseconds} ms");
         foreach (var b in created.OrderBy(b => b.ExecutionOrder)) Awaken(b);
         foreach (var b in Snapshot()) if (Registry.Get(b.Managed) == b) ScriptMethods.Call(b, b.Methods.OnLevelWasLoaded, index);

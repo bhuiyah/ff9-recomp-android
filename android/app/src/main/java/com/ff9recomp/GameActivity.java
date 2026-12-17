@@ -446,17 +446,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         android.widget.FrameLayout panels = new android.widget.FrameLayout(companion.getContext());
         panels.addView(new CompanionView(companion.getContext()));
         // the guide (Settings > Guide page): a web page the player chose, on this screen, swapped
-        // with the panels by Select+L1; scrolled by touch
+        // with the panels by Select+L1, the book or its own button (GuidePage)
         String guideUrl = getSharedPreferences("launcher", MODE_PRIVATE).getString("guide_url", "");
         if (!guideUrl.isEmpty()) {
-            guide = new android.webkit.WebView(companion.getContext());
-            guide.getSettings().setJavaScriptEnabled(true);
-            guide.getSettings().setDomStorageEnabled(true);
-            guide.setWebViewClient(new android.webkit.WebViewClient());
-            guide.setFocusable(false);
+            guide = new GuidePage(companion.getContext(), guideUrl, this::toggleGuide);
             guide.setVisibility(View.GONE);
             panels.addView(guide, new android.widget.FrameLayout.LayoutParams(-1, -1));
-            guidePending = guideUrl;
         }
         if (crt) panels.addView(new CrtOverlay(companion.getContext()), new android.widget.FrameLayout.LayoutParams(-1, -1));
         companion.setContentView(panels);
@@ -532,34 +527,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return GameActivity.this.dispatchGenericMotionEvent(e); }
             };
             float dp = getResources().getDisplayMetrics().density;
-            // a back arrow, drawn (no text, so it covers as little of the guide as it can)
-            View tab = new View(guideTab.getContext()) {
-                final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                final android.graphics.Path arrow = new android.graphics.Path();
-                @Override protected void onDraw(android.graphics.Canvas c) {
-                    float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.24f;
-                    pen.setColor(0xFFFFFFFF);
-                    pen.setStyle(android.graphics.Paint.Style.STROKE);
-                    pen.setStrokeWidth(3.2f * dp);
-                    pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                    pen.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-                    arrow.reset();
-                    arrow.moveTo(cx + r, cy); arrow.lineTo(cx - r, cy);
-                    arrow.moveTo(cx - r * 0.1f, cy - r * 0.9f); arrow.lineTo(cx - r, cy); arrow.lineTo(cx - r * 0.1f, cy + r * 0.9f);
-                    c.drawPath(arrow, pen);
-                }
-            };
-            tab.setContentDescription("Back to the panels");
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xF06A7088, 0xF02A2D3A });
-            bg.setCornerRadius(12 * dp);
-            bg.setStroke((int) (2 * dp), 0xFFDCD6C4);
-            tab.setBackground(bg);
-            tab.setOnClickListener(v -> {
-                Haptics.tap(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                showGuideTab(false);
-                showPanels();
-            });
+            View tab = GuidePage.panelsButton(guideTab.getContext(), () -> { showGuideTab(false); showPanels(); });
             guideTab.setContentView(tab, new android.view.ViewGroup.LayoutParams((int) (52 * dp), (int) (52 * dp)));
             android.view.Window w = guideTab.getWindow();
             // a small window: touches beside it go to the guide, keys stay with the game
@@ -1442,12 +1410,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean keepHeld, guideHeld, speedHeld;
     private int keyLt, keyRt;
-    private android.webkit.WebView guide;
-    private String guidePending;
+    private GuidePage guide;
 
     private void toggleGuide() {
         if (guide == null) return;
-        if (guidePending != null) { guide.loadUrl(guidePending); guidePending = null; }
+        guide.open();
         guide.setVisibility(guide.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
     }
 

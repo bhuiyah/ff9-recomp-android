@@ -412,6 +412,17 @@ final class ModCatalog {
         return m != null ? m.subMods : new ArrayList<>();
     }
 
+    private static final java.util.regex.Pattern FOR_MOD = java.util.regex.Pattern.compile("(?i)^compatib\\w*\\s+(?:for|with)\\s+(.+)$");
+
+    /** The mod that the options under this title are made for ("Compatibility for Alternate Fantasy",
+     *  the Kupo Heroes Pack) when it is not on, or null. Without it they name abilities that don't exist. */
+    static String neededOff(Context c, String title) {
+        java.util.regex.Matcher mt = FOR_MOD.matcher(title.trim());
+        if (!mt.find()) return null;
+        for (Mod m : mods(c)) if (m.name.equalsIgnoreCase(mt.group(1).trim())) return isEnabled(c, m) ? null : m.name;
+        return null;
+    }
+
     /** How many options the player can choose for an installed mod. */
     static int choiceCount(Context c, String folder) {
         int n = 0;

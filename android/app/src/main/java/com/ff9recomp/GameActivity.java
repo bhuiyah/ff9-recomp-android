@@ -404,6 +404,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void showCompanion() {
         android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
         android.view.Display[] ds = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+        logControllers();
         if (ds.length == 0) { Log.i(TAG, "no second display"); return; }
         android.view.Display mine = getDisplay();
         // the Ayaneo Pocket DS lists its main screen as a presentation display too, first
@@ -423,6 +424,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         s.append("; second screen ").append(d.getDisplayId()).append("; game on ").append(panelsFor)
          .append("; swap screens ").append(getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("swap_screens", false) ? "on" : "off");
         displayLog(s.toString());
+        // a desktop (Samsung DeX, or the game in a window on a monitor) is not a two-screen
+        // handheld: the phone's own screen gets no panels unless Swap screens is on. An activity
+        // there took the key focus from the game's window, so a controller did nothing (GitHub #117).
+        boolean swap = getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("swap_screens", false);
+        if (mine != null && mine.getDisplayId() != android.view.Display.DEFAULT_DISPLAY && !swap && (desktopMode() || isInMultiWindowMode())) {
+            displayLog("desktop mode (" + (desktopMode() ? "DeX" : "window") + "): no panels on the main display");
+            return;
+        }
         if (mine != null && mine.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) {
             // swapped: the game is on the second display, the panels go to the main one
             displayLog("screens swapped: panels on the main display");
@@ -788,6 +797,32 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     + "Turn off power saving and set the screen's refresh rate to its highest, or choose 60 FPS.",
                     android.widget.Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Samsung DeX is on (its Configuration field; false elsewhere). */
+    private boolean desktopMode() {
+        try {
+            android.content.res.Configuration c = getResources().getConfiguration();
+            Class<?> k = c.getClass();
+            return k.getField("semDesktopModeEnabled").getInt(c) == k.getField("SEM_DESKTOP_MODE_ENABLED").getInt(k);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The controllers Android sees, in display.txt (Report a problem), for controller reports (GitHub #117). */
+    private void logControllers() {
+        StringBuilder s = new StringBuilder("input:");
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || d.isVirtual()) continue;
+            int src = d.getSources();
+            if ((src & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK | InputDevice.SOURCE_DPAD)) == 0) continue;
+            s.append(" [").append(d.getName()).append(" sources 0x").append(Integer.toHexString(src))
+             .append(isGamepad(d) ? " gamepad" : "").append(']');
+        }
+        s.append("; desktop ").append(desktopMode() ? "DeX" : isInMultiWindowMode() ? "window" : "no");
+        displayLog(s.toString());
     }
 
     private void displayLog(String line) {

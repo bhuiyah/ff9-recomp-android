@@ -1918,12 +1918,12 @@ The swirl stayed black. Three things, all needed:
 - The launcher says it under the options' title when the mod it names is in the catalog and not on (ModCatalog.neededOff).
 - To test without the mod: a folder in game/ with the game's Zidane.csv plus the lines SA:10002;10 and AA:20005;10, in FolderNames.
 
-- 1.0.55: a save has the AP by ability ID (JsonParser pa_extended) and loading finds the place by ID, so 1.0.54 lost the AP of left-out
+- 1.0.58 (built as the parked 1.0.55): a save has the AP by ability ID (JsonParser pa_extended) and loading finds the place by ID, so 1.0.54 lost the AP of left-out
   abilities at the first save: gone when Alternate Fantasy was turned on again. The entries get their IDs back while the game writes or
   reads a save: JsonParser's two overrides (called through ISharedDataParser) are short calls to its public methods, done by
   AbilityLists.Save/Load. Which abilities are equipped is the game's own check on loading: it takes off the ones that don't exist.
 
-## D-pad styles (1.0.55, as FF7Recomp's #147)
+## D-pad styles (1.0.58, as FF7Recomp's #147)
 
 - touch_dpad: 0 ring, 1 cross, 2 four buttons (Settings > Controls, and Size and layout); only the drawing differs.
 
@@ -1971,3 +1971,18 @@ The swirl stayed black. Three things, all needed:
   another level is faint with a ▲ or ▼ (DS view: a yellow arrowhead). Seen in 43 fields: 6 with two groups, e.g. Dali/Field (450,
   the upper path) and A. Castle/Neptune (1752, the statue's platform). The DS view paints its chart again when the player's group changes.
 - The DS view's party strip: one or two members each in the middle of their half (they leaned left).
+
+## The DS view's "Don't miss:" lines (1.0.58; the user's report)
+
+- DsView.heading cut each warning at the guide's book (x 925) with "…" ("chests on board, on the ro…"). missLines():
+  a little smaller (34 down to 30) when that keeps each warning on one line, else the words go on to the next line from
+  the left (under "Don't miss:"), the second warning on a line of its own; three lines at most. The chart starts 42
+  lower for a third line (paint's `miss` is the line count now, in the plan's key).
+
+## Close the app after the game (1.0.58, GitHub #118) and the desktop (GitHub #117)
+
+- Tested on the Thor: Quick Launch on, close_after_game on, the app opened from the home screen; the leave dialog
+  says "Leave: the app closes."; Leave → "game left: closing the app (close_after_game)", the task gone. TestControl
+  SET takes it as a boolean (--ez). Test pad: Select+Start is buttons 0x30 held 1.5 s.
+- #117 can't be tried without DeX; on the Thor (no desktop) the panels still go to the second screen, and display.txt
+  has the new "input:" line (the Odin Controller as a gamepad; desktop no).

@@ -336,10 +336,10 @@ final class DsView {
 
     private void chart() {
         final Bitmap map = v.image("world_map_full_all");
-        final boolean miss = missables() != null;
+        final int miss = missLines().size();   // the warning's lines: the chart starts under them
         final JSONObject geo = v.area;
         final String place = CompanionView.clean(s.optString("loc")), floorKey = geo == null ? "none" : v.areaKey,
-                key = floorKey + "|" + (map != null) + miss + k + v.typefaceReady() + place + "|" + v.meGroup;
+                key = floorKey + "|" + (map != null) + "|" + miss + "|" + k + v.typefaceReady() + place + "|" + v.meGroup;
         if ((plan == null || !plan.key.equals(key)) && !key.equals(painting)) {
             painting = key;
             // levels: yours is the land; the others lie faint under it (the frame stays the whole place's)
@@ -363,7 +363,7 @@ final class DsView {
         else { plain(0xFF17100A); c.drawRect(0, 0, W, H, fill); }
     }
 
-    private static Plan paint(Bitmap map, Path all, Path floor, Path others, int[] ways, JSONObject geo, String place, float titleW, boolean miss, float cs, android.graphics.Typeface face) {
+    private static Plan paint(Bitmap map, Path all, Path floor, Path others, int[] ways, JSONObject geo, String place, float titleW, int miss, float cs, android.graphics.Typeface face) {
         Plan q = new Plan();
         int pw = Math.round(W * cs), ph = Math.round(H * cs);
         q.picture = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
@@ -372,7 +372,7 @@ final class DsView {
         RectF b = new RectF();
         all.computeBounds(b, true);
         if (geo == null || b.width() <= 0) return q;
-        float x0 = 130, x1 = W - 130, y0 = miss ? 250 : 190, y1 = BOTTOM - 62;
+        float x0 = 130, x1 = W - 130, y0 = miss == 0 ? 190 : 250 + 42 * Math.max(0, miss - 2), y1 = BOTTOM - 62;
         q.sc = Math.min(0.4f, Math.min((x1 - x0) / b.width(), (y1 - y0) / Math.max(1, b.height())));   // a closet isn't blown up to a hall
         q.x0 = (x0 + x1) / 2 - b.centerX() * q.sc;
         q.z0 = (y0 + y1) / 2 - b.centerY() * q.sc;
@@ -457,7 +457,7 @@ final class DsView {
         t.setTextSize(34);
         List<RectF> used = new ArrayList<>();
         used.add(new RectF(80, 60, 92 + titleW, 150));
-        if (miss) used.add(new RectF(80, 140, 900, 236));
+        if (miss > 0) used.add(new RectF(80, 140, 900, 194 + 42 * Math.max(1, miss)));
         used.add(new RectF(930, 30, W, 250));
         for (float[] e : q.exits) used.add(new RectF(e[0] - 24, e[1] - 24, e[0] + 24, e[1] + 24));
         for (int i = 0; i < q.exits.size(); i++) {
@@ -496,21 +496,56 @@ final class DsView {
         return v.missOn && !"battle".equals(s.optString("mode")) ? Missables.at(s.optInt("sc")) : null;
     }
 
-    /** The place's name in ink, and under it what can't be had later: two things at most, or one and how many more. */
+    /** The place's name in ink, and under it what can't be had later: two things at most, or one and how many more.
+     *  The first follows "Don't miss:"; what doesn't fit goes on to the next line from the left, and the second
+     *  thing starts a line of its own (three lines at most) instead of being cut short. */
     private void heading(float x, float y) {
         String loc = CompanionView.clean(s.optString("loc"));
         if (loc.isEmpty() && "world".equals(s.optString("mode"))) loc = PanelText.t("World map");
         if (plan != null && plan.floor.equals(v.areaKey)) loc = whole(loc, plan.around);
         inked(cut(loc, 820, 50), x, y, 50, INK, HALO, Paint.Align.LEFT);
+        List<String> l = missLines();
+        if (l.isEmpty()) return;
+        float tx = x + 54, yy = y + 62, in = wide(PanelText.t("Don't miss:") + " ", missSize);
+        tall(art("Icon_icon_new_exclamation"), x + 2, yy - 38, 48);
+        inked(PanelText.t("Don't miss:"), tx, yy, missSize, RED_INK, HALO, Paint.Align.LEFT);
+        for (int i = 0; i < l.size(); i++) inked(l.get(i), i == 0 ? tx + in : tx, yy + 42 * i, missSize, RED_INK, HALO, Paint.Align.LEFT);
+        hit(x - 20, y - 60, 900, 104 + 42 * l.size(), CompanionView.H_DS, MISS);
+    }
+
+    /** The warning's lines under the place's name, left of the guide's book (none when nothing can be missed): the
+     *  first line is what follows "Don't miss:". A little smaller when that keeps each thing on its own line. */
+    private float missSize = 34;
+    private List<String> missLines() {
         Missables.Stretch m = missables();
         String[] b = m == null ? new String[0] : Missables.brief(m);
-        if (b.length == 0) return;
-        String first = PanelText.t("Don't miss:") + " ";
-        float tx = x + 54, yy = y + 62, in = wide(first, 34), max = 925 - tx;
-        tall(art("Icon_icon_new_exclamation"), x + 2, yy - 38, 48);
-        inked(cut(first + b[0], max, 34), tx, yy, 34, RED_INK, HALO, Paint.Align.LEFT);
-        if (b.length > 1) inked(cut(b.length == 2 ? b[1] : PanelText.andMore(b.length - 1), max - in, 34), tx + in, yy + 42, 34, RED_INK, HALO, Paint.Align.LEFT);
-        hit(x - 20, y - 60, 900, b.length > 1 ? 180 : 146, CompanionView.H_DS, MISS);
+        List<String> out = new ArrayList<>();
+        if (b.length == 0) return out;
+        String label = PanelText.t("Don't miss:") + " ", second = b.length == 1 ? null : b.length == 2 ? b[1] : PanelText.andMore(b.length - 1);
+        float max = 925 - (86 + 54);
+        float size = Math.max(30, Math.min(fit(label + b[0], max, 34), second == null ? 34 : fit(second, max, 34)));
+        missSize = size;
+        float first = max - wide(label, size);
+        List<String> one = wrap(b[0], max, size);
+        // the first line is shorter (the label is before it): wrap its words again with that room
+        if (wide(one.get(0), size) > first) {
+            String[] w = b[0].split(" ");
+            StringBuilder head = new StringBuilder();
+            int i = 0;
+            for (; i < w.length; i++) {
+                String t = head.length() == 0 ? w[i] : head + " " + w[i];
+                if (head.length() > 0 && wide(t, size) > first) break;
+                head.setLength(0); head.append(t);
+            }
+            one = new ArrayList<>();
+            one.add(head.toString());
+            if (i < w.length) one.addAll(wrap(String.join(" ", java.util.Arrays.copyOfRange(w, i, w.length)), max, size));
+        }
+        out.addAll(one);
+        if (second != null) out.addAll(wrap(second, max, size));
+        while (out.size() > 3) out.remove(3);
+        for (int i = 0; i < out.size(); i++) out.set(i, cut(out.get(i), i == 0 ? first : max, size));   // a single word too long for the line
+        return out;
     }
 
     // ------------------------------------------------------------------ walking

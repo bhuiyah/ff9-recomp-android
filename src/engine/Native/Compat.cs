@@ -32,6 +32,7 @@ public static class Compat {
         InstallVoiceBoost();
         Core.BattleActors.Install();      // Cinna, Marcus and Blank in the battle scripts (GitHub #29)
         Core.AbilityCosts.Install();      // abilities stay on when a mod changes their cost (GitHub #114)
+        Core.AbilityLists.Install();      // saves keep the AP of abilities left out of the lists (GitHub #115)
         ProfPostRender.Install();
     }
 

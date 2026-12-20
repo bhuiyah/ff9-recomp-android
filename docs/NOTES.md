@@ -1918,6 +1918,15 @@ The swirl stayed black. Three things, all needed:
 - The launcher says it under the options' title when the mod it names is in the catalog and not on (ModCatalog.neededOff).
 - To test without the mod: a folder in game/ with the game's Zidane.csv plus the lines SA:10002;10 and AA:20005;10, in FolderNames.
 
+- 1.0.55: a save has the AP by ability ID (JsonParser pa_extended) and loading finds the place by ID, so 1.0.54 lost the AP of left-out
+  abilities at the first save: gone when Alternate Fantasy was turned on again. The entries get their IDs back while the game writes or
+  reads a save: JsonParser's two overrides (called through ISharedDataParser) are short calls to its public methods, done by
+  AbilityLists.Save/Load. Which abilities are equipped is the game's own check on loading: it takes off the ones that don't exist.
+
+## D-pad styles (1.0.55, as FF7Recomp's #147)
+
+- touch_dpad: 0 ring, 1 cross, 2 four buttons (Settings > Controls, and Size and layout); only the drawing differs.
+
 ## The guide page (1.0.54, GitHub #116)
 
 - GuidePage.java: the page and its two buttons. The last page is in the preferences file "guide" (the game's process writes it; the

@@ -38,6 +38,7 @@ public class TouchLayoutActivity extends Activity {
         applyFloating();
         controls.setLayout(prefs.getString("touch_layout", ""));
         controls.setHidden(prefs.getString("touch_hidden", ""));
+        controls.setPadStyle(prefs.getInt("touch_dpad", 0));   // as FF7Recomp's #147
         controls.setEditing(true, this::save);
         root.addView(controls, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -153,6 +154,10 @@ public class TouchLayoutActivity extends Activity {
         android.widget.HorizontalScrollView gridScroll = new android.widget.HorizontalScrollView(this);
         gridScroll.addView(grid);
         panel.addView(gridScroll);
+        // as FF7Recomp's #147 (also in Settings)
+        panel.addView(label("D-pad style"));
+        panel.addView(radios(TouchControls.PAD_STYLES, new int[] { 0, 1, 2 }, prefs.getInt("touch_dpad", 0),
+                style -> { prefs.edit().putInt("touch_dpad", style).apply(); controls.setPadStyle(style); }));
         Button shown = new Button(this);
         shown.setText("Buttons shown…");
         shown.setOnClickListener(v -> buttonsShown(this, prefs, () -> controls.setHidden(prefs.getString("touch_hidden", ""))));

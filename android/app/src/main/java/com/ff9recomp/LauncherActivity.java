@@ -869,7 +869,7 @@ public class LauncherActivity extends Activity {
 
     /** The Controls tabs' rows (searched with Settings). */
     private static final String[] BUTTON_ROWS = { "swap_confirm", "analog_run", "@buttonmap", "@keyboard" };
-    private static final String[] ONSCREEN_ROWS = { "touch_controls", "touch_autohide", "touch_haptic", "touch_haptic_strength", "@arrange", "@shown" };
+    private static final String[] ONSCREEN_ROWS = { "touch_controls", "touch_dpad", "touch_autohide", "touch_haptic", "touch_haptic_strength", "@arrange", "@shown" };
 
     /** The tabs of each menu entry: page, name, ... (the first is the entry's own page). */
     private static final String[][] TABS = {

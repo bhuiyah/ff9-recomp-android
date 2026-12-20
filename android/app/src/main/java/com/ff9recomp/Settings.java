@@ -82,6 +82,9 @@ final class Settings {
         new Option("swap_screens", "Swap screens", "The game on the second screen and the panels on the main one (for devices whose main screen is the small one).", 0),
         new Option("touch_controls", "Touch controls", "Auto: on screen only when no controller is connected.", 0,
                 "Auto", "Always", "Never"),
+        // as FF7Recomp's GitHub #147
+        new Option("touch_dpad", "D-pad style", "What the on-screen D-pad looks like. All of them press diagonals too.", 0,
+                TouchControls.PAD_STYLES),
         new Option("panel_key", "Open the panels with", "On one screen, this controller button opens and closes the panels over the game, or hides and shows Side by side's. The game doesn't get it then.", 0,
                 "Off", "Start", "L3", "R3"),
         // as FF7Recomp's GitHub #98

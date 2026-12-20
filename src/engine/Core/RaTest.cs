@@ -50,11 +50,11 @@ static class RaTest {
 
     static void Step(object ff9, int map) {
         var ee = Companion.Singleton("EventEngine");
-        var mv = Companion.CallOn(ee, "GetMapVar") as byte[];
+        var mv = RetroAchievements.EventsStarted(map) ? RetroAchievements.MapVar() : null;
         bool then = at == 200;
         switch (name) {
-            case "mule": if (map == 52 && at > 200 && at % 6 == 0 && mv![25] < 61 && ++mv[25] % 20 == 1) Log.Info($"ra test: refused {mv[25]}"); break;
-            case "nero": if (map == 1858 && then) { mv![47] = 9; mv[48] = 0; var p = Get(ff9, "party"); Set(p, "gil", Companion.L(Get(p, "gil")) + 25600); Log.Info("ra test: nine wins"); } break;
+            case "mule": if (map == 52 && mv != null && at > 200 && at % 6 == 0 && mv[25] < 61 && ++mv[25] % 20 == 1) Log.Info($"ra test: refused {mv[25]}"); break;
+            case "nero": if (map == 1858 && then && mv != null) { mv[47] = 9; mv[48] = 0; var p = Get(ff9, "party"); Set(p, "gil", Companion.L(Get(p, "gil")) + 25600); Log.Info("ra test: nine wins"); } break;
             case "fish":
                 if (map != 107) break;
                 var ob = Companion.CallOn(ee, "FindObjByUID", 1);

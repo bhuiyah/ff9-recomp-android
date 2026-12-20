@@ -1578,6 +1578,16 @@ The swirl stayed black. Three things, all needed:
 - An object's own variables start at buffer[vofs * 4]; its ebData is only its own piece of the script.
 - FF9_TEST_RA=name (Core/RaTest.cs) brings each about. Thor: all 15 unlocked; a lost pie, a Waltz beaten by the
   party and a card game won but not perfect did not. Set the saves back first: entering a field autosaves.
+- A field's script variables (EventEngine.GetMapVar is just _context.mapvar) are there only once StartEvents has
+  run for that field (1.0.59). Before it, while the scene already says FieldMap, _context is null on the first field
+  after a start (ff9.log: "TODO ra: TargetInvocationException ... NullReferenceException at EventEngine.GetMapVar",
+  that frame skipped) and the last field's or battle's on any other (StartEvents clears mapvar later). The tick read
+  the last field's numbers for a few frames: Baku's count started from them, so refusals could go uncounted; the
+  sword fight's and the rope's counts showed another field's. RetroAchievements.EventsStarted: each field and battle
+  loads a new EventEngineUtils.EntryTable, which StartEvents takes as sObjTable; the variables are read when that
+  table came while fldMapNo named this field, sObjTable is it, gMode is 1 (field) and _context is set. With
+  FF9_TEST_RA_DIR the log says "ra: field N events not yet up / up". Thor: Continue into 52, mule unlocked;
+  FF9_TEST_FIELDS=52,53,64,52:300:6 three rounds, each change not yet up then up, nothing thrown.
 
 ## RetroAchievements: unlocks are never lost on the way (1.0.26, as FF7Recomp 2.0.39)
 - sync() drops an unlock only when RA has it or refuses that achievement itself. 429, 5xx and 401 keep it. A refused

@@ -31,7 +31,7 @@ public static unsafe class RetroAchievements {
         } else { blackjack = false; ending = scene == "Ending"; }
         if (scene is not ("FieldMap" or "WorldMap" or "BattleMap" or "Ending")) {
             // the title and its menus (a load comes next: nothing may unlock from it)
-            if (scene is "Title" or "MainMenu" or "EndGame") { inGame = false; steps.Clear(); }
+            if (scene is "Title" or "MainMenu" or "EndGame") { inGame = false; steps.Clear(); tableMap = -1; }
             return;
         }
         RaTest.Tick();
@@ -154,13 +154,30 @@ public static unsafe class RetroAchievements {
 
     // ---- the fields' minigames and secrets: the field script's own variables, where the PlayStation kept its own
     static int lastMap = -1, refusals, statueWait;
-    static bool statueWas;
+    static bool statueWas, counted, wasReady;
+
+    // The field's own script variables exist once EventEngine.StartEvents has run for this field: until then (the scene
+    // already says FieldMap) its context is null on the first field after a start, else the last field's or battle's,
+    // the variables not yet cleared. Each field and battle loads its event data into a new EntryTable, which
+    // StartEvents takes as sObjTable; a table is this field's when it came while fldMapNo already named it.
+    static object? seenTable;
+    static int tableMap = -1;
+    internal static bool EventsStarted(int map) {
+        var table = Get(Companion.T("EventEngineUtils"), "EntryTable");
+        if (!ReferenceEquals(table, seenTable)) { seenTable = table; tableMap = map; }
+        var ee = Companion.Singleton("EventEngine");
+        return table != null && tableMap == map && L(Get(ee, "gMode")) == 1 && Get(ee, "_context") != null
+            && ReferenceEquals(Get(ee, "sObjTable"), table);
+    }
+    internal static byte[]? MapVar() => Get(Get(Companion.Singleton("EventEngine"), "_context"), "mapvar") is byte[] { Length: >= 64 } mv ? mv : null;
 
     static void Fields(int map, byte[] ev, object ff9, int sc) {
         bool entered = map != lastMap;
         lastMap = map;
-        var mv = map is 52 or 64 or 103 or 1858 or 2456 ? Companion.CallOn(Companion.Singleton("EventEngine"), "GetMapVar") as byte[] : null;
-        if (mv != null && mv.Length < 64) mv = null;
+        bool ready = EventsStarted(map);
+        if (log && (entered || ready != wasReady)) Log.Info($"ra: field {map} events {(ready ? "up" : "not yet up")}");
+        wasReady = ready;
+        var mv = map is 52 or 64 or 103 or 1858 or 2456 && ready ? MapVar() : null;
         int V16(int o) => mv == null ? 0 : Math.Clamp((int)BitConverter.ToInt16(mv, o), 0, 65535);
 
         // the sword fight with Blank: nobles impressed, and the queen
@@ -174,14 +191,16 @@ public static unsafe class RetroAchievements {
 
         // Baku's question: how often it was refused (the script's own count, up to 255)
         W8(0x77E78, map == 52 ? 9 : 0);
+        // counted from the script's own count once the field's events are up, again after a battle there
+        if (mv == null) counted = false;
         if (map != 52) { refusals = 0; W8(0x77E79, 0); }
         else if (mv != null) {
-            if (entered) refusals = mv[25];
+            if (!counted) { counted = true; refusals = mv[25]; }
             for (; refusals < mv[25]; refusals++) { steps.Enqueue(() => W8(0x77E79, 1)); steps.Enqueue(() => W8(0x77E79, 0)); }
         }
 
         // the Fish Man caught looking (talked to while he stands there)
-        bool caught = map == 107 && Buffer(1) is byte[] b && b[0] == 1 && Shown(297);
+        bool caught = map == 107 && ready && Buffer(1) is byte[] b && b[0] == 1 && Shown(297);
         W8(0x77E73, caught ? 128 : 0);
         W16(0x7714C, caught ? 14548 : 0);
         W32(0x77F18, caught ? 2048 : 0);

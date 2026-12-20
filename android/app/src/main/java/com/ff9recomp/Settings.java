@@ -70,7 +70,7 @@ final class Settings {
         new Option("swap_confirm", "Swap confirm and cancel", "B confirms and A cancels (Japanese layout).", 0),
         new Option("analog_run", "Analog walk and run", "Walk or run by how far the stick is pushed.", 1),
         new Option("bottom_screen", "Second screen panels", "On two-screen devices: party HP/MP, ATB, enemies and gil on the second screen. Off leaves it to other apps.", 1),
-        new Option("second_style", "Second screen look", "Panels: everything at once, with tabs and a command deck. DS view: as if FF9 had come out on the DS, one big thing at a time drawn with the game's own art: the area on FF9's parchment chart, the battle's command window, the help moogle for everything else.", 0,
+        new Option("second_style", "Second screen look", "Panels: everything at once, with tabs and a command deck. DS view: as if FF9 had come out on the DS, one big thing at a time drawn with the game's own art: the area on FF9's parchment chart, the battle's command window, the help moogle for everything else. The DS view is the usual one since 1.0.55 (the user, as for FF7Recomp); on one screen the panels stay.", 1,
                 "Panels", "DS view"),
         new Option("ds_view_below", "DS view on one screen too", "In the Portrait layout, the area under the game shows the DS view instead of the panels. Side by side keeps the panels, except held upright.", 0),
         new Option("bottom_buttons", "Second screen buttons", "The command deck under the panels, also where they are on the only screen: Menu, Save, Load, Speed, Battles, Battle+.", 1),

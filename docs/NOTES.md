@@ -1923,3 +1923,5 @@ The swirl stayed black. Three things, all needed:
 - GuidePage.java: the page and its two buttons. The last page is in the preferences file "guide" (the game's process writes it; the
   launcher's own file belongs to the launcher's process), with the address it was set for: another address starts over.
 - Alone, also on the emulator: `am start -n com.ff9recomp/.LauncherActivity --es test_guide https://...`.
+- 1.0.55: the DS view is the second screen's default (`second_style` 1; the user, 2026-12-19, as FF7Recomp 2.0.51). One screen keeps the
+  panels unless `ds_view_below`. A device where the setting was ever saved keeps its choice.

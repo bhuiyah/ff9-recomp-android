@@ -34,6 +34,8 @@ final class Settings {
         new Option("start", "Start", "Continue: straight back to the place you were last (Memoria's autosave), skipping the title.", 0,
                 "Title screen", "Continue"),
         new Option("quick_launch", "Quick Launch", "Opening the app starts the game straight away, without the launcher. Once each time the app opens: leaving the game comes back to the launcher.", 0),
+        // GitHub #118 (as FF7Recomp's #153): like an app of its own, the game ends at the home screen
+        new Option("close_after_game", "Close the app after the game", "When the game was started by Quick Launch or a home shortcut, leaving or quitting it closes the app too, back to the home screen, instead of showing this launcher. Not after a crash.", 0),
         new Option("launcher_rotation", "Launcher rotation", "Follow the device: the launcher turns upright with the phone, its menu across the top.", 0,
                 "Landscape", "Follow the device"),
         new Option("resolution", "Resolution", "Lower draws fewer pixels: cooler and longer battery, softer picture. The screen scales it up for free.", 0,

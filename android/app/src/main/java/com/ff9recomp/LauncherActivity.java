@@ -66,6 +66,10 @@ public class LauncherActivity extends Activity {
     private boolean portraitLayout, relayoutWaiting;
     /** Quick Launch (or a profile's home shortcut) started the game in this process: once only. */
     private static boolean quickLaunched;
+    /** GitHub #118: the game was started by Quick Launch or a home shortcut with "Close the app after the game"
+     *  on: when it ends (not when it crashes), the app closes instead of showing this launcher. */
+    private static boolean closeAfterGame, gameStartedToClose;
+    private static long gameStartedAt;
     private String shortcutProfile;   // the profile a home shortcut is being made for, while its image is picked
     private Button settingsBack;
     private String pageBeforeSettings = "mods";   // where Back from Settings goes
@@ -241,6 +245,7 @@ public class LauncherActivity extends Activity {
         if (!handleShortcut(getIntent()) && b == null && !quickLaunched && Settings.get(this, Settings.find("quick_launch")) != 0
                 && ready() && TestControl.gamePid(this) <= 0 && !Storage.sdMissing(this) && customProblem == null) {
             quickLaunched = true;     // Quick Launch: once per process, so leaving the game stays in the launcher
+            closeAfterGame = Settings.get(this, Settings.find("close_after_game")) != 0;
             content.post(this::play);
         }
         if (!Updater.busy && System.currentTimeMillis() - Updater.lastCheck > 3600_000L) checkUpdates(false);
@@ -317,7 +322,10 @@ public class LauncherActivity extends Activity {
             refresh();
         }
         status.setText("Profile: " + found);
-        if (ready() && TestControl.gamePid(this) <= 0) content.post(this::play);
+        if (ready() && TestControl.gamePid(this) <= 0) {
+            closeAfterGame = Settings.get(this, Settings.find("close_after_game")) != 0;
+            content.post(this::play);
+        }
         return true;
     }
 
@@ -389,6 +397,7 @@ public class LauncherActivity extends Activity {
         if (!busy) { View f = getCurrentFocus(); refresh(); if (f != null && !inContent(f)) f.requestFocus(); }
         // Back from the game. Once it has closed (not just gone to the background), send what Upload wrote to Steam.
         afterGame.run();
+        closeAfterGame(0);
         content.removeCallbacks(tempLater);
         content.postDelayed(tempLater, 1500);
     }
@@ -401,6 +410,21 @@ public class LauncherActivity extends Activity {
         if (TestControl.gamePid(this) > 0) { content.removeCallbacks(afterGame); content.postDelayed(afterGame, 1000); return; }
         cloudAfterGame = false;
         syncCloud(null);
+    }
+
+    /** GitHub #118: back from a game started by Quick Launch or a home shortcut: close the app, as a game would.
+     *  Not after a crash (the launcher says what happened), and only once the game's process has gone. Steam
+     *  sync waits for the game too (afterGame), so with cloud saves the app stays until that sync is done. */
+    private void closeAfterGame(int tries) {
+        if (!gameStartedToClose) return;
+        if (TestControl.gamePid(this) > 0 || (cloudAfterGame && cloudSaves()) || busy) {   // still ending, on top again, or syncing
+            if (tries < 40) content.postDelayed(() -> { if (!isFinishing()) closeAfterGame(tries + 1); }, 500);
+            return;
+        }
+        gameStartedToClose = closeAfterGame = false;
+        if (Reports.lastGameCrash(this) >= gameStartedAt) return;
+        android.util.Log.i("FF9Recomp", "game left: closing the app (close_after_game)");
+        finishAndRemoveTask();
     }
 
     @Override protected void onPause() { super.onPause(); if (content != null) { content.removeCallbacks(afterGame); content.removeCallbacks(tempLater); } }
@@ -756,6 +780,9 @@ public class LauncherActivity extends Activity {
 
     private void startGame(Intent g) {
         Settings.prefs(this).edit().putBoolean("temp_played", true).apply();
+        gameStartedToClose = closeAfterGame;
+        gameStartedAt = System.currentTimeMillis();
+        g.putExtra("close_after", closeAfterGame);   // #118: the leave dialog says the app closes
         if (Settings.prefs(this).getBoolean("swap_screens", false)) {
             android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
             android.view.Display[] ds = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
@@ -864,7 +891,7 @@ public class LauncherActivity extends Activity {
         { "Sound and text", "Language, volumes, voices and the launcher's sounds.",
             "@language", "music_volume", "sound_volume", "voice_boost", "menu_sounds" },
         { "Start and updates", "What happens when you open FF9Recomp, the launcher's rotation, and updates.",
-            "quick_launch", "start", "skip_intros", "launcher_rotation", "rotation_lock", "pip", "@update" },
+            "quick_launch", "close_after_game", "start", "skip_intros", "launcher_rotation", "rotation_lock", "pip", "@update" },
         { "Storage", "Where your game files, mods and saves are kept, and the temporary files.", "@storage" } };
 
     /** The Controls tabs' rows (searched with Settings). */

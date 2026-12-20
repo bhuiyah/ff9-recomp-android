@@ -81,6 +81,18 @@ final class Reports {
         return null;
     }
 
+    /** When the game's process last crashed or stopped responding (ms), 0 if it hasn't (or before Android 11). */
+    static long lastGameCrash(Context c) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        for (ApplicationExitInfo e : exits(c))
+            if (e.getProcessName().endsWith(":game")) {
+                int r = e.getReason();
+                return r == ApplicationExitInfo.REASON_CRASH_NATIVE || r == ApplicationExitInfo.REASON_CRASH
+                        || r == ApplicationExitInfo.REASON_ANR ? e.getTimestamp() : 0;
+            }
+        return 0;
+    }
+
     /** Builds the zip in the app's cache and returns it. */
     static File build(Context c, boolean withSaves, boolean withState) throws IOException {
         File dir = new File(c.getCacheDir(), "reports");

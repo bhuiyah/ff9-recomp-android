@@ -1505,7 +1505,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         nativePad(0, 0, 0, lx, ly, rx, ry);
         quitDialog = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Leave the game?")
-                .setMessage("Leave: you go back to the launcher. Back to the title: the game's soft reset, to its title screen. "
+                .setMessage((getIntent().getBooleanExtra("close_after", false) ? "Leave: the app closes. " : "Leave: you go back to the launcher. ") + "Back to the title: the game's soft reset, to its title screen. "
                         + "Either way, anything since your last save is lost.")
                 .setPositiveButton("Leave", (d, w) -> leaveGame())
                 .setNegativeButton("Keep playing", null)

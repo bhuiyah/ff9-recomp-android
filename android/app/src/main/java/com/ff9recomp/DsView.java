@@ -220,31 +220,32 @@ final class DsView {
         window(8, top, W - 16, H - top - 6, false, false);
         if (n == 0) return;
         boolean two = n <= 2;
-        float cw = (W - 60) / (two ? 2f : n);
+        float cw = (W - 60) / (float) (two ? n : n);      // one or two: each in the middle of its half (or of the whole)
         float ns = 34;                  // one size for all the names
-        for (int i = 0; i < n; i++) if (p.optJSONObject(i) != null) ns = Math.min(ns, fit(CompanionView.clean(p.optJSONObject(i).optString("name")), cw - (two ? 178 : 164) * 0.695f - 42, 34));
+        for (int i = 0; i < n; i++) if (p.optJSONObject(i) != null) ns = Math.min(ns, fit(CompanionView.clean(p.optJSONObject(i).optString("name")), two ? 410 : cw - 164 * 0.695f - 42, 34));
         for (int i = 0; i < n; i++) {
             JSONObject m = p.optJSONObject(i);
             if (m == null) continue;
-            float x = 34 + i * cw, h = two ? 178 : 164, up = m.optInt("row", 1) == 0 ? 24 : 0;
+            float cx = 34 + i * cw, h = two ? 178 : 164, up = m.optInt("row", 1) == 0 ? 24 : 0;
+            float x = two ? cx + (cw - 12 - (24 + h * 0.695f + 410)) / 2 : cx;
             if (i == sel) {
                 texture("Blue_dialog_bg", 0xFF24387C);
-                c.drawRoundRect(x - 12, top + 14, x + cw - 16, H - 20, 10, 10, fill);
+                c.drawRoundRect(cx - 12, top + 14, cx + cw - 16, H - 20, 10, 10, fill);
                 fill.setShader(null);
             }
-            glowIf(hot(CompanionView.H_DS, MEMBER + i), x - 18, top + 6, cw + 6, H - top - 18);
+            glowIf(hot(CompanionView.H_DS, MEMBER + i), cx - 18, top + 6, cw + 6, H - top - 18);
             long hp = m.optLong("hp"), mhp = Math.max(1, m.optLong("mhp"));
             face(m, x + 4, top + 30 - up, h, hp <= 0);
-            float tx = x + 4 + h * 0.695f + 20, rx = two ? tx + 215 : x + cw - 24;
+            float tx = x + 4 + h * 0.695f + 20, rx = two ? tx + 215 : cx + cw - 24, end = two ? tx + 410 : cx + cw - 16;
             String name = CompanionView.clean(m.optString("name")), hpt = String.valueOf(hp);
-            left(cut(name, x + cw - 16 - tx, ns), tx, top + 62, ns, CREAM);
+            left(cut(name, end - tx, ns), tx, top + 62, ns, CREAM);
             left(PanelText.t("HP"), tx, top + 110, 28, TEAL);
             right(hpt, rx, top + 158, fit(hpt, rx - tx, two ? 46 : 42), hp <= 0 ? KO : hp * 4 < mhp ? GOLD : CREAM);
-            if (two) { left(PanelText.t("MP"), tx + 255, top + 110, 28, TEAL); right(String.valueOf(m.optLong("mp")), Math.min(tx + 400, x + cw - 20), top + 158, 46, CREAM); }
+            if (two) { left(PanelText.t("MP"), tx + 255, top + 110, 28, TEAL); right(String.valueOf(m.optLong("mp")), Math.min(tx + 400, end - 4), top + 158, 46, CREAM); }
             plain(0xFF141618); c.drawRoundRect(tx, top + 174, rx, top + 189, 7, 7, fill);
             plain(hp * 4 < mhp ? 0xFFE2B23C : 0xFF5CC6A8);
             if (hp > 0) c.drawRoundRect(tx + 2, top + 176, tx + 2 + (rx - tx - 4) * Math.min(1, hp / (float) mhp), top + 187, 5, 5, fill);
-            hit(x - 12, top, cw, H - top, CompanionView.H_DS, MEMBER + i);
+            hit(cx - 12, top, cw, H - top, CompanionView.H_DS, MEMBER + i);
         }
     }
 
@@ -338,15 +339,20 @@ final class DsView {
         final boolean miss = missables() != null;
         final JSONObject geo = v.area;
         final String place = CompanionView.clean(s.optString("loc")), floorKey = geo == null ? "none" : v.areaKey,
-                key = floorKey + "|" + (map != null) + miss + k + v.typefaceReady() + place;
+                key = floorKey + "|" + (map != null) + miss + k + v.typefaceReady() + place + "|" + v.meGroup;
         if ((plan == null || !plan.key.equals(key)) && !key.equals(painting)) {
             painting = key;
-            final Path floor = new Path(v.areaFloor);
+            // levels: yours is the land; the others lie faint under it (the frame stays the whole place's)
+            final boolean levels = v.meGroup >= 0 && v.meGroup < v.groupFloor.size();
+            final Path all = new Path(v.areaFloor), floor = levels ? new Path(v.groupFloor.get(v.meGroup)) : all, others = new Path();
+            if (levels) for (int g = 0; g < v.groupFloor.size(); g++) if (g != v.meGroup) others.addPath(v.groupFloor.get(g));
+            final int[] ways = new int[v.shapeGroup.length];
+            for (int i = 0; i < ways.length; i++) ways[i] = v.way(v.shapeGroup[i]);
             final float titleW = wide(place, 50), scale = k;
             final android.graphics.Typeface face = v.typeface();
             PAINTER.execute(() -> {
                 try {
-                    final Plan q = paint(map, floor, geo, place, titleW, miss, scale, face);
+                    final Plan q = paint(map, all, floor, others, ways, geo, place, titleW, miss, scale, face);
                     q.key = key;
                     q.floor = floorKey;
                     v.post(() -> { if (key.equals(painting)) { plan = q; v.invalidate(); } });
@@ -357,14 +363,14 @@ final class DsView {
         else { plain(0xFF17100A); c.drawRect(0, 0, W, H, fill); }
     }
 
-    private static Plan paint(Bitmap map, Path floor, JSONObject geo, String place, float titleW, boolean miss, float cs, android.graphics.Typeface face) {
+    private static Plan paint(Bitmap map, Path all, Path floor, Path others, int[] ways, JSONObject geo, String place, float titleW, boolean miss, float cs, android.graphics.Typeface face) {
         Plan q = new Plan();
         int pw = Math.round(W * cs), ph = Math.round(H * cs);
         q.picture = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
         Canvas o = new Canvas(q.picture);
         paper(o, map, pw, ph, cs);
         RectF b = new RectF();
-        floor.computeBounds(b, true);
+        all.computeBounds(b, true);
         if (geo == null || b.width() <= 0) return q;
         float x0 = 130, x1 = W - 130, y0 = miss ? 250 : 190, y1 = BOTTOM - 62;
         q.sc = Math.min(0.4f, Math.min((x1 - x0) / b.width(), (y1 - y0) / Math.max(1, b.height())));   // a closet isn't blown up to a hall
@@ -375,6 +381,16 @@ final class DsView {
         m.setScale(q.sc * cs, q.sc * cs);
         m.postTranslate(q.x0 * cs, q.z0 * cs);
         floor.transform(m, land);
+        if (!others.isEmpty()) {     // the other levels: faint shapes, as if seen through the paper
+            Path o2 = new Path();
+            others.transform(m, o2);
+            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+            f.setStyle(Paint.Style.FILL_AND_STROKE); f.setStrokeJoin(Paint.Join.ROUND);
+            f.setColor(0x34502A0C); f.setStrokeWidth(10 * cs);
+            o.drawPath(o2, f);
+            f.setColor(0x30E8C08A); f.setStrokeWidth(2 * cs);
+            o.drawPath(o2, f);
+        }
         // the shallow water round it, ragged as on the painting; its shadow; the coast; the land, lighter inland
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.FILL_AND_STROKE);
@@ -420,15 +436,16 @@ final class DsView {
         for (int i = 0; sh != null && i < sh.length(); i++) {
             JSONArray e = sh.optJSONArray(i);
             if (e == null || e.optInt(0) != 4) continue;
+            int way = i < ways.length ? ways[i] : 0;
             float x = q.x0 + (e.optInt(2) + e.optInt(4) / 2f) * q.sc, y = q.z0 - (e.optInt(3) + e.optInt(5) / 2f) * q.sc, best = Float.MAX_VALUE;
             int bx = -1, by = -1;
             for (int yy = 0; yy < gh; yy++) for (int xx = 0; xx < gw; xx++) if (solid[yy * gw + xx]) {
                 float dx = xx * 8 + 4 - x, dy = yy * 8 + 4 - y, d = dx * dx + dy * dy;
                 if (d < best) { best = d; bx = xx; by = yy; }
             }
-            if (bx < 0) continue;
-            if (best > 200) { x = bx * 8 + 4; y = by * 8 + 4; }
-            q.exits.add(new float[] { x, y, (float) Math.atan2(y - (y0 + y1) / 2, x - (x0 + x1) / 2) });
+            if (bx < 0 && way == 0) continue;
+            if (best > 200 && way == 0) { x = bx * 8 + 4; y = by * 8 + 4; }      // on another level: where it is
+            q.exits.add(new float[] { x, y, (float) Math.atan2(y - (y0 + y1) / 2, x - (x0 + x1) / 2), way });
             said.add(e.length() > 6 ? whole(e.optString(e.length() - 1), place) : "");
         }
         q.around = String.join(" ", said);
@@ -534,8 +551,17 @@ final class DsView {
         }
     }
 
+    /** A small yellow arrowhead: up a level, or down. */
+    private void step(float x, float y, boolean up) {
+        float h = up ? -11 : 11;
+        shape.reset(); shape.moveTo(x, y + h); shape.lineTo(x + 12, y - h); shape.lineTo(x - 12, y - h); shape.close();
+        plain(0xFFFFE85A); c.drawPath(shape, fill);
+        line.setStrokeWidth(3); line.setColor(INK); c.drawPath(shape, line);
+    }
+
     private void marks(Plan p) {
         for (float[] e : p.exits) for (int pass = 0; pass < 2; pass++) {
+            if (e[3] != 0 && pass == 0) { c.saveLayerAlpha(null, 130); }
             float r = pass == 0 ? 31 : 21;
             shape.reset();
             for (int j = 0; j < 3; j++) {
@@ -546,6 +572,7 @@ final class DsView {
             shape.close();
             plain(pass == 0 ? INK : 0xFFCE341E);
             c.drawPath(shape, fill);
+            if (e[3] != 0 && pass == 1) { c.restore(); step(e[0] + 30, e[1] - 26, e[3] > 0); }
         }
         for (Object[] n : p.names) inked((String) n[0], (Float) n[1], (Float) n[2], 34, INK, HALO, Paint.Align.LEFT);
         JSONArray sh = v.area.optJSONArray("s");
@@ -555,12 +582,15 @@ final class DsView {
             int kind = e == null ? 0 : e.optInt(0);
             if (kind < 5 || kind > 8) continue;       // 9 (what else has a ! or ?) stays with the panels: too many small marks
             float x = p.x0 + e.optInt(2) * p.sc, y = p.z0 - e.optInt(3) * p.sc;
+            boolean away = i < v.shapeGroup.length && v.way(v.shapeGroup[i]) != 0;       // on another level: faint
+            if (away) c.saveLayerAlpha(null, 100);
             if (kind == 7) {
                 moogles.add(new float[] { e.optInt(2), e.optInt(3) });
                 Bitmap b = art("Icon_help_mog_dialog");
                 if (b != null) tall(b, x - 30f * b.getWidth() / b.getHeight(), y - 38, 60);
             } else if (kind == 6) chest(x, y, e.optInt(4) == 1);
             else diamond(x, y, kind == 8 ? 13 : 16, kind == 8 ? 0xFFF4CE60 : 0xFFFFF4C4);
+            if (away) c.restore();
         }
         JSONObject live = s.optJSONObject("map");
         JSONArray o = live == null ? null : live.optJSONArray("a");

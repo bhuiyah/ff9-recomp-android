@@ -16,6 +16,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -65,6 +66,18 @@ public static class AreaMap {
                 float deg = Get(me, "rotAngle") is UnityEngine.Vector3 r ? r.y : 0;
                 if (log && Clock.Frame % 30 == 0) Log.Info($"area map player {p[0]:0} {p[2]:0} rot {deg:0}");
                 b.Append(",\"p\":["); XZ(b, p[0], p[2]); b.Append(',').Append((((int)(deg + 180 - yawDeg)) % 360 + 360) % 360).Append(']');
+                if (levels.Count > 1) {
+                    int lv = LevelAt(p[0], p[2], -p[1]);
+                    b.Append(",\"lv\":").Append(lv);
+                    if (log && Clock.Frame % 30 == 0) {
+                        string under = "";
+                        foreach (var t in tris) {
+                            float d0 = (t.x[1] - t.x[0]) * (p[2] - t.z[0]) - (t.z[1] - t.z[0]) * (p[0] - t.x[0]), d1 = (t.x[2] - t.x[1]) * (p[2] - t.z[1]) - (t.z[2] - t.z[1]) * (p[0] - t.x[1]), d2 = (t.x[0] - t.x[2]) * (p[2] - t.z[2]) - (t.z[0] - t.z[2]) * (p[0] - t.x[2]);
+                            if ((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)) under += $" [{t.level}: {t.y[0]:0} {t.y[1]:0} {t.y[2]:0}]";
+                        }
+                        Log.Info($"area map player level {lv} at {p[0]:0} {p[1]:0} {p[2]:0}, under it:{under}");
+                    }
+                }
             }
             b.Append(",\"a\":[");
             int n = 0;
@@ -89,7 +102,12 @@ public static class AreaMap {
         Companion.Str(b, Companion.Clean(Companion.Call(Companion.TextTool, "LocationName", fld) as string));
         b.Append(",\"s\":[").Append(floor);
         if (things.Length > 0) b.Append(floor.Length > 0 ? "," : "").Append(things);
-        b.Append("]}");
+        b.Append(']');
+        if (levels.Count > 1) {     // one level: the geometry as before
+            b.Append(",\"lv\":[").Append(string.Join(",", floorLv)).Append(floorLv.Count > 0 && thingLv.Count > 0 ? "," : "").Append(string.Join(",", thingLv)).Append(']');
+            b.Append(",\"levels\":[").Append(string.Join(",", levels.Select(l => $"[{(int)l.lo},{(int)l.hi}]"))).Append(']');
+        }
+        b.Append('}');
         string json = b.ToString();
         if (log) Log.Info($"area map {fld} rev {rev}: {json.Length} bytes, {things}");
         FeedDump.Write($"map-{fld}.json", json);
@@ -116,6 +134,36 @@ public static class AreaMap {
 
     static short[] C(object? vec) => Get(vec, "coord") as short[] ?? new short[3];
 
+    // ---- levels (FF7Recomp 2.0.62's): the walkmesh in pieces that no walk joins (only a script: a ladder,
+    // a jump, a lift). Each piece is a level, with its heights; the map draws the player's, the rest faint.
+    sealed class Tri { public readonly float[] x = new float[3], y = new float[3], z = new float[3]; public int level; }
+    static readonly List<Tri> tris = new();
+    static readonly List<(float lo, float hi)> levels = new();
+
+    // the level of a place: the piece under it (the nearest in height when there are several, -1 when
+    // nobody can tell: a region has no height); off the floor, the nearest piece
+    static int LevelAt(float x, float z, float? y) {
+        if (levels.Count < 2) return levels.Count - 1;
+        int best = -1, near = -1; float bestD = float.MaxValue, nearD = float.MaxValue; bool split = false;
+        foreach (var t in tris) {
+            float d0 = (t.x[1] - t.x[0]) * (z - t.z[0]) - (t.z[1] - t.z[0]) * (x - t.x[0]);
+            float d1 = (t.x[2] - t.x[1]) * (z - t.z[1]) - (t.z[2] - t.z[1]) * (x - t.x[1]);
+            float d2 = (t.x[0] - t.x[2]) * (z - t.z[2]) - (t.z[0] - t.z[2]) * (x - t.x[2]);
+            bool inside = (d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0);
+            float cy = (t.y[0] + t.y[1] + t.y[2]) / 3;
+            if (inside) {
+                float d = y.HasValue ? Math.Abs(cy - y.Value) : 0;
+                if (best >= 0 && t.level != best && !y.HasValue) split = true;
+                if (d < bestD) { bestD = d; best = t.level; }
+            } else {
+                float cx = (t.x[0] + t.x[1] + t.x[2]) / 3 - x, cz = (t.z[0] + t.z[1] + t.z[2]) / 3 - z, dy = y.HasValue ? cy - y.Value : 0;
+                float d = cx * cx + cz * cz + dy * dy * 4;
+                if (d < nearD) { nearD = d; near = t.level; }
+            }
+        }
+        return split ? -1 : best >= 0 ? best : y.HasValue ? near : -1;
+    }
+
     // the walkmesh: every triangle of every floor, in field units
     static string Floor(object bgi) {
         var b = new StringBuilder(16384);
@@ -123,24 +171,59 @@ public static class AreaMap {
         var tris = Get(bgi, "triList") as IList; var verts = Get(bgi, "vertexList") as IList;
         if (tris == null || verts == null || Get(bgi, "floorList") is not IList floors) return "";
         int n = 0;
+        AreaMap.tris.Clear(); levels.Clear(); floorLv.Clear();
+        var at = new Dictionary<int, int>();             // the game's triangle -> ours
+        var parent = new List<int>();
+        int Root(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
         foreach (var f in floors) {
             var fo = C(Get(f, "orgPos"));
             if (Get(f, "triNdxList") is not IList idx) continue;
             foreach (var ti in idx) {
                 int t = Convert.ToInt32(ti);
-                if (t < 0 || t >= tris.Count || Get(tris[t], "vertexNdx") is not short[] vn) continue;
+                if (t < 0 || t >= tris.Count || Get(tris[t], "vertexNdx") is not short[] vn || at.ContainsKey(t)) continue;
+                var tr = new Tri();
                 b.Append(n++ > 0 ? ",[0,0" : "[0,0");
                 for (int k = 0; k < 3; k++) {
                     var v = C(verts[vn[k]]);
-                    b.Append(','); XZ(b, v[0] + fo[0] + o[0], v[2] + fo[2] + o[2]);
+                    tr.x[k] = v[0] + fo[0] + o[0]; tr.y[k] = -(v[1] + fo[1] + o[1]); tr.z[k] = v[2] + fo[2] + o[2];   // y up
+                    b.Append(','); XZ(b, tr.x[k], tr.z[k]);
                 }
                 b.Append(']');
+                at[t] = AreaMap.tris.Count; AreaMap.tris.Add(tr); parent.Add(parent.Count);
             }
         }
-        if (log) Log.Info($"area map floor: {n} triangles");
+        // the pieces: triangles that are each other's neighbours (walking from one to the other) are one
+        foreach (var (t, i) in at)
+            if (Get(tris[t], "neighborNdx") is short[] nb)
+                foreach (short m in nb) if (m >= 0 && at.TryGetValue(m, out int j)) { int a = Root(i), c = Root(j); if (a != c) parent[a] = c; }
+        // a scrap of a few triangles (a step, a platform for a scene) is no level of its own: it goes with
+        // the nearest larger piece
+        var size = new Dictionary<int, int>();
+        for (int i = 0; i < AreaMap.tris.Count; i++) { int r = Root(i); size[r] = size.TryGetValue(r, out int z) ? z + 1 : 1; }
+        float Cx(int i) => (AreaMap.tris[i].x[0] + AreaMap.tris[i].x[1] + AreaMap.tris[i].x[2]) / 3;
+        float Cz(int i) => (AreaMap.tris[i].z[0] + AreaMap.tris[i].z[1] + AreaMap.tris[i].z[2]) / 3;
+        var big = new List<int>();
+        for (int i = 0; i < AreaMap.tris.Count; i++) if (size[Root(i)] >= 6) big.Add(i);
+        var home = new int[AreaMap.tris.Count];
+        for (int i = 0; i < AreaMap.tris.Count; i++) {
+            home[i] = Root(i);
+            if (size[home[i]] >= 6 || big.Count == 0) continue;
+            float best = float.MaxValue;
+            foreach (int j in big) { float dx = Cx(j) - Cx(i), dz = Cz(j) - Cz(i), d = dx * dx + dz * dz; if (d < best) { best = d; home[i] = Root(j); } }
+        }
+        var num = new Dictionary<int, int>();
+        for (int i = 0; i < AreaMap.tris.Count; i++) {
+            int r = home[i];
+            if (!num.TryGetValue(r, out int lv)) { num[r] = lv = levels.Count; levels.Add((float.MaxValue, float.MinValue)); }
+            var tr = AreaMap.tris[i]; tr.level = lv;
+            levels[lv] = (Math.Min(levels[lv].lo, tr.y.Min()), Math.Max(levels[lv].hi, tr.y.Max()));
+            floorLv.Add(lv);
+        }
+        if (log) Log.Info($"area map floor: {n} triangles, {levels.Count} levels: {string.Join(" ", levels.Select(l => $"{l.lo:0}..{l.hi:0}"))}");
         return b.ToString();
     }
 
+    static readonly List<int> floorLv = new(), thingLv = new();
     static IDictionary? geo;
     static readonly Dictionary<int, int> kindOfModel = new();
     // 6 treasure chest, 7 a moogle (they save the game), 0 anyone else
@@ -223,7 +306,10 @@ public static class AreaMap {
     static string Things(object? ee) {
         var b = new StringBuilder(1024);
         int n = 0;
+        thingLv.Clear();
+        int lvNow = -1;
         void Add(int kind, int x, int z, int w, int d, string label) {
+            thingLv.Add(lvNow);
             b.Append(n++ > 0 ? ",[" : "[").Append(kind).Append(",0,").Append(x).Append(',').Append(z).Append(',').Append(w).Append(',').Append(d);
             if (label.Length > 0) { b.Append(','); Companion.Str(b, label); }
             b.Append(']');
@@ -257,21 +343,27 @@ public static class AreaMap {
                     int x = (int)(qx * cs - qz * sn), z = (int)(qx * sn + qz * cs);
                     x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); z0 = Math.Min(z0, z); z1 = Math.Max(z1, z);
                 }
+                float sx = 0, sz = 0;
+                for (int i = 0; i < count; i++) { sx += L(Get(q.GetValue(i), "x")); sz += L(Get(q.GetValue(i), "z")); }
+                lvNow = LevelAt(sx / count, sz / count, null);
                 if (jump >= 0) Add(4, x0, z0, x1 - x0, z1 - z0, Where(jump));
                 else if (item >= 0 || w.taken.Count > 0) Add(8, (x0 + x1) / 2, (z0 + z1) / 2, 0, 0, "");
                 else Look((x0 + x1) / 2, (z0 + z1) / 2);
             } else if (cid == 4 && Get(ob, "pos") is float[] p && p.Length > 2) {
                 int kind = Kind(ob);
                 int x = TX(p[0], p[2]), z = TZ(p[0], p[2]);
+                lvNow = LevelAt(p[0], p[2], -p[1]);
                 if (kind == 7) Add(7, x, z, 0, 0, "");
                 else if (kind == 6) Add(6, x, z, taken ? 1 : 0, 0, "");   // a mark only, not what it is
                 else if (item >= 0 && !taken) Add(5, x, z, 0, 0, "");
             } else if (cid != 3 && cid != 4 && w.icon && w.at && !taken) {
                 int x = TX(w.x, w.z), z = TZ(w.x, w.z);
+                lvNow = LevelAt(w.x, w.z, null);
                 if (w.find || item >= 0) Add(8, x, z, 0, 0, ""); else Look(x, z);
             }
             if (log && logObjs && (jump >= 0 || item >= 0 || w.icon)) Log.Info($"area map obj uid {L(Get(ob, "uid"))} cid {cid} model {L(Get(ob, "model"))} jump {jump} item {item} icon {w.icon} find {w.find} at {w.x},{w.z} bits {string.Join("/", w.taken)} taken {taken}");
         }
+        lvNow = -1;
         foreach (var (x, z, c) in looks) Add(9, x / c, z / c, 0, 0, "");
         logObjs = false;
         return b.ToString();

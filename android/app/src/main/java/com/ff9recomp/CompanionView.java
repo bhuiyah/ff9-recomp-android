@@ -1859,6 +1859,16 @@ public class CompanionView extends View {
     String areaKey = "";          // the floor and the ways out: the DS view paints its chart again when it changes
     private int areaRev = -1;
     final Path areaFloor = new Path();
+    // levels (FF7Recomp 2.0.62's; Core/AreaMap.cs): the floor in pieces no walk joins; pieces at about the
+    // same height make a group. The player's group is drawn as always, the others faint under it.
+    final List<Path> groupFloor = new ArrayList<>();
+    private final List<Path> groupEdge = new ArrayList<>();
+    int[] shapeGroup = new int[0];       // each of the geometry's shapes: its group, -1 none
+    float[] groupMid = new float[0];
+    private int[] levelGroup = new int[0];
+    int meGroup = -1;                    // the player's group (-1: one level, or not known)
+    /** Whether group g is above (1) or below (-1) the player's, 0 the same or not known. */
+    int way(int g) { return meGroup < 0 || g < 0 || g == meGroup || g >= groupMid.length ? 0 : groupMid[g] > groupMid[meGroup] ? 1 : -1; }
     private final Path areaEdge = new Path();
     private float aMinX, aMaxX, aMinZ, aMaxZ, fMinX, fMaxX, fMinZ, fMaxZ, pX, pZ, pDeg, tPX, tPZ, tPDeg;
     private boolean havePlayer, framed;
@@ -1872,6 +1882,8 @@ public class CompanionView extends View {
         int rev = m == null ? 0 : m.optInt("rev");
         if (rev <= 0) { if (area != null && !"field".equals(state.optString("mode"))) { area = null; areaRev = -1; } return; }
         JSONArray p = m.optJSONArray("p");
+        int lv = m.optInt("lv", -1);
+        meGroup = lv >= 0 && lv < levelGroup.length ? levelGroup[lv] : -1;
         if (p != null && p.length() >= 3) { tPX = p.optInt(0); tPZ = p.optInt(1); tPDeg = p.optInt(2); if (!havePlayer) { pX = tPX; pZ = tPZ; pDeg = tPDeg; } havePlayer = true; }
         else havePlayer = false;
         if (rev == areaRev) return;
@@ -1884,6 +1896,8 @@ public class CompanionView extends View {
             int id = geo.optInt("id");
             area = geo;
             buildArea(geo, id != areaId);
+            int plv = m.optInt("lv", -1);                         // the levels are known now
+            meGroup = plv >= 0 && plv < levelGroup.length ? levelGroup[plv] : -1;
             JSONArray sh = geo.optJSONArray("s");
             int hash = 7;
             for (int i = 0; sh != null && i < sh.length(); i++) { JSONArray e = sh.optJSONArray(i); if (e != null && (e.optInt(0) == 0 || e.optInt(0) == 4)) hash = hash * 31 + e.toString().hashCode(); }
@@ -1897,6 +1911,31 @@ public class CompanionView extends View {
         areaFloor.reset(); areaEdge.reset();
         areaFloor.setFillType(Path.FillType.WINDING);
         JSONArray s = geo.optJSONArray("s");
+        // levels into groups: height ranges that overlap (with 150 units to spare) are one
+        JSONArray lvs = geo.optJSONArray("levels"), lvOf = geo.optJSONArray("lv");
+        int nl = lvs == null ? 0 : lvs.length();
+        int[] grp = new int[nl];
+        float[][] rg = new float[nl][2];
+        for (int i = 0; i < nl; i++) { JSONArray q = lvs.optJSONArray(i); rg[i][0] = q == null ? 0 : q.optInt(0); rg[i][1] = q == null ? 0 : q.optInt(1); grp[i] = i; }
+        for (boolean changed = true; changed; ) {
+            changed = false;
+            for (int i = 0; i < nl; i++) for (int j = 0; j < nl; j++)
+                if (grp[i] != grp[j] && rg[i][0] - 150 <= rg[j][1] && rg[j][0] - 150 <= rg[i][1]) { int a = Math.min(grp[i], grp[j]); grp[i] = grp[j] = a; changed = true; }
+        }
+        HashMap<Integer, Integer> num = new HashMap<>();
+        for (int i = 0; i < nl; i++) { Integer k = num.get(grp[i]); if (k == null) num.put(grp[i], k = num.size()); grp[i] = k; }
+        int ng = Math.max(1, num.size());
+        levelGroup = grp;
+        float[] lo = new float[ng], hi = new float[ng];
+        java.util.Arrays.fill(lo, Float.MAX_VALUE); java.util.Arrays.fill(hi, -Float.MAX_VALUE);
+        for (int i = 0; i < nl; i++) { lo[grp[i]] = Math.min(lo[grp[i]], rg[i][0]); hi[grp[i]] = Math.max(hi[grp[i]], rg[i][1]); }
+        groupMid = new float[nl > 0 ? ng : 0];
+        for (int i = 0; i < groupMid.length; i++) groupMid[i] = (lo[i] + hi[i]) / 2;
+        groupFloor.clear(); groupEdge.clear();
+        for (int i = 0; i < (nl > 1 ? ng : 0); i++) { Path f = new Path(); f.setFillType(Path.FillType.WINDING); groupFloor.add(f); groupEdge.add(new Path()); }
+        int ns = s == null ? 0 : s.length();
+        shapeGroup = new int[ns];
+        for (int i = 0; i < ns; i++) { int l = lvOf == null ? -1 : lvOf.optInt(i, -1); shapeGroup[i] = nl > 1 && l >= 0 && l < nl ? grp[l] : -1; }
         float x0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, z0 = Float.MAX_VALUE, z1 = -Float.MAX_VALUE;
         HashMap<Long, Integer> edges = new HashMap<>();
         for (int i = 0; s != null && i < s.length(); i++) {
@@ -1908,9 +1947,11 @@ public class CompanionView extends View {
                 for (int j = 2; j + 1 < e.length() && n < 16 && !(e.opt(j) instanceof String); j += 2) { v[n++] = e.optInt(j); v[n++] = e.optInt(j + 1); }
                 if (n < 6) continue;
                 // the floor is drawn with z up: (x, -z)
-                areaFloor.moveTo(v[0], -v[1]);
-                for (int k = 2; k < n; k += 2) areaFloor.lineTo(v[k], -v[k + 1]);
-                areaFloor.close();
+                for (Path f : shapeGroup[i] >= 0 && shapeGroup[i] < groupFloor.size() ? new Path[] { areaFloor, groupFloor.get(shapeGroup[i]) } : new Path[] { areaFloor }) {
+                    f.moveTo(v[0], -v[1]);
+                    for (int k = 2; k < n; k += 2) f.lineTo(v[k], -v[k + 1]);
+                    f.close();
+                }
                 for (int k = 0; k < n; k += 2) {
                     x0 = Math.min(x0, v[k]); x1 = Math.max(x1, v[k]); z0 = Math.min(z0, v[k + 1]); z1 = Math.max(z1, v[k + 1]);
                     int a = k, b = (k + 2) % n;
@@ -1935,7 +1976,10 @@ public class CompanionView extends View {
                 int a = k, b = (k + 2) % n;
                 long ka = ((long) v[a] << 16) ^ (v[a + 1] & 0xFFFFL), kb = ((long) v[b] << 16) ^ (v[b + 1] & 0xFFFFL);
                 Integer c = edges.get(Math.min(ka, kb) * 31 + Math.max(ka, kb));
-                if (c != null && c == 1) { areaEdge.moveTo(v[a], -v[a + 1]); areaEdge.lineTo(v[b], -v[b + 1]); }
+                if (c != null && c == 1) {
+                    Path ed = shapeGroup[i] >= 0 && shapeGroup[i] < groupEdge.size() ? groupEdge.get(shapeGroup[i]) : areaEdge;
+                    ed.moveTo(v[a], -v[a + 1]); ed.lineTo(v[b], -v[b + 1]);
+                }
             }
         }
         if (x0 > x1) { x0 = -500; x1 = 500; z0 = -500; z1 = 500; }
@@ -1967,12 +2011,23 @@ public class CompanionView extends View {
         c.save();
         c.translate(ox, oz); c.scale(sc, sc);
         fill.setShader(null);
-        fill.setColor(alpha(0xFF3A4A78, 0.75f * fade));
-        c.drawPath(areaFloor, fill);
-        line.setColor(alpha(0xFFB8C8F0, 0.85f * fade));
-        line.setStrokeWidth(2.5f * u / sc);
         line.setStrokeJoin(Paint.Join.ROUND); line.setStrokeCap(Paint.Cap.ROUND);
-        c.drawPath(areaEdge, line);
+        if (groupFloor.isEmpty() || meGroup < 0) {
+            fill.setColor(alpha(0xFF3A4A78, 0.75f * fade));
+            c.drawPath(areaFloor, fill);
+            line.setColor(alpha(0xFFB8C8F0, 0.85f * fade));
+            line.setStrokeWidth(2.5f * u / sc);
+            c.drawPath(areaEdge, line);
+            for (Path e : groupEdge) c.drawPath(e, line);
+        } else for (int pass = 0; pass < 2; pass++) for (int g = 0; g < groupFloor.size(); g++) {   // the other levels faint, under yours
+            boolean mine = g == meGroup;
+            if (mine != (pass == 1)) continue;
+            fill.setColor(alpha(mine ? 0xFF3A4A78 : 0xFF2A3350, (mine ? 0.75f : 0.45f) * fade));
+            c.drawPath(groupFloor.get(g), fill);
+            line.setColor(alpha(0xFFB8C8F0, (mine ? 0.85f : 0.3f) * fade));
+            line.setStrokeWidth((mine ? 2.5f : 1.6f) * u / sc);
+            c.drawPath(groupEdge.get(g), line);
+        }
         c.restore();
         JSONArray s = area.optJSONArray("s");
         // exits: amber gates that breathe, with where they lead (labels kept apart)
@@ -1986,13 +2041,15 @@ public class CompanionView extends View {
             RectF b = new RectF(ox + x * sc, oz - (z + d) * sc, ox + (x + w) * sc, oz - z * sc);
             if (b.width() < 16 * u) b.inset((b.width() - 16 * u) / 2, 0);
             if (b.height() < 16 * u) b.inset(0, (b.height() - 16 * u) / 2);
-            fill.setColor(alpha(0xFFFFB840, (0.18f + 0.22f * br) * fade));
+            int way = way(i < shapeGroup.length ? shapeGroup[i] : -1);
+            float ef = way != 0 ? fade * 0.45f : fade;
+            fill.setColor(alpha(0xFFFFB840, (0.18f + 0.22f * br) * ef));
             c.drawRoundRect(b, 6 * u, 6 * u, fill);
-            line.setColor(alpha(0xFFFFC45A, (0.6f + 0.4f * br) * fade)); line.setStrokeWidth(3 * u);
+            line.setColor(alpha(0xFFFFC45A, (0.6f + 0.4f * br) * ef)); line.setStrokeWidth(3 * u);
             c.drawRoundRect(b, 6 * u, 6 * u, line);
             String lab = e.length() > 6 ? e.optString(e.length() - 1) : "";
             if (!lab.isEmpty()) {
-                lab = "→ " + lab;
+                lab = (way > 0 ? "▲ " : way < 0 ? "▼ " : "→ ") + lab;
                 float ts = 24 * u; text.setTextSize(ts);
                 float tw = text.measureText(lab);
                 float lx = Math.max(v.left + 6 * u, Math.min(v.right - tw - 6 * u, b.centerX() - tw / 2));
@@ -2019,6 +2076,7 @@ public class CompanionView extends View {
             if (kind < 5) continue;
             float X = ox + e.optInt(2) * sc, Y = oz - e.optInt(3) * sc;
             String lab = e.length() > 6 ? e.optString(e.length() - 1) : "";
+            if (way(i < shapeGroup.length ? shapeGroup[i] : -1) != 0) c.saveLayerAlpha(null, 100); else c.save();   // on another level: faint
             if (kind == 7) {          // a moogle: white with its red pom-pom
                 line.setColor(0xFF201810); line.setStrokeWidth(2.5f * u);
                 fill.setColor(0xFFF6F2EA); c.drawCircle(X, Y, 15 * u, fill); c.drawCircle(X, Y, 15 * u, line);
@@ -2057,6 +2115,7 @@ public class CompanionView extends View {
                 fill.setColor(0xB00A1230); c.drawRoundRect(lx - 5 * u, ly - ts, lx + tw + 5 * u, ly + 7 * u, 6 * u, 6 * u, fill);
                 label(c, lab, lx, ly, ts, TEXT, Paint.Align.LEFT);
             }
+            c.restore();
         }
         // the other people
         JSONObject m = state.optJSONObject("map");

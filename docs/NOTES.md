@@ -1950,3 +1950,15 @@ The swirl stayed black. Three things, all needed:
   open the keyboard: focusContent skips it.
 - Tested on the emulator (ff9-emu, no game): every page and tab, a group by controller (A, Left / Right, B), the choices
   window, search, the Shortcuts picker taking R3 with its warning, Play's rows by touch. The Thor was not connected.
+
+## Levels on the area map (1.0.57; FF7Recomp 2.0.62's)
+- Core/AreaMap.cs: the walkmesh's triangles joined by `neighborNdx` (walking from one to the other) are one piece; a piece of
+  fewer than 6 triangles (a step, a platform for a scene) goes with the nearest larger one. Each piece is a level with its heights
+  (y up: the game's y negated, as the player's `pos[1]`). More than one: the geometry gets `"lv"` (each shape's level, -1 none:
+  a region's dot) and `"levels"` ([low,high]), the live map `"lv"` (the player's level: the piece under the player nearest in height).
+- An exit (a region, no height) has the level under its middle when only one piece is there, else -1. FF9 has no ladders on the
+  walkmesh (its ladders are scripts), so no kind 12.
+- The views group levels whose heights overlap (150 to spare): the player's group as always, the others faint under it; an exit on
+  another level is faint with a ▲ or ▼ (DS view: a yellow arrowhead). Seen in 43 fields: 6 with two groups, e.g. Dali/Field (450,
+  the upper path) and A. Castle/Neptune (1752, the statue's platform). The DS view paints its chart again when the player's group changes.
+- The DS view's party strip: one or two members each in the middle of their half (they leaned left).

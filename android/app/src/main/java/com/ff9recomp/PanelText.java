@@ -76,7 +76,7 @@ final class PanelText {
         es("Can be missed", "Se puede perder"); es("Records", "Récords"); es("Save state", "Guardar estado"); es("Load state", "Cargar estado");
         es("Nothing can be missed right now, kupo.", "Ahora no hay nada que perder, kupó.");
         es("The map isn't here yet, kupo.", "El mapa aún no está aquí, kupó.");
-        es("Settings > Screens turns these off.", "Se desactivan en Settings > Screens.");
+        es("Settings > Second screen turns these off.", "Se desactivan en Settings > Second screen.");
     }
 
     /** s in the game's language, or s itself. */

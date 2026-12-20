@@ -1628,7 +1628,7 @@ public class CompanionView extends View {
             }
             y += 12 * u;
         }
-        label(c, "Settings > Screens turns these off.", in.left, y + 26 * u, 22 * u, LABEL, Paint.Align.LEFT);
+        label(c, "Settings > Second screen turns these off.", in.left, y + 26 * u, 22 * u, LABEL, Paint.Align.LEFT);
         y += 40 * u;
         contentH = y + scroll - in.top;
     }

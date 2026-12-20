@@ -56,7 +56,7 @@ public class LauncherActivity extends Activity {
     private FrameLayout content;
     private Button playButton;
     private final Map<String, Button> nav = new HashMap<>();
-    private String page = "mods";
+    private String page = "home";
     /** Settings opens as a page of its own (as FF8Recomp 0.2.10): its window takes the menu's place,
      *  with Back and a table of contents, one entry per heading of the page; the section in view is
      *  lit as the page scrolls, a tap scrolls to its heading. */
@@ -141,21 +141,19 @@ public class LauncherActivity extends Activity {
         if (portraitLayout) menu.setOrientation(LinearLayout.HORIZONTAL);
         menu.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         menu.setPadding(dp(8), dp(6), dp(8), dp(6));
-        playButton = menuItem("Play", null);
+        // 2026-12-19 redesign (the user; as FF8Recomp 0.4.28): seven entries, what were entries of their
+        // own are tabs (L1 / R1); Quit is on Help
+        playButton = menuItem("Play", "home");
         playButton.setTextSize(19);
         playButton.setTypeface(Typeface.DEFAULT_BOLD);
         menu.addView(playButton);
         menu.addView(menuItem("Mods", "mods"));
-        menu.addView(menuItem("Get mods", "catalog"));
-        menu.addView(menuItem("Downloads", "downloads"));
         menu.addView(menuItem("Saves", "states"));
-        menu.addView(menuItem("Achievements", "achievements"));
-        menu.addView(menuItem("Settings  \u203A", "settings"));   // › : a page of its own
-        menu.addView(menuItem("Game files", "game"));
-        menu.addView(menuItem("Report a problem", "report"));
-        Button quit = menuItem("Quit", null);
-        quit.setOnClickListener(v -> quit());
-        menu.addView(quit);
+        menu.addView(menuItem("Settings", "settings"));
+        menu.addView(menuItem("Controls", "controls"));
+        menu.addView(menuItem("Game", "game"));
+        menu.addView(menuItem("Help", "report"));
+        for (String[] h : MENU_HELP) { Button mb = nav.get(h[0]); if (mb != null) helpOf.put(mb, h[1]); }
         LinearLayout bar = side;   // portrait: the menu and Settings' window side by side in a row that scrolls
         if (portraitLayout) { bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL); }
         int sideW = portraitLayout ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(smallScreen ? 150 : 200);
@@ -199,10 +197,16 @@ public class LauncherActivity extends Activity {
         status = text("", 14, TEXT);
         status.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         status.setPadding(dp(16), dp(8), dp(16), dp(8));
-        status.setMaxLines(2);
+        status.setMaxLines(3);
+        status.setMinLines(2);     // the HELP line: two lines, so the page doesn't jump as the cursor moves
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         right.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        right.addView(space(10));
+        right.addView(space(smallScreen ? 4 : 8));
+        tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        tabBar.setVisibility(View.GONE);
+        right.addView(tabBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         content = new FrameLayout(this);
         content.setBackground(window(WIN_TOP, WIN_BOTTOM, 10));
         if (smallScreen) content.setPadding(dp(10), dp(8), dp(10), dp(8));
@@ -218,19 +222,20 @@ public class LauncherActivity extends Activity {
             setContentView(outer);
         } else setContentView(root);
         hideSystemBars();
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> showHelp(now));
 
         if (!install.hasGame()) page = "game";
         refresh();
         if (Storage.sdMissing(this)) content.post(() -> message("SD card not found",
-                "Your game, mods and saves are on an SD card that isn't inserted. Put it back in, or move the files to internal storage under Game files."));
+                "Your game, mods and saves are on an SD card that isn't inserted. Put it back in, or move the files to internal storage under Settings > Storage."));
         String customProblem = Storage.customProblem(this);
         if (customProblem != null) content.post(() -> message("Your folder can't be used",
                 customProblem + ". Until that is fixed the launcher uses the app's own folder, so your game, mods and saves are missing. "
-                + "Game files > Storage > Choose another folder asks for the access again."));
+                + "Settings > Storage > Choose another folder asks for the access again."));
         String modsProblem = customProblem == null ? Storage.modsProblem(this) : null;
         if (modsProblem != null) content.post(() -> message("Your mods folder can't be used",
                 modsProblem + ". Until that is fixed your mods are missing and the game starts without them. "
-                + "Game files > Storage > Mods folder asks for the access again, or moves the mods back."));
+                + "Settings > Storage > Mods folder asks for the access again, or moves the mods back."));
         (ready() ? playButton : nav.get(page)).requestFocus();
         handleTestIntent(getIntent());
         if (!handleShortcut(getIntent()) && b == null && !quickLaunched && Settings.get(this, Settings.find("quick_launch")) != 0
@@ -445,12 +450,10 @@ public class LauncherActivity extends Activity {
     // ------------------------------------------------------------------ pages
 
     private void show(String which) {
-        boolean entering = "settings".equals(which) && !"settings".equals(page);
-        if (entering && !"memoria".equals(page)) pageBeforeSettings = page;   // Memoria's page is Settings' own
         boolean backToRow = "catalog".equals(which) && "mod".equals(page) && catReturnFocus != null;
         page = which;
         refresh();
-        if (entering && settingsBack != null) settingsBack.requestFocus(); else if (!backToRow) focusContent();
+        if (!backToRow) focusContent();
     }
 
     /** Back from the Settings page to the menu and the page before it. */
@@ -489,7 +492,7 @@ public class LauncherActivity extends Activity {
     private void openSoon(String which) {
         page = which;
         pageWaiting = true;
-        for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(which));
+        for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(menuOf(which)));
         ticker.removeCallbacks(buildWaiting);
         ticker.postDelayed(buildWaiting, PAGE_DELAY_MS);
     }
@@ -512,7 +515,15 @@ public class LauncherActivity extends Activity {
         buildPage();
     }
 
+    /** A page is being built: the focus falling onto a menu entry meanwhile is not the player moving the cursor. */
+    private boolean building;
+
     private void buildPage() {
+        building = true;
+        try { buildPageNow(); } finally { building = false; }
+    }
+
+    private void buildPageNow() {
         long t0 = android.os.SystemClock.uptimeMillis();
         ticker.removeCallbacks(buildWaiting);
         pageWaiting = false;
@@ -544,12 +555,15 @@ public class LauncherActivity extends Activity {
             case "states": v = statesPage(); break;
             case "achievements": v = achievementsPage(); break;
             case "game": v = gamePage(); break;
+            case "home": v = homePage(); break;
+            case "savefiles": v = saveFilesPage(); break;
+            case "cloud": v = cloudPage(); break;
+            case "controls": v = shortcutsPage(); break;
+            case "buttons": v = buttonsPage(); break;
+            case "onscreen": v = onScreenPage(); break;
             case "report": v = reportPage(); break;
             case "memoria": v = memoriaPage(); break;
-            default:
-                tocHeadings = new java.util.ArrayList<>();
-                v = settingsPage();
-                break;
+            default: v = settingsPage(); break;
         }
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -563,12 +577,9 @@ public class LauncherActivity extends Activity {
             content.addView(sv);
         }
         theme(content);
-        boolean toc = page.equals("settings") && sv != null;
-        if (toc) {
-            buildSettingsToc(sv);
-            final ScrollView tsv = sv;
-            sv.setOnScrollChangeListener((sx, x, y, ox, oy) -> markSettingsToc(tsv, y));
-        } else { settingsToc.removeAllViews(); tocEntries.clear(); }
+        boolean toc = false;     // Settings has groups now, not a table of contents (2026-12-19 redesign)
+        settingsToc.removeAllViews();
+        tocEntries.clear();
         tocHeadings = null;
         // the section list scrolls the left side along: the menu would come back scrolled down,
         // its title cut off (FF8Recomp 0.2.11)
@@ -576,8 +587,10 @@ public class LauncherActivity extends Activity {
         settingsSide.setVisibility(toc ? View.VISIBLE : View.GONE);
         mainMenu.setVisibility(toc ? View.GONE : View.VISIBLE);
         if (wasToc != toc && sideScroll != null) sideScroll.post(() -> sideScroll.scrollTo(0, 0));
-        String sel = page.equals("mod") ? modBack : page;
+        String sel = menuOf(page);
         for (Map.Entry<String, Button> e : nav.entrySet()) e.getValue().setSelected(e.getKey().equals(sel));
+        fillTabs();
+        showHelp(getCurrentFocus());
         if (back) { keepFocus = catReturnFocus; catReturnFocus = null; }
         if ((same || back) && sv != null) {
             View f = keepFocus == null ? null : restoreFocus(keepFocus);
@@ -635,19 +648,20 @@ public class LauncherActivity extends Activity {
         int on = ModCatalog.enabled(this).size();
         StringBuilder s = new StringBuilder("Game: " + gameState + "   ·   Mods: " + on + " on   ·   Frame rate: " + Settings.valueText(this, Settings.find("fps")));
         Updater.Release up = Updater.available;
-        if (up != null) s.append("   ·   Update ").append(up.version).append(" is out (Game files)");
+        if (up != null) s.append("   ·   Update ").append(up.version).append(" is out (Game)");
         String exit = gameExit;
         String pend = JobService.pending(this);
         if (JobService.busy()) s.append("\n").append(JobService.status);
-        else if (pend != null) s.append("\n").append(JobService.title(pend)).append(" is paused: Continue is under Game files.");
+        else if (pend != null) s.append("\n").append(JobService.title(pend)).append(" is paused: Continue is under Game.");
         if (exit != null && exit.startsWith("crashed")) s.append("\nThe game last ").append(exit).append(": Report a problem sends the details.");
-        status.setText(s);
+        statusText = s.toString();
+        showHelp(getCurrentFocus());
         // mod updates are out (as FF7Recomp's GitHub #94): a gold dot beside Mods and Get mods
         int modUps = ModCatalog.updates(this).size();
-        for (String which : new String[] { "mods", "catalog" }) {
+        for (String which : new String[] { "mods" }) {
             Button nb = nav.get(which);
             if (nb == null) continue;
-            String label = which.equals("mods") ? "Mods" : "Get mods";
+            String label = "Mods";
             if (modUps > 0) {
                 android.text.SpannableString t = new android.text.SpannableString(label + "  \u25CF");
                 t.setSpan(new ForegroundColorSpan(0xFFFFD24A), t.length() - 1, t.length(), 0);
@@ -662,12 +676,12 @@ public class LauncherActivity extends Activity {
         Button gb = nav.get("game");
         if (gb != null) {
             if (up != null) {
-                android.text.SpannableString t = new android.text.SpannableString("Game files  \u25CF");
+                android.text.SpannableString t = new android.text.SpannableString("Game  \u25CF");
                 t.setSpan(new ForegroundColorSpan(0xFFFFD24A), t.length() - 1, t.length(), 0);
                 gb.setText(t);
-                gb.setContentDescription("Game files, FF9Recomp " + up.version + " is out");
+                gb.setContentDescription("Game, FF9Recomp " + up.version + " is out");
             } else {
-                gb.setText("Game files");
+                gb.setText("Game");
                 gb.setContentDescription(null);
             }
         }
@@ -676,11 +690,15 @@ public class LauncherActivity extends Activity {
     private void focusContent() {
         content.post(() -> {
             View f = firstFocusable(content);
+            // Settings' search box: the cursor starts on the first group, so the keyboard doesn't open by itself
+            if (f instanceof android.widget.EditText && page.equals("settings")) { View n = f.focusSearch(View.FOCUS_DOWN); if (n != null && inContent(n)) f = n; }
             if (f != null) f.requestFocus();
         });
     }
 
     private static View firstFocusable(View v) {
+        // a settings row (a name and its value) is a layout that takes the cursor itself
+        if (v instanceof LinearLayout && v.isFocusable() && v.getVisibility() == View.VISIBLE && v.isEnabled()) return v;
         if (v instanceof ViewGroup && !(v instanceof CompoundButton)) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) { View f = firstFocusable(g.getChildAt(i)); if (f != null) return f; }
@@ -695,7 +713,7 @@ public class LauncherActivity extends Activity {
 
     private void play(boolean autoload) {
         if (busy) return;
-        if (JobService.busy()) { status.setText(JobService.title(JobService.running) + ": wait for it to finish, or pause it (Game files)."); return; }
+        if (JobService.busy()) { status.setText(JobService.title(JobService.running) + ": wait for it to finish, or pause it (Game)."); return; }
         if (!ready()) { show("game"); return; }
         try {
             Settings.apply(this, install.game);
@@ -765,15 +783,6 @@ public class LauncherActivity extends Activity {
 
     // ------------------------------------------------------------------ settings
 
-    private static final String[][] GROUPS = {
-        { "Frame rate", "fps" },
-        { "Display", "resolution", "stretch", "widescreen", "portrait", "side", "side_left", "panel_button", "rotation_lock", "pip", "skip_intros", "saturation", "sharpen", "crt_filter", "mod_overlay", "show_fps", "launcher_rotation" },
-        { "Game", "start", "quick_launch", "boosters", "speed", "speed_steps", "speed_only", "bplus_revive", "turbo_dialog", "battle_camera" },
-        { "Controls", "swap_confirm", "analog_run", "touch_controls", "touch_haptic", "touch_haptic_strength", "touch_autohide", "panel_key", "rumble" },
-        { "Screens", "bottom_screen", "second_style", "ds_view_below", "bottom_buttons", "panel_dim", "battle_ui", "battle_full", "missables", "swap_screens" },
-        { "Sound", "menu_sounds", "music_volume", "sound_volume", "voice_boost" },
-    };
-
     /** A short note beside a choice, as FF7Recomp's frame-rate list has. */
     private static String choiceNote(String key, int i) {
         switch (key) {
@@ -819,124 +828,690 @@ public class LauncherActivity extends Activity {
         col.addView(rg);
     }
 
+    // ------------------------------------------------------------- the 2026-12-19 redesign (the user)
+    // As FF8Recomp 0.4.28, in FF9's look: seven entries (Play, Mods, Saves, Settings, Controls, Game, Help);
+    // pages that were entries of their own are tabs (L1 / R1). The window at the top is the HELP line: it
+    // says what the row under the cursor does, so the pages show names and values only. Settings is seven
+    // groups of rows, a name and its value each: A (or a tap) opens the choices, Left / Right step through
+    // them. The rows are made from Settings.OPTIONS, so every setting keeps its key and what it does.
+
+    private final java.util.WeakHashMap<View, String> helpOf = new java.util.WeakHashMap<>();
+    private String statusText = "";
+    private LinearLayout tabBar;
+    private String settingsGroup;              // a group's title, or null: the list of groups
+    private String settingsQuery = "";
+
+    private static final String[][] MENU_HELP = {
+        { "home", "Start the game. The settings people change most are below it." },
+        { "mods", "Your mods, more mods to get, and their downloads. L1 / R1 switch between them." },
+        { "states", "Save states, the game's own saves, and Steam Cloud. L1 / R1 switch between them." },
+        { "settings", "Seven groups; each shows what it is set to. Or find a setting by name." },
+        { "controls", "Every button shortcut in one place, the controller's buttons and the on-screen pad." },
+        { "game", "Your copy of FINAL FANTASY IX, the app's update, and achievements." },
+        { "report", "Report a problem, or quit FF9Recomp." } };
+
+    /** Settings' groups: title, what HELP says, then its rows: Settings.OPTIONS keys, or "@" rows built here. */
+    private static final String[][] SETTING_GROUPS = {
+        { "Picture", "How the game looks: shape, sharpness, colour, filters and shaders.",
+            "widescreen", "stretch", "resolution", "saturation", "sharpen", "@crt", "@slang", "mod_overlay", "show_fps" },
+        { "Speed and frame rate", "How fast and how smoothly the game runs.",
+            "fps", "@framegen", "speed", "speed_steps", "speed_only" },
+        { "Game rules", "The game's boosters, battles and dialog, and Memoria's own settings.",
+            "boosters", "bplus_revive", "turbo_dialog", "battle_camera", "rumble", "@memoria", "@memoria_ini" },
+        { "Second screen", "The lower screen of a two-screen device, or the space beside or below the game on one screen.",
+            "bottom_screen", "second_style", "@layout", "ds_view_below", "panel_button", "bottom_buttons", "battle_ui", "battle_full",
+            "panel_dim", "missables", "swap_screens", "@guide" },
+        { "Sound and text", "Language, volumes, voices and the launcher's sounds.",
+            "@language", "music_volume", "sound_volume", "voice_boost", "menu_sounds" },
+        { "Start and updates", "What happens when you open FF9Recomp, the launcher's rotation, and updates.",
+            "quick_launch", "start", "skip_intros", "launcher_rotation", "rotation_lock", "pip", "@update" },
+        { "Storage", "Where your game files, mods and saves are kept, and the temporary files.", "@storage" } };
+
+    /** The Controls tabs' rows (searched with Settings). */
+    private static final String[] BUTTON_ROWS = { "swap_confirm", "analog_run", "@buttonmap", "@keyboard" };
+    private static final String[] ONSCREEN_ROWS = { "touch_controls", "touch_autohide", "touch_haptic", "touch_haptic_strength", "@arrange", "@shown" };
+
+    /** The tabs of each menu entry: page, name, ... (the first is the entry's own page). */
+    private static final String[][] TABS = {
+        { "mods", "Installed", "catalog", "Get mods", "downloads", "Downloads" },
+        { "states", "Save states", "savefiles", "Save files", "cloud", "PC and Steam Cloud" },
+        { "controls", "Shortcuts", "buttons", "Buttons", "onscreen", "On-screen pad" },
+        { "game", "Files", "achievements", "Achievements" } };
+
+    private static String[] tabsOf(String p) {
+        for (String[] t : TABS) for (int i = 0; i < t.length; i += 2) if (t[i].equals(p)) return t;
+        return null;
+    }
+
+    /** The menu entry a page belongs to. */
+    private String menuOf(String p) {
+        if (p.equals("mod")) p = modBack;
+        if (p.equals("memoria")) return "settings";
+        String[] t = tabsOf(p);
+        return t != null ? t[0] : p;
+    }
+
+    private void fillTabs() {
+        if (tabBar == null) return;
+        tabBar.removeAllViews();
+        String[] t = tabsOf(page.equals("mod") ? modBack : page);
+        if (t == null) { tabBar.setVisibility(View.GONE); return; }
+        tabBar.setVisibility(View.VISIBLE);
+        int waiting = DownloadQueue.get(this).pendingCount();
+        for (int i = 0; i < t.length; i += 2) {
+            final String to = t[i];
+            String name = t[i + 1] + (to.equals("downloads") && waiting > 0 ? " (" + waiting + ")" : "");
+            Button b = small(name, v -> show(to));
+            boolean on = to.equals(page) || page.equals("mod") && to.equals(modBack);
+            b.setTextColor(on ? ACCENT : DIM);
+            b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            if (!on) b.setBackground(hot(6));
+            helpOf.put(b, t[i + 1] + (on ? "" : ".") + "  L1 / R1 switch the tabs.");
+            tabBar.addView(b);
+        }
+        TextView keys = text("L1  R1", smallScreen ? 12 : 13, DIM);
+        keys.setPadding(dp(10), 0, 0, 0);
+        tabBar.addView(keys);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tabBar.getLayoutParams();
+        if (lp != null) { lp.bottomMargin = dp(smallScreen ? 4 : 8); tabBar.setLayoutParams(lp); }
+    }
+
+    private void switchTab(int dir) {
+        String cur = page.equals("mod") ? modBack : page;
+        String[] t = tabsOf(cur);
+        if (t == null) return;
+        for (int i = 0; i < t.length; i += 2) if (t[i].equals(cur)) {
+            int n = t.length / 2, k = ((i / 2 + dir) % n + n) % n;
+            Sfx.play(this, Sfx.CURSOR);
+            boolean inPage = inContent(getCurrentFocus());
+            show(t[2 * k]);
+            if (!inPage) { Button m = nav.get(t[0]); if (m != null) m.requestFocus(); }
+            return;
+        }
+    }
+
+    /** The HELP line: what the focused view (or what holds it) is for, else the launcher's state. */
+    private void showHelp(View focused) {
+        if (status == null) return;
+        String h = null;
+        for (View v = focused; v != null && h == null; v = v.getParent() instanceof View ? (View) v.getParent() : null) h = helpOf.get(v);
+        status.setText(h != null ? h : statusText);
+    }
+
+    // ---- rows: a name and its value, lit under the cursor ----
+
+    private LinearLayout settingRow(String label, String value, String help, View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setFocusable(true);
+        r.setClickable(true);
+        r.setMinimumHeight(dp(smallScreen ? 34 : 42));
+        r.setPadding(dp(10), dp(4), dp(12), dp(4));
+        TextView a = text(label, smallScreen ? 15 : 17, TEXT);
+        r.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView v = text(value == null ? "" : value, smallScreen ? 14 : 16, ACCENT);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setMaxWidth(dp(smallScreen ? 200 : 380));
+        v.setPadding(dp(12), 0, 0, 0);
+        r.addView(v);
+        r.setBackground(hot(6));
+        sounds(r);
+        r.setOnClickListener(x -> { showHelp(x); if (l != null) l.onClick(x); });
+        r.setTag("focus:row:" + label);
+        if (help != null && !help.isEmpty()) helpOf.put(r, help);
+        return r;
+    }
+
+    private static void setRowValue(View row, String value) {
+        if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 1) ((TextView) ((LinearLayout) row).getChildAt(1)).setText(value);
+    }
+
+    /** A small title over a few rows. */
+    private TextView rowsTitle(String s, boolean first) {
+        TextView t = text(s.toUpperCase(java.util.Locale.ROOT), smallScreen ? 12 : 13, ACCENT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.06f);
+        t.setPadding(dp(10), first ? 0 : dp(14), 0, dp(2));
+        return t;
+    }
+
+    /** A row for one of Settings.OPTIONS: A opens its choices (a switch flips), Left / Right step. */
+    private View optionRow(Settings.Option o, String where) {
+        String help = o.note == null ? "" : o.note;
+        if (where != null) help = "(" + where + ") " + help;
+        final LinearLayout[] row = new LinearLayout[1];
+        row[0] = settingRow(o.label, Settings.valueText(this, o), help, v -> {
+            if (o.isBool()) { setOption(o, Settings.get(this, o) == 0 ? 1 : 0); setRowValue(row[0], Settings.valueText(this, o)); return; }
+            CharSequence[] items = new CharSequence[o.choices.length];
+            for (int i = 0; i < items.length; i++) items[i] = withNote(o.choices[i], choiceNote(o.key, i));
+            choose(o.label, items, Settings.get(this, o), w -> { setOption(o, w); setRowValue(row[0], Settings.valueText(this, o)); });
+        });
+        row[0].setOnKeyListener((v, code, e) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                int n = o.isBool() ? 2 : o.choices.length;
+                int to = Settings.get(this, o) + (code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                if (o.isBool()) to = (to + 2) % 2;
+                if (to >= 0 && to < n) { Sfx.play(this, Sfx.CURSOR); setOption(o, to); setRowValue(row[0], Settings.valueText(this, o)); }
+            }
+            return true;
+        });
+        return row[0];
+    }
+
+    /** Sets an option as its old radio button or checkbox did, with what came with it. */
+    private void setOption(Settings.Option o, int v) {
+        Settings.set(this, o, v);
+        updateStatus();
+        if (o.key.equals("touch_haptic_strength") || o.key.equals("touch_haptic")) {   // felt as it is picked
+            Haptics.setMode(Haptics.saved(Settings.prefs(this)));
+            Haptics.setStrength(Settings.prefs(this).getInt("touch_haptic_strength", Haptics.MEDIUM));
+            if (getCurrentFocus() != null) Haptics.tap(getCurrentFocus(), android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+        if (o.key.equals("launcher_rotation")) { applyRotation(); content.post(this::relayoutIfTurned); }
+        if (o.key.equals("fps") && Settings.prefs(this).getBoolean("framegen", false) && !FrameGen.useful(v))
+            status.setText("Frame generation works with Frame rate on Original: the smooth ones already fill in frames.");
+    }
+
+    /** A window with the choices, the one in use marked; picking runs then. */
+    private void choose(String title, CharSequence[] items, int cur, java.util.function.IntConsumer then) {
+        styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title)
+                .setSingleChoiceItems(items, cur, (d, w) -> { d.dismiss(); Sfx.play(this, Sfx.CURSOR); then.accept(w); })
+                .setNegativeButton("Cancel", null).show());
+    }
+
+    /** The rows of a group, or of a Controls tab; where: shown in HELP (search). */
+    private void addRows(LinearLayout col, String[] keys, int from, String where) {
+        for (int i = from; i < keys.length; i++) {
+            String k = keys[i];
+            if (!k.startsWith("@")) {
+                Settings.Option o = Settings.find(k);
+                if (o != null) col.addView(optionRow(o, where));
+                continue;
+            }
+            addSpecialRow(col, k.substring(1), where);
+        }
+    }
+
+    private static final String[] LAYOUTS = { "The game alone", "Portrait (phones)", "Side by side (wide screens)", "Side by side, panels on the left" };
+    private static final String[] LAYOUT_NOTES = { "The second screen's panels on a second screen, or over the game with Button for the panels",
+            "Hold the phone upright: the game on top, the panels and touch controls under it",
+            "The game and the panels beside each other on one screen; held upright it is like Portrait",
+            "The same, with the panels at the game's left" };
+
+    private int layoutChoice() {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        return p.getBoolean("side", false) ? (p.getBoolean("side_left", false) ? 3 : 2) : p.getBoolean("portrait", false) ? 1 : 0;
+    }
+
+    private int crtChoice() {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        return p.getBoolean("crt_filter", false) ? 1 + Settings.crtStyle(p) : 0;
+    }
+
+    private String languageName() {
+        String cur = String.valueOf(Settings.prefs(this).getInt("language", -1));
+        for (String[] l : LANGUAGES) if (l[0].equals(cur)) return l[1];
+        return LANGUAGES[0][1];
+    }
+
+    /** The rows Settings.OPTIONS doesn't hold one to one. */
+    private void addSpecialRow(LinearLayout col, String k, String where) {
+        String pre = where == null ? "" : "(" + where + ") ";
+        android.content.SharedPreferences p = Settings.prefs(this);
+        final LinearLayout[] row = new LinearLayout[1];
+        switch (k) {
+            case "crt": {
+                String[] names = new String[Settings.CRT_STYLES.length + 1];
+                CharSequence[] items = new CharSequence[names.length];
+                names[0] = "Off";
+                items[0] = "Off";
+                for (int i = 0; i < Settings.CRT_STYLES.length; i++) { names[i + 1] = Settings.CRT_STYLES[i][0]; items[i + 1] = withNote(names[i + 1], Settings.CRT_STYLES[i][1]); }
+                col.addView(settingRow("CRT filter", names[crtChoice()], pre + "An old TV's look over the game (scanlines on its 240 lines), and lines over the panels. One choice: off, or the filter's style.", v -> choose("CRT filter", items, crtChoice(), w -> {
+                    if (w == 0) p.edit().putBoolean("crt_filter", false).apply();
+                    else p.edit().putBoolean("crt_filter", true).putInt("crt_style", w - 1).apply();
+                    updateStatus();
+                    refresh();
+                })));
+                if (crtChoice() > 0 && where == null) {
+                    col.addView(row[0] = settingRow("    Curvature", Settings.crtCurvature(p) ? "On" : "Off", "A rounded tube: the picture bulges towards its corners.", v -> {
+                        p.edit().putBoolean("crt_curvature", !Settings.crtCurvature(p)).apply();
+                        setRowValue(v, Settings.crtCurvature(p) ? "On" : "Off");
+                    }));
+                    col.addView(settingRow("    Vignette", Settings.crtVignette(p) ? "On" : "Off", "Darker edges and corners.", v -> {
+                        p.edit().putBoolean("crt_vignette", !Settings.crtVignette(p)).apply();
+                        setRowValue(v, Settings.crtVignette(p) ? "On" : "Off");
+                    }));
+                }
+                return;
+            }
+            case "layout": {
+                CharSequence[] items = new CharSequence[LAYOUTS.length];
+                for (int i = 0; i < items.length; i++) items[i] = withNote(LAYOUTS[i], LAYOUT_NOTES[i]);
+                col.addView(row[0] = settingRow("On one screen", LAYOUTS[layoutChoice()], pre + "Where the game and the second screen's panels go on a device with one screen. "
+                        + "In the game, the button at the top of Side by side's panels hides them; the tab at the screen's edge brings them back.", v -> choose("On one screen", items, layoutChoice(), w -> {
+                    android.content.SharedPreferences.Editor ed = p.edit();
+                    ed.putBoolean("portrait", w == 1).putBoolean("side", w >= 2);
+                    if (w >= 2) ed.putBoolean("side_left", w == 3);
+                    ed.apply();
+                    updateStatus();
+                    setRowValue(row[0], LAYOUTS[layoutChoice()]);
+                })));
+                return;
+            }
+            case "language": {
+                CharSequence[] items = new CharSequence[LANGUAGES.length];
+                int cur = 0;
+                String now = String.valueOf(p.getInt("language", -1));
+                for (int i = 0; i < items.length; i++) { items[i] = LANGUAGES[i][1]; if (LANGUAGES[i][0].equals(now)) cur = i; }
+                final int c0 = cur;
+                col.addView(row[0] = settingRow("Language", languageName(), pre + "The game's text and menus, set each time the game starts. \"As chosen on the title screen\" leaves it to the game's own language button.",
+                        v -> choose("Language", items, c0, w -> {
+                            p.edit().putInt("language", Integer.parseInt(LANGUAGES[w][0])).apply();
+                            refresh();
+                        })));
+                return;
+            }
+            case "slang": {
+                String preset = slangPreset();
+                col.addView(settingRow("RetroArch shader", preset.isEmpty() ? "None" : new File(preset).getName().replace(".slangp", ""),
+                        pre + "Any RetroArch shader preset (.slangp): CRT-Royale, Guest's CRT shaders, handheld LCDs, upscalers and more. It takes the place of the CRT filter. A opens its page.",
+                        v -> { settingsGroup = "Picture"; settingsQuery = ""; subPage = "slang"; shownPage = null; refresh(); focusFirstSetting(); }));
+                return;
+            }
+            case "framegen": {
+                boolean have = FrameGen.dll(install.files).isFile();
+                col.addView(settingRow("Frame generation", !have ? "needs Lossless.dll" : p.getBoolean("framegen", false) ? "On" : "Off",
+                        pre + "Lossless Scaling's frames between the game's own, up to 60 a second, with Frame rate on Original. Needs your own Lossless.dll. A opens its page.",
+                        v -> { settingsGroup = "Speed and frame rate"; settingsQuery = ""; subPage = "framegen"; shownPage = null; refresh(); focusFirstSetting(); }));
+                return;
+            }
+            case "memoria":
+                col.addView(settingRow("Memoria's own settings", "›", pre + "As Memoria's launcher on the PC has them: shaders, battles, the card game, the world map camera, cheats and more.", v -> show("memoria")));
+                return;
+            case "memoria_ini":
+                col.addView(settingRow("Edit Memoria.ini", "›", pre + "Every Memoria setting as text.", v -> editMemoriaIni()));
+                return;
+            case "guide": {
+                String url = p.getString("guide_url", "");
+                col.addView(settingRow("Guide page", url.isEmpty() ? "None" : url, pre + "A walkthrough page of your choice on the second screen: Select + L1, or the book on the panels, opens it. "
+                        + "It opens on the page you left it on; a new address starts over.", v -> {
+                    LinearLayout box = column();
+                    box.setPadding(dp(20), dp(8), dp(20), 0);
+                    android.widget.EditText e = new android.widget.EditText(this);
+                    e.setSingleLine(true);
+                    e.setHint("https://... (a guide page you like)");
+                    e.setText(p.getString("guide_url", ""));
+                    e.setTextColor(TEXT);
+                    e.setHintTextColor(DIM);
+                    e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                    box.addView(e);
+                    styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Guide page").setView(box)
+                            .setPositiveButton("OK", (d, w) -> { p.edit().putString("guide_url", e.getText().toString().trim()).apply(); refresh(); })
+                            .setNeutralButton("None", (d, w) -> { p.edit().putString("guide_url", "").apply(); refresh(); })
+                            .setNegativeButton("Cancel", null).show());
+                }));
+                return;
+            }
+            case "update": {
+                Updater.Release up = Updater.available;
+                col.addView(settingRow("Updates", up != null ? up.version + " is out" : "FF9Recomp " + Reports.version(this),
+                        pre + (up != null ? "Version " + up.version + " is out: your imported game, mods and saves are kept. A updates." : "Checked when the launcher opens. A checks now."),
+                        v -> updateOrCheck()));
+                return;
+            }
+            case "storage":
+                if (where != null) { col.addView(settingRow("Storage", storageName(), pre + "Where your game, mods and saves are kept.", v -> openSettingsGroup("Storage"))); return; }
+                storageSection(col);
+                tempFilesSection(col);
+                return;
+            case "buttonmap":
+                if (where != null) { col.addView(settingRow("Button layout", "›", pre + "Make any button of the controller work as another.", v -> show("buttons"))); return; }
+                col.addView(rowsTitle("Button layout", false));
+                TextView n = note("Make any button of the controller work as another: the two swap, so none is lost. Swap confirm and cancel comes on top of this, "
+                        + "the Select shortcuts follow it, and a shortcut's own button does only its shortcut.");
+                n.setPadding(dp(10), 0, 0, 0);
+                col.addView(n);
+                ViewGroup maps = buttons();
+                fillButtonMap(maps, -1);
+                col.addView(maps);
+                col.addView(row[0] = settingRow("Also on the on-screen pad", p.getBoolean("button_map_touch", false) ? "On" : "Off",
+                        pre + "The touch pad's buttons work as you set them here, as the controller's do.", v -> {
+                    p.edit().putBoolean("button_map_touch", !p.getBoolean("button_map_touch", false)).apply();
+                    setRowValue(row[0], p.getBoolean("button_map_touch", false) ? "On" : "Off");
+                }));
+                return;
+            case "keyboard":
+                col.addView(settingRow("Keyboard", "arrows · Enter · Esc · Tab", pre + "Arrows or WASD move, Enter confirm, Esc cancel, Tab menu, Q/E L1/R1, Backslash Select, P Start.", null));
+                return;
+            case "arrange":
+                col.addView(settingRow("Arrange touch controls", "›", pre + "Move and size the on-screen buttons where your thumbs are.", v -> startActivity(new Intent(this, TouchLayoutActivity.class))));
+                return;
+            case "shown":
+                col.addView(settingRow("Buttons shown", "›", pre + "Which buttons the on-screen pad has: the right stick, L3 and R3 too.", v -> TouchLayoutActivity.buttonsShown(this, p, () -> { })));
+                return;
+            default: break;
+        }
+    }
+
+    private String storageName() {
+        int place = Storage.place(this);
+        return place == Storage.CUSTOM ? "Your own folder" : place == Storage.SD ? "SD card" : "Internal storage";
+    }
+
+    // ---- Settings: the groups, a group, search ----
+
+    private String subPage;     // a group's page of its own (RetroArch shaders, frame generation), or null
+
     private View settingsPage() {
         LinearLayout col = column();
-        // Memoria's own settings first: easy to find (the Memoria section at the end has it too)
-        ViewGroup top = buttons();
-        top.addView(button("Memoria settings: shaders, card game, battles, cheats...", v -> show("memoria")));
-        col.addView(top);
-        boolean first = true;
-        for (String[] g : GROUPS) {
-            TextView h = heading(g[0]);
-            if (!first) h.setPadding(0, dp(14), 0, dp(4));
-            first = false;
-            col.addView(h);
-            for (int k = 1; k < g.length; k++) {
-                Settings.Option o = Settings.find(g[k]);
-                if (o == null) continue;
-                if (o.isBool()) {
-                    CheckBox c = new CheckBox(this);
-                    c.setText(withNote(o.label, o.note));
-                    c.setChecked(Settings.get(this, o) != 0);
-                    c.setOnCheckedChangeListener((x, on) -> { Settings.set(this, o, on ? 1 : 0); updateStatus(); });
-                    col.addView(c);
-                    if (o.key.equals("crt_filter")) crtOptions(col, c);
-                } else if (o.choices.length <= 3 || o.key.equals("resolution") || o.key.equals("panel_key") || o.key.equals("touch_autohide") || o.key.equals("touch_haptic_strength") || o.key.equals("speed_steps")) {
-                    if (g.length > 2) col.addView(text(o.label, 15, ACCENT));
-                    if (o.key.equals("panel_key") || o.key.equals("rotation_lock") || o.key.startsWith("touch_haptic") || o.key.equals("touch_autohide") || o.key.equals("speed_steps")) col.addView(note(o.note));
-                    RadioGroup rg = new RadioGroup(this);
-                    int cur = Settings.get(this, o);
-                    for (int i = 0; i < o.choices.length; i++) {
-                        RadioButton r = new RadioButton(this);
-                        r.setId(View.generateViewId());
-                        r.setText(withNote(o.choices[i], choiceNote(o.key, i)));
-                        rg.addView(r);
-                        if (i == cur) r.setChecked(true);
-                        int val = i;
-                        r.setOnCheckedChangeListener((x, on) -> {
-                            if (!on) return;
-                            Settings.set(this, o, val);
-                            updateStatus();
-                            if (o.key.equals("touch_haptic_strength") || o.key.equals("touch_haptic")) {   // felt as it is picked
-                                Haptics.setMode(Haptics.saved(Settings.prefs(this)));
-                                Haptics.setStrength(Settings.prefs(this).getInt("touch_haptic_strength", Haptics.MEDIUM));
-                                Haptics.tap(x, android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                            }
-                            if (o.key.equals("launcher_rotation")) { applyRotation(); content.post(this::relayoutIfTurned); }
-                        });
-                    }
-                    col.addView(rg);
-                } else {
-                    col.addView(stepper(o));     // a longer scale (volumes, speed): left/right or A
-                }
+        if (settingsGroup != null) {
+            String[] g = group(settingsGroup);
+            if (g == null) { settingsGroup = null; return settingsPage(); }
+            LinearLayout back = settingRow("‹  " + (subPage != null ? g[0] : "Settings"), "", subPage != null ? "Back to " + g[0] + " (B)." : "Back to the seven groups (B).", v -> closeSettingsGroup());
+            ((TextView) back.getChildAt(0)).setTextColor(DIM);
+            col.addView(back);
+            if ("slang".equals(subPage) && SlangShaders.ENABLED) slangSection(col);
+            else if ("framegen".equals(subPage)) frameGenSection(col);
+            else {
+                subPage = null;
+                col.addView(rowsTitle(g[0], false));
+                addRows(col, g, 2, null);
             }
+            return col;
         }
-        if (SlangShaders.ENABLED) slangSection(col);
-        frameGenSection(col);
-        TextView bh = heading("Buttons");
-        bh.setPadding(0, dp(14), 0, dp(4));
-        col.addView(bh);
-        col.addView(note("Make any button of the controller work as another: the two swap, so none is lost. "
-                + "Swap confirm and cancel (above) comes on top of this, the Select combos follow it, and a hotkey's button does only its hotkey. "
-                + "The keyboard stays as it is; the on-screen buttons too, unless you tick the box below."));
-        ViewGroup maps = buttons();
-        fillButtonMap(maps, -1);
-        col.addView(maps);
-        CheckBox mapTouch = new CheckBox(this);   // GitHub #82
-        mapTouch.setText(withNote("Also on the on-screen buttons", "The touch pad's buttons work as you set them here, as the controller's do"));
-        mapTouch.setChecked(Settings.prefs(this).getBoolean("button_map_touch", false));
-        mapTouch.setOnCheckedChangeListener((b, x) -> Settings.prefs(this).edit().putBoolean("button_map_touch", x).apply());
-        col.addView(mapTouch);
-        // the controller's hotkeys (GameActivity.send), GitHub #51
-        TextView hk = heading("Hotkeys");
-        hk.setPadding(0, dp(14), 0, dp(4));
-        col.addView(hk);
-        col.addView(note("Hold Select and press:\n"
-                + "  R1: keep a save state of where you are (Saves on the main page loads it)\n"
-                + "  R2: High Speed booster on or off (fast-forward; L3 also does it)\n"
-                + "  L1: on two-screen devices, the guide or the party panels on the second screen\n"
-                + "  Start (hold for a second): leave the game\n"
-                + "Keyboard: arrows or WASD move, Enter confirm, Esc cancel, Tab menu, Q/E L1/R1, Backslash Select, P Start."));
-        col.addView(note("Or give a hotkey a button of its own, such as one the game doesn't use (C, Z, L3, R3...). That button then does only the hotkey. "
-                + "Playing on the touch screen: pick the button from the list instead, and the on-screen pad's button of that name does the hotkey (it shows the hotkey's name)."));
-        ViewGroup hkb = buttons();
-        hotkeyLabels.clear();
-        for (int i = 0; i < GameActivity.HOTKEYS.length; i++) hkb.addView(hotkeyButton(i));
-        col.addView(hkb);
-        languageSection(col);
-        TextView gh = heading("Guide");
-        gh.setPadding(0, dp(14), 0, dp(4));
-        col.addView(gh);
-        col.addView(note("A walkthrough page of your choice on the second screen: Select+L1, or the book on the panels, opens it; the arrow at its bottom right goes back to the panels, and the one at its bottom left to the page before. It opens on the page you left it on; a new address here starts over. Leave empty for none."));
-        android.widget.EditText url = new android.widget.EditText(this);
-        url.setSingleLine(true);
-        url.setHint("https://... (a guide page you like)");
-        url.setText(Settings.prefs(this).getString("guide_url", ""));
-        url.setTextColor(TEXT);
-        url.setHintTextColor(DIM);
-        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        url.addTextChangedListener(new android.text.TextWatcher() {
+        android.widget.EditText q = new android.widget.EditText(this);
+        q.setSingleLine(true);
+        q.setHint("Find a setting: speed, DS view, CRT, hotkey…");
+        q.setText(settingsQuery);
+        q.setTextSize(smallScreen ? 15 : 17);
+        q.setTextColor(TEXT);
+        q.setHintTextColor(DIM);
+        q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        helpOf.put(q, "Type part of a setting's name or what it does; the settings that match show below.");
+        col.addView(q, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout list = column();
+        col.addView(list);
+        fillSettingsList(list);
+        q.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
             @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
-            @Override public void afterTextChanged(android.text.Editable e) { Settings.prefs(LauncherActivity.this).edit().putString("guide_url", e.toString().trim()).apply(); }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                if (e.toString().equals(settingsQuery)) return;
+                settingsQuery = e.toString();
+                fillSettingsList(list);
+                theme(list);
+            }
         });
-        col.addView(url);
-        col.addView(space(8));
-        ViewGroup r = buttons();
-        r.addView(button("Arrange touch controls", v -> startActivity(new Intent(this, TouchLayoutActivity.class))));
-        r.addView(button("Touch buttons shown", v -> TouchLayoutActivity.buttonsShown(this, Settings.prefs(this), () -> { })));
-        col.addView(r);
-        TextView mh = heading("Memoria");
-        mh.setPadding(0, dp(14), 0, dp(4));
-        col.addView(mh);
-        col.addView(note("Memoria's own settings, as its launcher on the PC has them: shaders, battles, the card game, the world map camera, cheats and more."));
-        ViewGroup mr = buttons();
-        mr.addView(button("Memoria settings", v -> show("memoria")));
-        mr.addView(button("Edit Memoria.ini...", v -> editMemoriaIni()));
-        col.addView(mr);
         return col;
     }
 
+    private static String[] group(String title) {
+        for (String[] g : SETTING_GROUPS) if (g[0].equals(title)) return g;
+        return null;
+    }
+
+    private void openSettingsGroup(String title) {
+        settingsGroup = title;
+        settingsQuery = "";
+        subPage = null;
+        if (!page.equals("settings")) page = "settings";
+        shownPage = null;            // a new page: from its top
+        refresh();
+        focusFirstSetting();
+    }
+
+    /** In a group the cursor starts on its first setting, under the Back row. */
+    private void focusFirstSetting() {
+        content.post(() -> {
+            View back = firstFocusable(content);
+            if (back == null) return;
+            View n = back.focusSearch(View.FOCUS_DOWN);
+            (n != null && inContent(n) ? n : back).requestFocus();
+        });
+    }
+
+    private void closeSettingsGroup() {
+        String was = settingsGroup;
+        if (subPage != null) { subPage = null; shownPage = null; refresh(); focusContent(); return; }
+        settingsGroup = null;
+        shownPage = null;
+        refresh();
+        View f = content.findViewWithTag("focus:row:" + was);
+        if (f != null) f.post(f::requestFocus); else focusContent();
+    }
+
+    private void fillSettingsList(LinearLayout list) {
+        list.removeAllViews();
+        String q = settingsQuery.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) {
+            for (String[] g : SETTING_GROUPS) list.addView(settingRow(g[0], groupSummary(g[0]) + "  ›", g[1], v -> openSettingsGroup(g[0])));
+            return;
+        }
+        // every group's rows and the Controls tabs', those whose name, note or choices have the words
+        LinearLayout all = column();
+        for (String[] g : SETTING_GROUPS) addRows(all, g, 2, "Settings › " + g[0]);
+        addRows(all, BUTTON_ROWS, 0, "Controls › Buttons");
+        addRows(all, ONSCREEN_ROWS, 0, "Controls › On-screen pad");
+        all.addView(settingRow("Shortcuts (hotkeys)", "›", "(Controls › Shortcuts) Fast-forward, save states, the panels, leaving the game: every button shortcut, each with a button of its own if you like.", v -> show("controls")));
+        all.addView(optionRow(Settings.find("panel_key"), "Controls › Shortcuts"));
+        java.util.List<View> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < all.getChildCount(); i++) rows.add(all.getChildAt(i));
+        all.removeAllViews();
+        int found = 0;
+        for (View v : rows) {
+            if (!(v.getTag() instanceof String) || !((String) v.getTag()).startsWith("focus:row:")) continue;
+            String name = ((String) v.getTag()).substring(10), help = helpOf.get(v) == null ? "" : helpOf.get(v);
+            Settings.Option o = null;
+            for (Settings.Option x : Settings.OPTIONS) if (x.label.equals(name)) o = x;
+            String hay = (name + " " + help + (o != null && !o.isBool() ? " " + String.join(" ", o.choices) : "")).toLowerCase(java.util.Locale.ROOT);
+            if (!hay.contains(q)) continue;
+            list.addView(v);
+            found++;
+        }
+        if (found == 0) { TextView t = text("Nothing matches. Try another word.", 15, DIM); t.setPadding(dp(10), dp(12), 0, 0); list.addView(t); }
+    }
+
+    /** What a group is set to now, in a few words. */
+    private String groupSummary(String g) {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        switch (g) {
+            case "Picture": return (p.getBoolean("widescreen", true) ? "Widescreen" : "4:3") + " · " + Settings.valueText(this, Settings.find("resolution"));
+            case "Speed and frame rate": return Settings.valueText(this, Settings.find("fps")) + " · booster " + Settings.valueText(this, Settings.find("speed"));
+            case "Game rules": return "Boosters " + Settings.valueText(this, Settings.find("boosters")).toLowerCase(java.util.Locale.ROOT);
+            case "Second screen": return !p.getBoolean("bottom_screen", true) ? "Off" : Settings.valueText(this, Settings.find("second_style"));
+            case "Sound and text": return languageName();
+            case "Start and updates": return Settings.get(this, Settings.find("quick_launch")) != 0 ? "Quick Launch" : "Launcher first";
+            case "Storage": return storageName();
+            default: return "";
+        }
+    }
+
+    // ---- Play: start, the newest save state, and the settings people change most ----
+
+    private View homePage() {
+        LinearLayout col = column();
+        col.addView(rowsTitle(Settings.get(this, Settings.find("start")) != 0 ? "Continue" : "Play", true));
+        TextView head = text(!install.hasGame() ? "Import FINAL FANTASY IX first (Game)." : gameMissing != null ? gameMissing
+                : Settings.get(this, Settings.find("start")) != 0 ? "Straight back to the place you were last." : "From the title screen.", smallScreen ? 16 : 20, TEXT);
+        head.setPadding(dp(10), dp(2), 0, dp(4));
+        col.addView(head);
+        ViewGroup r = buttons();
+        r.setPadding(dp(10), dp(2), 0, dp(6));
+        Button pb = button("Play", v -> play());
+        pb.setTextSize(smallScreen ? 17 : 21);
+        pb.setTypeface(Typeface.DEFAULT_BOLD);
+        pb.setEnabled(gameReady && !busy);
+        pb.setTag("focus:home:play");
+        helpOf.put(pb, gameReady ? "Starts the game with profile " + ModProfiles.active(this) + ". Start on the controller does the same from anywhere." : statusText);
+        r.addView(pb);
+        int newest = 0;
+        long when = 0;
+        for (int i = 1; i <= SaveStates.SLOTS; i++)
+            if (SaveStates.used(this, i) && SaveStates.data(this, i).lastModified() > when) { when = SaveStates.data(this, i).lastModified(); newest = i; }
+        if (newest > 0) {
+            final int slot = newest;
+            Button here = button("Play from save state " + slot, v -> resume(slot));
+            helpOf.put(here, "Slot " + slot + ": " + SaveStates.describe(this, slot) + ". The game starts at the start of that place.");
+            here.setEnabled(gameReady && !busy);
+            r.addView(here);
+        }
+        Button saves = button("Saves…", v -> show("states"));
+        helpOf.put(saves, "Your save states, the game's saves, and Steam Cloud.");
+        r.addView(saves);
+        col.addView(r);
+        col.addView(rowsTitle("At a glance", false));
+        for (String k : new String[] { "fps", "second_style", "speed", "widescreen" }) col.addView(optionRow(Settings.find(k), null));
+        col.addView(settingRow("Mod profile", ModProfiles.active(this) + "  ›", "Which mods are on. Mods > Installed switches, makes and shares profiles.", v -> show("mods")));
+        return col;
+    }
+
+    // ---- Controls > Shortcuts: every button shortcut, one line each ----
+
+    private static final String[] SHORTCUT_NAMES = { "Fast-forward on / off", "Keep a save state", "Guide or party panels", "Leave the game" };
+    private static final String[] SHORTCUT_COMBOS = { "Select + R2", "Select + R1", "Select + L1", "hold Select + Start" };
+    private static final String[] SHORTCUT_HELP = {
+        "The High Speed booster on or off (fast-forward). What it steps through: Settings › Speed and frame rate › Speed button.",
+        "Keeps the place the party is in; Saves › Save states plays from it.",
+        "On two-screen devices: the guide page or the party panels on the second screen.",
+        "Hold for a second: leaves the game." };
+
+    /** What a button does now in game, apart from shortcut `except`'s own button. */
+    private String usesOf(int code, int except) {
+        java.util.List<String> u = new java.util.ArrayList<>();
+        android.content.SharedPreferences p = Settings.prefs(this);
+        for (int i = 0; i < GameActivity.HOTKEYS.length; i++)
+            if (i != except && p.getInt(GameActivity.HOTKEYS[i], 0) == code) u.add("its own button for " + SHORTCUT_NAMES[i].toLowerCase(java.util.Locale.ROOT));
+        int pk = p.getInt("panel_key", 0);
+        if (pk == 1 && code == KeyEvent.KEYCODE_BUTTON_START || pk == 2 && code == KeyEvent.KEYCODE_BUTTON_THUMBL || pk == 3 && code == KeyEvent.KEYCODE_BUTTON_THUMBR)
+            u.add("opening the panels");
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_THUMBL: if (pk != 2) u.add("High Speed (Memoria's own button)"); break;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR:
+                if (pk != 3) u.add("fast dialog (Memoria's own button)");
+                if (p.getBoolean("battle_camera", true)) u.add("in battle, the game's camera view");
+                break;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: u.add("every Select + … shortcut"); u.add("the game's Select"); break;
+            case KeyEvent.KEYCODE_BUTTON_START: u.add("the game's pause, and Select + Start"); break;
+            case KeyEvent.KEYCODE_BUTTON_L1: u.add("the game's L1"); u.add("Select + L1"); break;
+            case KeyEvent.KEYCODE_BUTTON_R1: u.add("the game's R1"); u.add("Select + R1"); break;
+            case KeyEvent.KEYCODE_BUTTON_R2: u.add("the game's R2"); u.add("Select + R2"); break;
+            case KeyEvent.KEYCODE_BUTTON_L2: u.add("the game's L2"); if (p.getBoolean("battle_camera", true)) u.add("in battle, the camera's zoom"); break;
+            default: u.add("the game's " + keyName(code));
+        }
+        return String.join(", ", u);
+    }
+
+    /** A shortcut's own button: press one, or pick one; the list says what each does now, and
+     *  taking one that's in use says what it takes over first. */
+    private void pickShortcutButton(int i) {
+        String key = GameActivity.HOTKEYS[i];
+        CharSequence[] items = new CharSequence[HOTKEY_PICK_NAMES.length];
+        for (int k = 0; k < items.length; k++) items[k] = withNote(HOTKEY_PICK_NAMES[k], usesOf(HOTKEY_PICK_CODES[k], i));
+        AlertDialog d = styled(new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(SHORTCUT_NAMES[i] + ": press a controller button, or pick one")
+                .setItems(items, (x, w) -> confirmShortcut(i, HOTKEY_PICK_CODES[w]))
+                .setPositiveButton("None", (x, w) -> { Settings.prefs(this).edit().putInt(key, 0).apply(); refresh(); })
+                .setNegativeButton("Cancel", null)
+                .show());
+        d.setOnKeyListener((x, code, e) -> {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_BUTTON_A:
+                case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_HOME: case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_VOLUME_DOWN:
+                case KeyEvent.KEYCODE_POWER: case KeyEvent.KEYCODE_UNKNOWN:
+                    return false;
+            }
+            if (e.getAction() != KeyEvent.ACTION_UP) return true;
+            d.dismiss();
+            confirmShortcut(i, code);
+            return true;
+        });
+    }
+
+    private void confirmShortcut(int i, int code) {
+        if (Settings.prefs(this).getInt(GameActivity.HOTKEYS[i], 0) == code) return;
+        ask("Use " + keyName(code) + "?", keyName(code) + " then does only " + SHORTCUT_NAMES[i].toLowerCase(java.util.Locale.ROOT) + " in game, the controller's and the on-screen pad's. "
+                + "It stops doing: " + usesOf(code, i) + ".", "Use " + keyName(code), () -> {
+            if (code == KeyEvent.KEYCODE_BUTTON_START && Settings.prefs(this).getInt("panel_key", 0) == 1
+                    || code == KeyEvent.KEYCODE_BUTTON_THUMBL && Settings.prefs(this).getInt("panel_key", 0) == 2
+                    || code == KeyEvent.KEYCODE_BUTTON_THUMBR && Settings.prefs(this).getInt("panel_key", 0) == 3)
+                Settings.prefs(this).edit().putInt("panel_key", 0).apply();   // a button does one thing
+            setHotkey(i, code);
+            refresh();
+        });
+    }
+
+    private View shortcutsPage() {
+        LinearLayout col = column();
+        android.content.SharedPreferences p = Settings.prefs(this);
+        col.addView(rowsTitle("In the game", true));
+        for (int i = 0; i < GameActivity.HOTKEYS.length; i++) {
+            final int k = i;
+            int code = p.getInt(GameActivity.HOTKEYS[i], 0);
+            col.addView(settingRow(SHORTCUT_NAMES[i], SHORTCUT_COMBOS[i] + (code != 0 ? "   or  " + keyName(code) : ""),
+                    SHORTCUT_HELP[i] + (code != 0 ? " " + keyName(code) + " does it too, and only that." : "") + " A: give it a button of its own too.", v -> pickShortcutButton(k)));
+        }
+        Settings.Option pk = Settings.find("panel_key");
+        View pr = optionRow(pk, null);
+        ((TextView) ((LinearLayout) pr).getChildAt(0)).setText("Open the panels (one screen)");
+        col.addView(pr);
+        col.addView(rowsTitle("Memoria's own and the battle camera", false));
+        String l3 = takenBy(KeyEvent.KEYCODE_BUTTON_THUMBL, 2), r3 = takenBy(KeyEvent.KEYCODE_BUTTON_THUMBR, 3);
+        col.addView(settingRow("High Speed", l3 == null ? "L3" : "L3 does " + l3, "Memoria's own button for the High Speed booster, unless a shortcut above takes L3.", null));
+        col.addView(settingRow("Fast dialog", r3 == null ? "R3" : "R3 does " + r3, "Memoria's own button for fast dialog, unless a shortcut above takes R3.", null));
+        col.addView(settingRow("Battle camera", p.getBoolean("battle_camera", true) ? "right stick · L2 + stick · R3" : "off",
+                "In battle the right stick turns the camera, L2 with the right stick zooms, and R3 puts the game's own view back. Settings › Game rules › Battle camera.", v -> openSettingsGroup("Game rules")));
+        col.addView(settingRow("Keyboard", "arrows · Enter · Esc · Tab", "Arrows or WASD move, Enter confirm, Esc cancel, Tab menu, Q/E L1/R1, Backslash Select, P Start.", null));
+        return col;
+    }
+
+    /** The shortcut that has taken a button (its own button, or the panels' with panel_key == pk), or null. */
+    private String takenBy(int code, int pk) {
+        android.content.SharedPreferences p = Settings.prefs(this);
+        for (int i = 0; i < GameActivity.HOTKEYS.length; i++) if (p.getInt(GameActivity.HOTKEYS[i], 0) == code) return SHORTCUT_NAMES[i].toLowerCase(java.util.Locale.ROOT);
+        if (p.getInt("panel_key", 0) == pk) return "the panels";
+        return null;
+    }
+
+    private View buttonsPage() {
+        LinearLayout col = column();
+        col.addView(rowsTitle("The controller", true));
+        addRows(col, BUTTON_ROWS, 0, null);
+        return col;
+    }
+
+    private View onScreenPage() {
+        LinearLayout col = column();
+        col.addView(rowsTitle("The on-screen pad", true));
+        addRows(col, ONSCREEN_ROWS, 0, null);
+        return col;
+    }
+
+    // ---- Saves' tabs ----
+
+    private View saveFilesPage() {
+        LinearLayout col = column();
+        saveFilesSection(col);
+        return col;
+    }
+
+    private View cloudPage() {
+        LinearLayout col = column();
+        col.addView(heading("Saves from the PC"));
+        col.addView(note("Bring your PC saves: in the PC's AppData/LocalLow/SquareEnix/FINAL FANTASY IX/Steam/EncryptedSavedData, pick all the files at once "
+                + "(SavedData_ww.dat and Memoria's SavedData_ww_Memoria_... files), or a zip of them. The saves here are put aside as a backup first. "
+                + "Export puts every save here in one zip, to keep, or to bring back later with Import."));
+        col.addView(saveFileButtons());
+        TextView ch = heading("Steam Cloud");
+        ch.setPadding(0, dp(14), 0, dp(4));
+        col.addView(ch);
+        cloudSavesSection(col);
+        return col;
+    }
     /** Under Settings > Display > CRT filter: its style, Curvature and Vignette (GitHub #74, as FF7Recomp's #114). */
     private void crtOptions(LinearLayout col, CheckBox crt) {
         android.content.SharedPreferences p = Settings.prefs(this);
@@ -1293,7 +1868,7 @@ public class LauncherActivity extends Activity {
         File ini = new File(install.game, "Memoria.ini");
         java.util.List<String> lines;
         try { lines = MemoriaSettings.read(ini); }
-        catch (Exception e) { col.addView(text("Import the game first (Game files): Memoria's settings live in its Memoria.ini.", 16, DIM)); return col; }
+        catch (Exception e) { col.addView(text("Import the game first (Game): Memoria's settings live in its Memoria.ini.", 16, DIM)); return col; }
         MemoriaSettings.userFonts = new File(install.files, "fonts");     // the player's own fonts (issue 36)
         MemoriaSettings.userFonts.mkdirs();
         col.addView(note("As Memoria's launcher on the PC has them. Changes take effect the next time the game starts. "
@@ -1380,7 +1955,7 @@ public class LauncherActivity extends Activity {
         File ini = new File(install.game, "Memoria.ini");
         String text;
         try { text = Settings.iniText(ini); }
-        catch (Exception e) { message("No Memoria.ini", "Import the game first (Game files)."); return; }
+        catch (Exception e) { message("No Memoria.ini", "Import the game first (Game)."); return; }
         android.widget.EditText ed = new android.widget.EditText(this);
         ed.setText(text.replace("\r\n", "\n"));
         ed.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -2110,10 +2685,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void updateDownloadsLabel() {
-        Button b = nav.get("downloads");
-        if (b == null) return;
-        int n = DownloadQueue.get(this).pendingCount();
-        b.setText(n > 0 ? "Downloads (" + n + ")" : "Downloads");
+        if (tabBar != null && ("downloads".equals(page) || "mods".equals(page) || "catalog".equals(page))) fillTabs();   // the Downloads tab counts them
     }
 
     // ------------------------------------------------------------- profiles and setups (as FF7Recomp 2.0)
@@ -2549,9 +3121,7 @@ public class LauncherActivity extends Activity {
 
     private View statesPage() {
         LinearLayout col = column();
-        saveFilesSection(col);
         TextView h = heading("Save states");
-        h.setPadding(0, dp(18), 0, dp(4));
         col.addView(h);
         col.addView(note("In game, Select+R1 keeps the place the party is in. \"Play from here\" starts the game there (at the start of that place); Y or Delete removes a slot."));
         for (int i = 1; i <= SaveStates.SLOTS; i++) {
@@ -3117,17 +3687,23 @@ public class LauncherActivity extends Activity {
         dl.addView(button(has ? "Repair from Steam" : "Download from Steam", v -> steamDownload()));
         col.addView(dl);
 
-        TextView hs = heading("Saves");
-        hs.setPadding(0, dp(14), 0, dp(4));
-        col.addView(hs);
-        col.addView(note("Bring your PC saves: in the PC's AppData/LocalLow/SquareEnix/FINAL FANTASY IX/Steam/EncryptedSavedData, pick all the files at once "
-                + "(SavedData_ww.dat and Memoria's SavedData_ww_Memoria_... files), or a zip of them. The saves here are put aside as a backup first. "
-                + "Export puts every save here in one zip, to keep, or to bring back later with Import."));
-        col.addView(saveFileButtons());
-        cloudSavesSection(col);
+        col.addView(note("Saves from the PC and Steam Cloud: Saves \u203A PC and Steam Cloud. Where the game and mods are kept: Settings \u203A Storage."));
 
-        TextView h = heading("Storage");
+        TextView h = heading("App");
         h.setPadding(0, dp(14), 0, dp(4));
+        col.addView(h);
+        Updater.Release up = Updater.available;
+        col.addView(note("FF9Recomp " + Reports.version(this) + (up != null ? ". Version " + up.version + " is out: your imported game, mods and saves are kept." : ".")));
+        ViewGroup ap = buttons();
+        ap.addView(button(up != null ? "Update to " + up.version : "Check for updates", v -> updateOrCheck()));
+        col.addView(ap);
+        return col;
+    }
+
+    /** Settings > Storage: where the game, mods and saves are kept (was under Game files). */
+    private void storageSection(LinearLayout col) {
+        TextView h = heading("Storage");
+        h.setPadding(0, dp(10), 0, dp(4));
         col.addView(h);
         int place = Storage.place(this);
         File custom = Storage.customRoot(this);
@@ -3162,17 +3738,6 @@ public class LauncherActivity extends Activity {
         ms.addView(button(mc == null ? "Choose a mods folder" : "Choose another mods folder", v -> modsFolder()));
         if (mc != null) ms.addView(button("Move the mods back", v -> moveMods(null)));
         col.addView(ms);
-        tempFilesSection(col);
-
-        h = heading("App");
-        h.setPadding(0, dp(14), 0, dp(4));
-        col.addView(h);
-        Updater.Release up = Updater.available;
-        col.addView(note("FF9Recomp " + Reports.version(this) + (up != null ? ". Version " + up.version + " is out: your imported game, mods and saves are kept." : ".")));
-        ViewGroup ap = buttons();
-        ap.addView(button(up != null ? "Update to " + up.version : "Check for updates", v -> updateOrCheck()));
-        col.addView(ap);
-        return col;
     }
 
     // ------------------------------------------------------------------ temporary files (GitHub #109)
@@ -3733,6 +4298,14 @@ public class LauncherActivity extends Activity {
         } else {
             col.addView(note("Then send the zip to the developer however you talk to them (Share... opens the apps that can send it)."));
         }
+        TextView qh = heading("Quit");
+        qh.setPadding(0, dp(18), 0, dp(4));
+        col.addView(qh);
+        ViewGroup qr = buttons();
+        Button quitB = button("Quit FF9Recomp", v -> quit());     // in the menu until 1.0.55
+        helpOf.put(quitB, "Closes FF9Recomp (it asks first if the game is still running).");
+        qr.addView(quitB);
+        col.addView(qr);
         return col;
     }
 
@@ -3982,7 +4555,7 @@ public class LauncherActivity extends Activity {
                 if (next == null || !inContent(next)) {
                     // upright, up from the page's top goes back to its own command in the row above
                     if (portraitLayout && code == KeyEvent.KEYCODE_DPAD_UP) {
-                        Button n = page.equals("settings") ? settingsBack : nav.get(page.equals("mod") ? modBack : page);
+                        Button n = nav.get(menuOf(page));
                         if (n != null) { n.requestFocus(); Sfx.play(this, Sfx.CURSOR); }
                     }
                     return true;
@@ -3993,15 +4566,19 @@ public class LauncherActivity extends Activity {
         }
         if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
             if (!down || e.getRepeatCount() > 0) return true;
-            if (page.equals("settings")) { Sfx.play(this, Sfx.CANCEL); leaveSettings(); return true; }
+            if (page.equals("settings") && settingsGroup != null && inContent(f)) { Sfx.play(this, Sfx.CANCEL); closeSettingsGroup(); return true; }
             if (page.equals("mod") && inContent(f)) { show(modBack); return true; }
-            if (page.equals("memoria")) { Sfx.play(this, Sfx.CANCEL); show("settings"); return true; }   // Settings' own page
-            if (inContent(f)) { Button n = nav.get(page.equals("mod") ? modBack : page); if (n != null) n.requestFocus(); return true; }
+            if (page.equals("memoria")) { Sfx.play(this, Sfx.CANCEL); show("settings"); return true; }   // Settings > Game rules' own page
+            if (inContent(f)) { Button n = nav.get(menuOf(page)); if (n != null) n.requestFocus(); return true; }
             if (code == KeyEvent.KEYCODE_BACK) moveTaskToBack(true);
             return true;
         }
         if (code == KeyEvent.KEYCODE_BUTTON_Y && page.equals("states") && f != null && f.getTag() instanceof Integer) {
             if (down && e.getRepeatCount() == 0) deleteState((Integer) f.getTag());
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) {   // the page's tabs (2026-12-19 redesign)
+            if (down && e.getRepeatCount() == 0) switchTab(code == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : -1);
             return true;
         }
         if (code == KeyEvent.KEYCODE_BUTTON_START) {      // Start plays, from anywhere in the launcher
@@ -4203,11 +4780,10 @@ public class LauncherActivity extends Activity {
         b.setFocusable(true);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setOnClickListener(v -> { if (which == null) play(); else show(which); });
-        // moving the cursor over a command shows its page; A goes into it. Not Settings: it is a
-        // page of its own that takes the menu's place, so only A or a tap opens it.
-        if (which != null && !which.equals("settings")) b.setOnFocusChangeListener((v, has) -> {
-            if (has && !page.equals(which) && !(page.equals("mod") && which.equals(modBack))) openSoon(which);
+        b.setOnClickListener(v -> { if (which == null || which.equals("home") && page.equals("home")) play(); else show(which); });
+        // moving the cursor over a command shows its page (or the tab of it last shown); A goes into it
+        if (which != null) b.setOnFocusChangeListener((v, has) -> {
+            if (has && !building && !menuOf(page).equals(which)) openSoon(which);
         });
         if (smallScreen) b.setTextSize(which == null ? 16 : 13);
         b.setSingleLine(true);

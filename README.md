@@ -49,6 +49,9 @@ and I would rather you know before you install it.
   - browse and search Memoria's mod catalog, with install, update and a download queue;
   - set mod order and turn mods on and off;
   - settings, save states, achievements and Report a problem.
+  Seven entries: Play, Mods, Saves, Settings, Controls, Game, Help; L1 / R1 switch a page's tabs.
+  The window at the top says what the row under the cursor does. Settings is seven groups with a
+  search, and Controls › Shortcuts lists every button shortcut in one place.
   Downloads, imports and moves go on with the app in the background, with Pause and Continue
   (in the launcher and in the notification). A job Android stopped goes on where it was.
   It plays FF9's own menu sounds, taken from your game files, and works with a controller.
@@ -69,7 +72,7 @@ and I would rather you know before you install it.
     left to steal and drops;
   - on the world map, a close-up that follows the party, with which way you face, where your chocobo and the airship are; tap the map for the whole world and back;
   - in a field, a map of the area built from the game's own field data when you enter it: where you
-- **DS view** (Settings > Screens > Second screen look): the second screen as if FF9 had come out on the DS. One big thing at a time, in the game's own art: the area on FF9's parchment chart with its ways out and what can be missed here, the battle's command window with Trance, the painted world map, and the help moogle for everything else. It is the second screen's usual look; Panels is the other choice, and phones keep the panels;
+- **DS view** (Settings > Second screen > Second screen look): the second screen as if FF9 had come out on the DS. One big thing at a time, in the game's own art: the area on FF9's parchment chart with its ways out and what can be missed here, the battle's command window with Trance, the painted world map, and the help moogle for everything else. It is the second screen's usual look; Panels is the other choice, and phones keep the panels;
     can walk, the exits with where they lead, treasure chests, items and moogles, and where you
     are and which way you face (Auto or Map);
   - a touch deck: Menu, Save state, Load state, Speed, Battles and Battle+.
@@ -100,50 +103,50 @@ On the AYN Thor, with Moguri Mod and saves from a mid-game playthrough.
 | **Dual screen: world map, with where you are** | **CRT filter** |
 | ![Get mods: Memoria's catalog with search and categories](docs/images/launcher-get-mods.jpg) | ![Mods: on and off, load order, info and remove](docs/images/launcher-mods.jpg) |
 | **Get mods** | **Your mods** |
-| ![Game files: import your folder or download from Steam](docs/images/launcher-game-files.jpg) | ![Settings: frame rate, resolution, widescreen](docs/images/launcher-settings.jpg) |
-| **Game files** | **Settings** |
+| ![Game › Files: import your folder or download from Steam](docs/images/launcher-game-files.jpg) | ![Settings: seven groups, each showing its values, and a search](docs/images/launcher-settings.jpg) |
+| **Game › Files** | **Settings: seven groups, with search** |
 
 ## Playing
 
 1. Download the APK from [Releases](../../releases/latest) and install it (allow installing
    from your browser or file manager when Android asks).
 2. Get your game onto the device, one of two ways:
-   - **Import game folder** (Game files): pick your FINAL FANTASY IX folder, the one with
+   - **Import game folder** (Game): pick your FINAL FANTASY IX folder, the one with
      `FF9_Launcher.exe`, `StreamingAssets` and `x64`. Install
      [Memoria](https://github.com/Albeoris/Memoria/releases) in it on the PC first (and Moguri Mod
      if you want it). The folder is copied into the app once.
-   - **Download from Steam** (Game files): sign in by scanning a QR code with the Steam app (you
+   - **Download from Steam** (Game): sign in by scanning a QR code with the Steam app (you
      never type your Steam password here). The app downloads the game your account owns, checks
      every file against Steam's, then installs Memoria itself. A stopped download goes on where it
      was, and **Repair from Steam** fetches only missing or damaged files.
 3. Press **Play** (or Start).
 
-**Short on space?** With an SD card in the device, **Game files** → **Storage** moves your game,
+**Short on space?** With an SD card in the device, **Settings** → **Storage** moves your game,
 mods and saves to it, and back. **Use your own folder** keeps them in a folder you pick instead
 (for example `/sdcard/FF9Recomp`), easy to back up or sync with Syncthing; it needs Android's
 "All files access", which the launcher asks for then.
 
 ### Bringing your saves
 
-**Game files** → **Import a PC save**: pick `SavedData_ww.dat` from the PC
+**Saves** → **PC and Steam Cloud** → **Import saves**: pick `SavedData_ww.dat` from the PC
 (`AppData/LocalLow/SquareEnix/FINAL FANTASY IX/Steam/EncryptedSavedData`). It is the same file
 the game uses here, so all your save slots come across. The saves already on the device are kept
 as a backup first.
 
 ## Mods
 
-**Get mods** lists [Memoria's mod catalog](https://github.com/Albeoris/Memoria), the same one
+**Mods** → **Get mods** lists [Memoria's mod catalog](https://github.com/Albeoris/Memoria), the same one
 Memoria's own launcher shows. Search as you type, filter by category, and press **Install**. Mods
 download one at a time under **Downloads**, and the launcher stays usable meanwhile. Each mod's
 page shows its preview, release notes, size and the mods it doesn't work with.
 
-**Mods** lists what you have, in Memoria's load order: when two mods change the same thing, the
+**Mods** → **Installed** lists what you have, in Memoria's load order: when two mods change the same thing, the
 higher one wins. Turn mods on and off, move them with ▲▼, or update and remove them. Mods you
 added by hand on the PC are listed too.
 
 ## RetroAchievements
 
-**Achievements** → **Sign in to RetroAchievements**. The game then earns RetroAchievements' own
+**Game** → **Achievements** → **Sign in to RetroAchievements**. The game then earns RetroAchievements' own
 Final Fantasy IX set, the one made for the PlayStation game. RetroAchievements allows ports like
 this one in Casual mode only, so unlocks never count as Hardcore. Your password goes to
 RetroAchievements once and isn't kept; only its sign-in token is, in the app's private storage.
@@ -151,13 +154,13 @@ All 104 achievements can unlock here. Unlocks earned offline are sent later.
 
 ## Steam achievements
 
-**Achievements** → **Sign in to Steam** shows a QR code: scan it in the Steam app on your phone.
+**Game** → **Achievements** → **Sign in to Steam** shows a QR code: scan it in the Steam app on your phone.
 The game unlocks achievements as it does on PC, and FF9Recomp sends them to your Steam account
 (the FINAL FANTASY IX you own on Steam), straight away when online, otherwise the next time.
 
 ## Steam Cloud saves
 
-**Game files** → **Saves** → **Sync with Steam Cloud** uses the same Steam sign-in as achievements.
+**Saves** → **PC and Steam Cloud** → **Sync with Steam Cloud** uses the same Steam sign-in as achievements.
 With it on, the **Cloud Data** menu on the game's title screen works as it does on the PC:
 - **Upload** puts all your saves in FINAL FANTASY IX's Steam Cloud.
 - **Download** replaces the saves on the device with the ones there.
@@ -174,7 +177,7 @@ next sync catches up.
 
 ## Reporting problems
 
-**Report a problem** in the launcher makes one zip with everything needed to look into a
+**Help** → **Report a problem** in the launcher makes one zip with everything needed to look into a
 problem:
 - the game's logs and how it last closed;
 - your device, screen and settings;

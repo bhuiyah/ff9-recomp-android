@@ -1925,3 +1925,28 @@ The swirl stayed black. Three things, all needed:
 - Alone, also on the emulator: `am start -n com.ff9recomp/.LauncherActivity --es test_guide https://...`.
 - 1.0.55: the DS view is the second screen's default (`second_style` 1; the user, 2026-12-19, as FF7Recomp 2.0.51). One screen keeps the
   panels unless `ds_view_below`. A device where the setting was ever saved keeps its choice.
+
+## The launcher redesigned (1.0.56; the user's request for FF7, FF8 and FF9, as FF8Recomp 0.4.28)
+
+- Brief, audit and the prototype: docs/launcher-redesign.md. Seven entries: Play (`home`), Mods, Saves, Settings, Controls,
+  Game, Help (`report`). What were entries are tabs (TABS, L1 / R1): Mods (mods, catalog, downloads), Saves (states,
+  savefiles, cloud), Controls (controls = Shortcuts, buttons, onscreen), Game (game, achievements). Quit is on Help.
+  menuOf(page) is the entry a page belongs to (a mod's page: modBack's; memoria: settings).
+- The window at the top is the HELP line: helpOf (WeakHashMap) gives a row its note; a global focus listener shows it,
+  else the launcher's state (statusText, which updateStatus writes).
+- Settings: SETTING_GROUPS, seven groups of rows built from Settings.OPTIONS (optionRow: A opens the choices, Left /
+  Right step, a switch flips; setOption does what the old radio buttons did besides). "@" rows are built in
+  addSpecialRow: CRT filter (crt_filter + crt_style as one choice, Curvature and Vignette under it), On one screen
+  (portrait / side / side_left as one choice: side wins over portrait, as GameActivity reads them), Language, RetroArch
+  shader and Frame generation (their old sections as a page of the group: subPage), Memoria, the guide address,
+  Updates, Storage (storageSection, out of the old Game files page). Search runs over every group's and the Controls
+  tabs' rows: name, note and choices.
+- Controls > Shortcuts: Select + R2 / R1 / L1 / held Start, each with a button of its own if wanted (GameActivity.HOTKEYS,
+  setHotkey); the picker lists what each button does now (usesOf) and asks before taking one in use. Open the panels
+  (panel_key) moved here from Controls. Memoria's L3 / R3 and the battle camera are listed; the Select combos stay fixed.
+- Pitfalls: firstFocusable() skipped the rows (a LinearLayout that takes the focus itself), so a group opened with the
+  cursor left on the menu; and rebuilding a page dropped the focus onto Play, whose focus listener then opened Play
+  (`building` guards the menu's listeners while a page is built). Settings' search box would take the first focus and
+  open the keyboard: focusContent skips it.
+- Tested on the emulator (ff9-emu, no game): every page and tab, a group by controller (A, Left / Right, B), the choices
+  window, search, the Shortcuts picker taking R3 with its warning, Play's rows by touch. The Thor was not connected.

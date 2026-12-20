@@ -49,7 +49,7 @@ final class Settings {
         new Option("side_left", "Side by side: panels on the left", "The panels at the game's left instead of its right. In the game, the button at the top of the panels hides them; the tab at the screen's edge brings them back.", 0),
         // as FF7Recomp's GitHub #87 (PanelButton)
         new Option("panel_button", "Button for the panels (one screen)", "A small button over the game, when it fills the screen, opens the second screen's panels (party, map, items, Save/Load, speed). "
-                + "Their arrow, or a tap on the game beside them, closes them. Drag the button to move it. A controller button can do it too (Controls).", 0),
+                + "Their arrow, or a tap on the game beside them, closes them. Drag the button to move it. A controller button can do it too (Controls > Shortcuts).", 0),
         // GitHub #94, as FF7Recomp's #73 and #106 (GameActivity)
         new Option("rotation_lock", "Lock rotation", "Keeps the game the way it is set here when the phone is turned or lies flat. Portrait is for Portrait and Side by side.", 0,
                 "Off", "Landscape", "Portrait"),

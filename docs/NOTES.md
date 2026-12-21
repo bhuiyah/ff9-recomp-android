@@ -2017,3 +2017,7 @@ The swirl stayed black. Three things, all needed:
 - An update leaves a mod that is off, off (it was turned on).
 - Tested on ff9-emu (no game): made-up older KupoTweaks (Update) and PSXButtons (off, Update all), PSXPortraits without a
   description (Download): all three replaced, versions kept, FolderNames unchanged for the two that were off.
+- 1.0.62 (FF7Recomp 2.0.64/2.0.65 parity): the DS view's commands in the middle of their cells, the hand just before the
+  chosen word (it was half a hand to the right). Checked and not needed in FF9: a press from the second screen held after
+  its goal changed (FF9's battle taps call the game's own confirm and select, no held buttons; a new tap ends a retry); unlearnt
+  abilities in the lists (FF9's own windows show them as blank rows, so the second screen keeps the same rows for the D-pad).

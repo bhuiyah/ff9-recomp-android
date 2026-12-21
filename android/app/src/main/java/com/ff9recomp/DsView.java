@@ -853,8 +853,11 @@ final class DsView {
             if (here) { lit(x + 4, y + 4, cw - 5, ch - 5); v.navAt(px(x, y, cw, ch)); hx = x + 88; hy = y + ch / 2; }
             touched(code, x, y, cw, ch);
             String t = CompanionView.clean(o.optString("n"));
-            float size = fit(t, cw - 130, 64);
-            centre(cut(t, cw - 110, size), x + cw / 2 + 14, y + ch / 2 + size * .35f, size, !can ? OFF : o.optInt("tr") == 1 ? pulse() : CREAM);
+            float size = fit(t, cw - 150, 64);
+            t = cut(t, cw - 150, size);
+            float tw = wide(t, size), mid = Math.max(x + cw / 2, x + 136 + tw / 2);                // in the middle of its cell, unless the hand needs the room
+            centre(t, mid, y + ch / 2 + size * .35f, size, !can ? OFF : o.optInt("tr") == 1 ? pulse() : CREAM);
+            if (here) hx = mid - tw / 2 - 6;                                                       // the hand just before the word
             if (can) hit(x, y, cw, ch, CompanionView.H_BM, code);
         }
         if (hx > 0) hand(hx, hy, 70);

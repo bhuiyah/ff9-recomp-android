@@ -1996,3 +1996,15 @@ The swirl stayed black. Three things, all needed:
   SET takes it as a boolean (--ez). Test pad: Select+Start is buttons 0x30 held 1.5 s.
 - #117 can't be tried without DeX; on the Thor (no desktop) the panels still go to the second screen, and display.txt
   has the new "input:" line (the Odin Controller as a gamepad; desktop no).
+
+## PNG images decoded in the host (1.0.60, GitHub #120: loading times)
+- The first world map of a session froze the Thor for ~3 s with Moguri: WMRenderTextureBank.Awake loads its 65 loose PNGs
+  (29 megapixels, one of 4096x4096), and Png.Read undid the filters byte by byte in managed code, through three buffers.
+  src/host/png.c (zlib, NEON for the Up and Paeth filters) decodes 8-bit RGBA/RGB without interlacing into the texture's
+  buffer; every other kind, and damaged files, still go to Png.Read. Any mod's PNGs gain, not only the world map's.
+- Thor, test_load 1:2, warm files: that frame 2430 ms before (FF9_TEST_SLOW_PNG=1), 1140 ms after; image.decode 1860 -> 568 ms;
+  heap after it 668 -> 444 MB. FF9_TEST_PNG_CHECK=1 decodes each image both ways: 81 images, none differ. A fuzz test
+  (1500 made-up PNGs, 27,000 damaged ones, buffers ending at an unreadable page) found nothing.
+- FF9_TRACE_HITCH counts image.decode now. Other loads measured then (Moguri, video packs): field changes 0.24-0.5 s, the first
+  one ~0.8 s; a session's first battle 0.9-1.4 s before
+  this, in HonoluluBattleMain.Start (-memoria-battle 336: 21 images up to it, 885 -> 234 ms, none differ; the frame itself not timed after). Left on the world map: ~1050 meshes read in one frame (0.45 s).

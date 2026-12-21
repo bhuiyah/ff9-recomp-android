@@ -516,8 +516,8 @@ public static class Prof {
     static readonly int hitch = int.TryParse(Environment.GetEnvironmentVariable("FF9_TRACE_HITCH"), out var h) ? h : 0;
     public static bool On => every > 0 || hitch > 0;
     // time in chosen engine calls (FF9_TRACE_PROFILE): bucket -> ticks, calls
-    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX", "panels.Build", "panels.Windows", "ra", "bundle.scan", "bundle.load", "asset.read", "tex.upload", "sfx.load", "file.read", "instantiate", "res.load" };
-    public static readonly long[] CallTicks = new long[24], CallCount = new long[24];
+    public static readonly string[] CallNames = { "mesh.Clear", "mesh.vertices", "mesh.colors32", "mesh.uv", "mesh.triangles", "mat.shader", "Camera.main", "GameObject.Find", "rain", "SFX.PostRender", "SFXChannel.Render", "actions.Render", "RenderEventSFX", "panels.Build", "panels.Windows", "ra", "bundle.scan", "bundle.load", "asset.read", "tex.upload", "sfx.load", "file.read", "instantiate", "res.load", "image.decode" };
+    public static readonly long[] CallTicks = new long[25], CallCount = new long[25];
     static readonly Dictionary<int, (long t, int n)> reads = new();     // asset readers by class
     public static void Read(int classId, long t0) { if (t0 == 0) return; reads.TryGetValue(classId, out var v); reads[classId] = (v.t + Stopwatch.GetTimestamp() - t0, v.n + 1); }
     public static long T0() => On ? Stopwatch.GetTimestamp() : 0;

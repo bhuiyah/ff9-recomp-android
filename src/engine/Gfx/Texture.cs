@@ -283,6 +283,42 @@ public static class Textures {
 
     /// PNG/JPG/DDS/TGA file bytes to RGBA8 bottom-up.
     public static byte[]? DecodeImage(byte[] file, out int w, out int h) {
+        long pt = Core.Prof.T0();
+        try { return FastPng(file, out w, out h) ?? DecodeAny(file, out w, out h); }
+        finally { Core.Prof.Call(24, pt); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern unsafe int ff9_png_info(byte* f, int len, out int w, out int h);
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern unsafe int ff9_png_read(byte* f, int len, byte* o, int w, int h);
+    static readonly bool slowPng = Environment.GetEnvironmentVariable("FF9_TEST_SLOW_PNG") != null, pngCheck = Environment.GetEnvironmentVariable("FF9_TEST_PNG_CHECK") != null;
+    static int pngChecked, pngDiffer;
+    static double pngFastMs, pngSlowMs;
+
+    /// The usual PNGs in the host's code (src/host/png.c, GitHub #120); null: not one of those, or damaged.
+    /// FF9_TEST_SLOW_PNG=1: not used. FF9_TEST_PNG_CHECK=1: each image the old way too, compared.
+    static unsafe byte[]? FastPng(byte[] file, out int w, out int h) {
+        w = h = 0;
+        if (slowPng || file.Length < 33 || file[0] != 0x89) return null;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        byte[] o;
+        fixed (byte* f = file) {
+            if (ff9_png_info(f, file.Length, out w, out h) == 0) return null;
+            o = GC.AllocateUninitializedArray<byte>(w * h * 4);
+            fixed (byte* d = o) if (ff9_png_read(f, file.Length, d, w, h) == 0) { Log.Once("png-slow", "a PNG the fast decoder refused; read the old way"); return null; }
+        }
+        if (pngCheck) {
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            var old = DecodeAny(file, out int ow, out int oh);
+            pngFastMs += (t1 - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            pngSlowMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            pngChecked++;
+            if (old == null || ow != w || oh != h || !old.AsSpan().SequenceEqual(o)) pngDiffer++;
+            Log.Info($"png check: {pngChecked} images, {pngDiffer} differ; {pngFastMs:F0} ms, the old way {pngSlowMs:F0} ms ({w}x{h})");
+        }
+        return o;
+    }
+
+    static byte[]? DecodeAny(byte[] file, out int w, out int h) {
         byte[]? top = Png.Read(file, out w, out h);
         if (top == null && file.Length > 128 && file[0] == 'D' && file[1] == 'D' && file[2] == 'S') return Dds.Read(file, out w, out h);
         if (top == null) top = Tga.Read(file, out w, out h);

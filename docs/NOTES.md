@@ -2008,3 +2008,12 @@ The swirl stayed black. Three things, all needed:
 - FF9_TRACE_HITCH counts image.decode now. Other loads measured then (Moguri, video packs): field changes 0.24-0.5 s, the first
   one ~0.8 s; a session's first battle 0.9-1.4 s before
   this, in HonoluluBattleMain.Start (-memoria-battle 336: 21 images up to it, 885 -> 234 ms, none differ; the frame itself not timed after). Left on the world map: ~1050 meshes read in one frame (0.45 s).
+
+## Updates for mods the app didn't install (1.0.61, GitHub #122)
+- An update was only offered for a mod with files/mods/<folder>.version, which only the app's own downloads write. A mod from
+  the imported game or copied in by hand never got one, and nothing said so. installedVersion now falls back to the mod's own
+  ModDescription.xml, as Memoria's launcher does. Neither there: the list says "version not known" and its Info page has
+  "Download <version>" (asks first; the folder is replaced). Mods > Check for updates fetches the catalog now (else once a day).
+- An update leaves a mod that is off, off (it was turned on).
+- Tested on ff9-emu (no game): made-up older KupoTweaks (Update) and PSXButtons (off, Update all), PSXPortraits without a
+  description (Download): all three replaced, versions kept, FolderNames unchanged for the two that were off.

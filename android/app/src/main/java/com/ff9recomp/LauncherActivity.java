@@ -2045,7 +2045,7 @@ public class LauncherActivity extends Activity {
         List<String> on = ModCatalog.enabled(this);
         List<String> folders = ModCatalog.installedFolders(this);
         col.addView(note("Memoria loads the mods that are on, top first: when two change the same thing, the higher one wins. "
-                + "▲▼ change the order. Get mods finds more."));
+                + "▲▼ change the order. Get mods finds more. A mod with a newer version has an Update button."));
         ViewGroup actions = buttons();
         actions.addView(button("Get mods...", v -> show("catalog")));
         if (!folders.isEmpty()) {
@@ -2054,6 +2054,11 @@ public class LauncherActivity extends Activity {
         }
         List<ModCatalog.Mod> ups = ModCatalog.updates(this);
         if (!ups.isEmpty()) actions.addView(button("Update all (" + ups.size() + ")", v -> queueMods(ups)));
+        if (!folders.isEmpty()) {
+            Button check = button("Check for updates", v -> refreshCatalog(true));
+            check.setTag("focus:checkmods");
+            actions.addView(check);
+        }
         col.addView(actions);
         if (folders.isEmpty()) col.addView(text("No mods installed yet. Get mods lists Memoria's catalog.", 16, DIM));
         // the ones that are on, in load order, then the ones that are off
@@ -2078,7 +2083,7 @@ public class LauncherActivity extends Activity {
         String name = shown.name;
         String have = m == null ? "" : ModCatalog.installedVersion(this, m);
         boolean update = m != null && ModCatalog.updatable(this, m);
-        String ver = m == null ? "added by hand" : have.isEmpty() ? "" : "v" + have;
+        String ver = m == null ? "added by hand" : have.isEmpty() ? (m.version.isEmpty() ? "" : "version not known") : "v" + have;
         if (update) ver += (ver.isEmpty() ? "" : ", ") + "update " + m.version;
         int opts = ModCatalog.choiceCount(this, folder);
         if (opts > 0) ver += (ver.isEmpty() ? "" : ", ") + opts + " options under Info";
@@ -2467,6 +2472,10 @@ public class LauncherActivity extends Activity {
                 refresh();
             }));
             if (ModCatalog.updatable(this, m)) actions.addView(button("Update to " + m.version, v -> queueMods(java.util.Collections.singletonList(m))));
+            // nothing says which version it is, so no update can be offered by itself (GitHub issue 122)
+            else if (iv.isEmpty() && !m.version.isEmpty() && !m.url.isEmpty()) actions.addView(button("Download " + m.version, v ->
+                    ask("Download " + m.name + " " + m.version + "?", "The version you have isn't known. The download replaces the mod's folder (" + m.folder + ").", "Download",
+                            () -> queueMods(java.util.Collections.singletonList(m)))));
             actions.addView(button("Remove", v -> confirmRemove(m.folder, m)));
         }
         if (!m.website.isEmpty()) actions.addView(button("Mod's web page", v -> {
@@ -3139,7 +3148,10 @@ public class LauncherActivity extends Activity {
                 if (page.equals("catalog") || page.equals("mods")) refresh();
                 updateStatus();
                 if (mm != null && loud) message("Mod catalog", mm);
-                else if (loud) status.setText("The catalog is up to date: " + ModCatalog.mods(this).size() + " mods.");
+                else if (loud && page.equals("mods")) {
+                    int n = ModCatalog.updates(this).size();
+                    status.setText(n == 0 ? "No mod updates found." : n == 1 ? "1 mod has an update." : n + " mods have updates.");
+                } else if (loud) status.setText("The catalog is up to date: " + ModCatalog.mods(this).size() + " mods.");
             });
         }, "catalog").start();
     }

@@ -65,6 +65,7 @@ final class ModDownloader {
             File mods = new GameInstall(c).mods;      // the same folder the mod goes to (a rename)
             mods.mkdirs();
             File unpack = new File(mods, UNPACK + System.nanoTime());
+            boolean wasOff = false;                   // an update leaves a mod that is off as it is
             try {
                 status = "Unpacking " + m.name;
                 pr.update("Unpacking", 0, 0);
@@ -96,6 +97,7 @@ final class ModDownloader {
                 if (got == null || got.length == 0) throw new IOException("nothing came out of the archive");
                 File root = modRoot(unpack, m.folder);
                 File dest = ModCatalog.folder(c, m);
+                wasOff = dest.isDirectory() && !ModCatalog.isEnabled(c, m);
                 if (dest.exists()) Storage.deleteTree(dest);
                 if (!root.renameTo(dest)) throw new IOException("cannot move the mod into " + (dest.getParentFile().equals(new GameInstall(c).game) ? "the game folder" : "your mods folder"));
             } finally {
@@ -105,9 +107,9 @@ final class ModDownloader {
             // a ready-made setup waiting for it puts it in its place, on or off, with its options
             boolean placed = false;
             try { placed = ModProfiles.placeDownloaded(c, m.folder); } catch (Exception e) { android.util.Log.w("FF9Recomp", "setup placement: " + e); }
-            if (!placed) ModCatalog.setEnabled(c, m, true);
+            if (!placed && !wasOff) ModCatalog.setEnabled(c, m, true);
             archive.delete();
-            status = m.name + " " + m.version + " installed and turned on.";
+            status = m.name + " " + m.version + (wasOff ? " installed; the mod is off, as before." : " installed and turned on.");
         } finally {
             busy = false;
         }

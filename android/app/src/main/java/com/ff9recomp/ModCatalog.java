@@ -310,10 +310,16 @@ final class ModCatalog {
         return k.startsWith(".") || k.startsWith("/") || names.contains(k.split("/", 2)[0]);
     }
 
-    /** The version installed by this app (files/mods/<folder>.version), or "" when unknown. */
+    /** The version installed by this app (files/mods/<folder>.version); for a mod that came with the
+     *  imported game or was copied in, the one its own ModDescription.xml gives, as Memoria's launcher
+     *  reads it (GitHub issue 122: such a mod was never offered an update); "" when unknown. */
     static String installedVersion(Context c, Mod m) {
-        try { return new String(Files.readAllBytes(new File(dir(c), safe(m.folder) + ".version").toPath()), StandardCharsets.UTF_8).trim(); }
-        catch (IOException e) { return ""; }
+        try {
+            String v = new String(Files.readAllBytes(new File(dir(c), safe(m.folder) + ".version").toPath()), StandardCharsets.UTF_8).trim();
+            if (!v.isEmpty()) return v;
+        } catch (IOException e) { /* not installed by this app */ }
+        Mod d = description(c, m.folder);
+        return d == null ? "" : d.version;
     }
 
     static void setInstalledVersion(Context c, Mod m) throws IOException {

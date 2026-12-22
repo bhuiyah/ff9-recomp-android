@@ -146,7 +146,7 @@ public class LauncherActivity extends Activity {
         menu.setBackground(window(WIN_TOP, WIN_BOTTOM, 8));
         menu.setPadding(dp(8), dp(6), dp(8), dp(6));
         // 2026-12-19 redesign (the user; as FF8Recomp 0.4.28): seven entries, what were entries of their
-        // own are tabs (L1 / R1); Quit is on Help
+        // own are tabs (L1 / R1). Quit was on Help from 1.0.56 to 1.0.64 (GitHub #123: back in the menu)
         playButton = menuItem("Play", "home");
         playButton.setTextSize(19);
         playButton.setTypeface(Typeface.DEFAULT_BOLD);
@@ -157,6 +157,12 @@ public class LauncherActivity extends Activity {
         menu.addView(menuItem("Controls", "controls"));
         menu.addView(menuItem("Game", "game"));
         menu.addView(menuItem("Help", "report"));
+        Button quitB = menuItem("Quit", null);
+        quitB.setTextSize(smallScreen ? 13 : 16);
+        quitB.getLayoutParams().height = dp(smallScreen ? 26 : 30);
+        quitB.setOnClickListener(v -> quit());
+        helpOf.put(quitB, "Closes FF9Recomp (it asks first if the game is still running).");
+        menu.addView(quitB);
         for (String[] h : MENU_HELP) { Button mb = nav.get(h[0]); if (mb != null) helpOf.put(mb, h[1]); }
         LinearLayout bar = side;   // portrait: the menu and Settings' window side by side in a row that scrolls
         if (portraitLayout) { bar = new LinearLayout(this); bar.setOrientation(LinearLayout.HORIZONTAL); }
@@ -875,7 +881,7 @@ public class LauncherActivity extends Activity {
         { "settings", "Seven groups; each shows what it is set to. Or find a setting by name." },
         { "controls", "Every button shortcut in one place, the controller's buttons and the on-screen pad." },
         { "game", "Your copy of FINAL FANTASY IX, the app's update, and achievements." },
-        { "report", "Report a problem, or quit FF9Recomp." } };
+        { "report", "Report a problem: makes a zip with the logs for the developer." } };
 
     /** Settings' groups: title, what HELP says, then its rows: Settings.OPTIONS keys, or "@" rows built here. */
     private static final String[][] SETTING_GROUPS = {
@@ -887,7 +893,7 @@ public class LauncherActivity extends Activity {
             "boosters", "bplus_revive", "turbo_dialog", "battle_camera", "rumble", "@memoria", "@memoria_ini" },
         { "Second screen", "The lower screen of a two-screen device, or the space beside or below the game on one screen.",
             "bottom_screen", "second_style", "@layout", "ds_view_below", "panel_button", "bottom_buttons", "battle_ui", "battle_full",
-            "panel_dim", "missables", "swap_screens", "@guide" },
+            "panel_dim", "missables", "swap_screens", "guide_button", "@guide" },
         { "Sound and text", "Language, volumes, voices and the launcher's sounds.",
             "@language", "music_volume", "sound_volume", "voice_boost", "menu_sounds" },
         { "Start and updates", "What happens when you open FF9Recomp, the launcher's rotation, and updates.",
@@ -4337,14 +4343,6 @@ public class LauncherActivity extends Activity {
         } else {
             col.addView(note("Then send the zip to the developer however you talk to them (Share... opens the apps that can send it)."));
         }
-        TextView qh = heading("Quit");
-        qh.setPadding(0, dp(18), 0, dp(4));
-        col.addView(qh);
-        ViewGroup qr = buttons();
-        Button quitB = button("Quit FF9Recomp", v -> quit());     // in the menu until 1.0.55
-        helpOf.put(quitB, "Closes FF9Recomp (it asks first if the game is still running).");
-        qr.addView(quitB);
-        col.addView(qr);
         return col;
     }
 

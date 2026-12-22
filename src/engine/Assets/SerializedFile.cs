@@ -14,6 +14,7 @@ public sealed class ObjectInfo {
     public int TypeIndex;
     public int ClassId;
     public short ScriptIndex;
+    public bool Asked;      // of the storage (ReadAhead)
 }
 
 public sealed class SerializedFile {
@@ -26,6 +27,8 @@ public sealed class SerializedFile {
     public readonly List<string> Externals = new();
     public readonly List<TypeTree?> Trees = new();
     public bool HasTypeTrees;
+    /// A bundle: its objects lie in no useful order (ReadAhead).
+    public bool Bundle;
 
     /// Format 15: the object's type ID is the class ID (negative for script types), matched against
     /// the type list.
@@ -92,11 +95,13 @@ public sealed class SerializedFile {
     public Mem Memory => data;
 
     public BinReader Reader(long pathId) {
-        var o = Objects[pathId];
-        return new BinReader(data, o.Offset) { End = o.Offset + o.Size };
+        return Reader(Objects[pathId]);
     }
 
-    public BinReader Reader(ObjectInfo o) => new(data, o.Offset) { End = o.Offset + o.Size };
+    public BinReader Reader(ObjectInfo o) {
+        if (Bundle && !o.Asked) { o.Asked = true; ReadAhead.Object(data, o); }
+        return new(data, o.Offset) { End = o.Offset + o.Size };
+    }
 }
 
 /// A type tree (Unity 5 blob format): flattened nodes with depths, names and types.

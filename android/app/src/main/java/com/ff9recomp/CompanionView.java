@@ -58,7 +58,7 @@ public class CompanionView extends View {
             { 0xFF2A2A40, 0xFFC8C8E0, 0xFF6A6A90 }, { 0xFF2A3A20, 0xFFC8E0A8, 0xFF7A9A5A } };
 
     // the deck's commands (Core/Companion.cs; Save and Load go through the app's save states)
-    static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100;
+    static final int CMD_SPEED = 1, CMD_SAVE = 2, CMD_LOAD = 3, CMD_BATTLES = 4, CMD_BPLUS = 5, CMD_DMG = 6, CMD_MENU = 100, CMD_LEAVE = 101;
 
     private static final int TAB_AUTO = 0, TAB_ABIL = 1, TAB_MAP = 2, TAB_ITEMS = 3, TAB_KEYS = 4, TAB_EXTRA = 5;
     private static final String[] TAB_NAMES = { "Auto", "Abilities", "Map", "Items", "Key items", "Extras" };
@@ -180,6 +180,7 @@ public class CompanionView extends View {
         tab = Math.max(0, Math.min(TAB_EXTRA, prefs.getInt("deck_tab", TAB_AUTO)));
         partyHidden = prefs.getBoolean("deck_party_hidden", false);
         worldClose = prefs.getBoolean("world_close", true);
+        guideOn = prefs.getBoolean("guide_button", true);   // GitHub #123
         missOn = prefs.getBoolean("missables", true);   // Settings > Screens
         // Settings > Screens > Battle menu: 0 second screen only (the game's windows hidden while this
         // draws it), 1 both screens, 2 main screen only (the enemy panel, as before)
@@ -189,6 +190,7 @@ public class CompanionView extends View {
         fullView = Settings.get(c, Settings.find("battle_full")) != 0;   // Settings > Screens > Always the full view
     }
     private boolean fullView, inBattle;
+    boolean guideOn = true;     // the book (Settings > Second screen > Guide button)
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); handler.post(poll); }
     @Override protected void onDetachedFromWindow() { handler.removeCallbacks(poll); super.onDetachedFromWindow(); }
@@ -399,7 +401,7 @@ public class CompanionView extends View {
             if (hideAtLeft) hl = hb.right; else hr = hb.left - 6 * u;
         }
         float right = hr - 24 * u;
-        {   // the book: Pixel Guide on this screen (or the player's own guide page, when set)
+        if (guideOn) {   // the book: Pixel Guide on this screen (or the player's own guide page, when set)
             RectF book = new RectF(right - 64 * u, head.top + 20 * u, right, rowB - 20 * u);
             boolean hot = pressed != null && pressed.kind == H_BOOK;
             if (hot) {
@@ -864,7 +866,7 @@ public class CompanionView extends View {
         JSONObject me = who >= 0 && !bm.optString("g").isEmpty() ? member(who, -1) : null;
         JSONArray party = state.optJSONArray("party");
         float x = r.left + 18 * u, rr = r.right;
-        if (compact) {   // the guide's book at the strip's right: one tap in battle
+        if (compact && guideOn) {   // the guide's book at the strip's right: one tap in battle
             float bh = r.height() - 48 * u, bw = bh * 0.9f;
             RectF book = new RectF(r.right - 30 * u - bw, r.centerY() - bh / 2, r.right - 30 * u, r.centerY() + bh / 2);
             boolean hot = pressed != null && pressed.kind == H_BOOK;
@@ -1728,7 +1730,15 @@ public class CompanionView extends View {
             label(c, on ? "ON" : "OFF", lx + lw + 14 * u, r.centerY() + 9 * u, 22 * u, on ? GOLD : TEXT, Paint.Align.LEFT);
             hits.add(new Hit(r, H_CMD, cmds[i]));
         }
-        y += ((nb + bcols - 1) / bcols) * (bh + 12 * u) + 4 * u;
+        y += ((nb + bcols - 1) / bcols) * (bh + 12 * u);
+        {   // leaving the game by touch (GitHub #123): asks first, as Select + Start does
+            RectF r = new RectF(in.left, y, in.right, y + bh);
+            button(c, r, false, pressed != null && pressed.kind == H_CMD && pressed.arg == CMD_LEAVE, u);
+            text.setTypeface(sansBold);
+            label(c, "Leave the game", r.centerX(), r.centerY() + 10 * u, 27 * u, TEXT, Paint.Align.CENTER);
+            hits.add(new Hit(r, H_CMD, CMD_LEAVE));
+            y = r.bottom + 16 * u;
+        }
 
         // the counters
         JSONObject k = state.optJSONObject("counters");
@@ -2604,6 +2614,7 @@ public class CompanionView extends View {
         int cmd = h.arg;
         switch (cmd) {
             case CMD_MENU: GameActivity.tapFromPanel(GameActivity.Y); return;
+            case CMD_LEAVE: GameActivity.leaveFromPanel(); return;
             case CMD_SAVE: openSlotPick(CMD_SAVE); return;
             case CMD_LOAD: openSlotPick(CMD_LOAD); return;
             case CMD_SPEED: note(nextSpeedNote()); break;

@@ -73,6 +73,7 @@ final class PanelText {
         es("Guide", "Guía"); es("COMMAND", "COMANDO"); es("Weak to", "Débil a"); es("Still to steal", "Por robar"); es("Back", "Atrás");
         es("Don't miss:", "No te pierdas:"); es("Whole world", "Mundo entero"); es("Close up", "De cerca"); es("Airship", "Aeronave");
         es("What are you looking for, kupo?", "¿Qué buscas, kupó?"); es("Touch the book for the guide.", "Toca el libro para ver la guía.");
+        es("Leave", "Salir"); es("Leave the game", "Salir del juego");
         es("Can be missed", "Se puede perder"); es("Records", "Récords"); es("Save state", "Guardar estado"); es("Load state", "Cargar estado");
         es("Nothing can be missed right now, kupo.", "Ahora no hay nada que perder, kupó.");
         es("The map isn't here yet, kupo.", "El mapa aún no está aquí, kupó.");

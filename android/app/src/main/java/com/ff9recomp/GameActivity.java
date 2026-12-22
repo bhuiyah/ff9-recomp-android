@@ -1326,6 +1326,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // the launcher (its own process) is back. Unsaved progress is lost, as the dialog says.
     // ---- the panels' deck and book (CompanionView), on the UI thread
     static boolean hasGuide() { GameActivity g = current; return g != null && g.guide != null; }
+    /** Leave the game, on the panels' Extras tab and the DS view's More page: the same question as Select + Start. */
+    static void leaveFromPanel() { GameActivity g = current; if (g != null) g.ui.post(g.askQuit); }
     static void toggleGuideFromPanel() { GameActivity g = current; if (g != null) g.toggleGuide(); }
     static void commandFromPanel(int cmd) { if (feedDir != null) Log.i(TAG, "panel command " + cmd); try { nativeCommand(cmd); } catch (UnsatisfiedLinkError ignored) { } }
     /** The second screen is drawing the touch battle menu (Settings > Screens > Battle menu: second

@@ -251,7 +251,7 @@ public static class Player {
         AchievementNames.Tick();
         MusicTrace.Tick();
         ImmortalTest.Tick();
-        BattleTrace.Tick();
+        BattleTrace.Tick(); Assets.ReadAhead.Tick();
         BattlePlus.Tick();
         BattleCamera.Tick();
         HarmonyTest.Tick();
@@ -430,6 +430,7 @@ public static class Player {
         Clock.LevelLoadTime = Clock.Now;
         LoopDelay.Loaded = true;
         if (scene.Name is not ("Loading" or "SwirlScene")) LastSceneLoaded = scene.Name;   // the last real scene, not the in-between ones
+        Assets.ReadAhead.SceneLoaded(scene.Name);
         AbilityLists.SceneLoaded(scene.Name);    // abilities that no active mod defines (GitHub #115)
         Log.Info($"scene {index} '{scene.Name}': {created.Count} behaviours, {sw.ElapsedMilliseconds} ms");
         foreach (var b in created.OrderBy(b => b.ExecutionOrder)) Awaken(b);

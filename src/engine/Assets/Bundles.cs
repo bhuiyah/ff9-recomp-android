@@ -142,6 +142,9 @@ public sealed class NBundle : NObject {
     /// What a name that isn't a full path was found as (null: nothing). Looking through p0data5's 9,278 names takes
     /// milliseconds, and the game asks for the same ones at every battle.
     public readonly Dictionary<string, string?> Short = new();
+    /// What each asset depends on, by its name: a part of the bundle's preload table, which is at PreloadAt (ReadAhead).
+    public readonly Dictionary<string, (int start, int count)> Preload = new(StringComparer.OrdinalIgnoreCase);
+    public long PreloadAt;
     public (int fi, long pi) MainAsset;
     public string Path = "";
 }
@@ -155,7 +158,10 @@ public static class Bundles {
         string full = Path.GetFullPath(path);
         if (open.TryGetValue(full, out var b) && Registry.Get(b.Managed) == b) return b;
         if (!System.IO.File.Exists(full)) { Log.Warn($"asset bundle missing: {path}"); return null; }
-        var mem = Mem.Map(full);
+        // FF9_TEST_BUNDLES=dir (tests, GitHub #120): the base game's bundles that are there are read from there (an SD card)
+        string from = full;
+        if (Environment.GetEnvironmentVariable("FF9_TEST_BUNDLES") is { Length: > 0 } td && !full.Contains("Moguri") && System.IO.File.Exists(Path.Combine(td, Path.GetFileName(full)))) { from = Path.Combine(td, Path.GetFileName(full)); Log.Info($"test: {from}"); }
+        var mem = Mem.Map(from);
         var r = new BinReader(mem, 0) { BigEndian = true };
         string sig = r.CString();
         if (sig != "UnityRaw" && sig != "UnityWeb") { Log.Warn($"{path}: unsupported bundle signature {sig}"); return null; }
@@ -177,7 +183,7 @@ public static class Bundles {
             string name = dir.CString();
             uint off = dir.U32(), size = dir.U32();
             if (name.EndsWith(".resS") || name.EndsWith(".resource")) continue;
-            var f = new SerializedFile(name, mem, headerSize + off);
+            var f = new SerializedFile(name, mem, headerSize + off) { Bundle = sig == "UnityRaw" };
             AssetDB.Register(f, name);
             AssetDB.Register(f, $"archive:/{name}/{name}");
             sf ??= f;
@@ -188,11 +194,12 @@ public static class Bundles {
             if (o.ClassId != ClassIds.AssetBundle) continue;
             var ar = sf.Reader(o);
             b.Name = ar.String();
-            int np = ar.I32(); ar.Skip(np * 12L);
+            int np = ar.I32(); b.PreloadAt = ar.Pos; ar.Skip(np * 12L);
             int nc = ar.I32();
             for (int i = 0; i < nc; i++) {
                 string key = ar.String();
-                ar.I32(); ar.I32();
+                int ps = ar.I32(), pc = ar.I32();
+                if (pc > 0 && ps >= 0 && ps + pc <= np) b.Preload.TryAdd(key, (ps, pc));
                 var pp = ar.PPtr();
                 if (!b.Container.TryGetValue(key, out var l)) b.Container[key] = l = new();
                 l.Add(pp);
@@ -208,6 +215,9 @@ public static class Bundles {
         return b;
     }
 
+    /// The bundle opened from this path, if it is still loaded.
+    public static NBundle? Opened(string full) => open.TryGetValue(full, out var b) && Registry.Get(b.Managed) == b ? b : null;
+
     static NBundle B(AssetBundle a) => Registry.Of<NBundle>(a);
 
     static IEnumerable<UObject> Find(NBundle b, string name) {
@@ -222,8 +232,10 @@ public static class Bundles {
                 Prof.Call(16, p0);
             }
             if (key == null) yield break;
+            name = key;
             l = b.Container[key];
         }
+        ReadAhead.Asset(b, name);
         foreach (var (fi, pi) in l) {
             var f = AssetDB.External(b.File, fi);
             if (f != null && AssetDB.Load(f, pi) is { } o) yield return o;

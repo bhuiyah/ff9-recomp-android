@@ -2061,3 +2061,22 @@ The swirl stayed black. Three things, all needed:
   field's area is a place on the map (ALEX → Alexandria, EFOREST → Evil Forest, ICE, DALI, LIND, GIZ, BURMECIA, TRENO, CLEYRA, PINA,
   FOSSIL, MOGNET, PATA, MAGE, SARI, SUNA → Desert Palace, OEIL, EST, DAG, IPSEN, LAST → Memoria); for a counter below the next such
   write, its place. Drawn yellow over it, or an arrow at the edge when off the close-up. Thor: FF9_TEST_SC=4700 → Cleyra, 2600 → Dali.
+
+## Reading ahead; the Guide button; Quit (1.0.65, GitHub #120, #123, #121)
+- #120, 5-6 s of black before a battle, was the SD card, not power saving (Thor: 1.4 s with it on). The bundles hold their objects in
+  hash order: a battle reads ~16 MB in ~300 places of files of up to 535 MB. Through the mapping each place waited for the last one and
+  brought 128 KB along: 193 clips took 2.8 s from the Thor's card; the same ranges by madvise(WILLNEED) first 0.58 s, by 8 threads 0.65 s.
+- Assets/ReadAhead.cs, src/host/readahead.c: each bundle object's own pages are asked for before it is read; an asset's preload table as
+  the game asks for the asset; and what the last battle and world map read (cache/read-BattleMap.txt, read-WorldMap.txt, written when
+  the scene is left) at the first map of a session, at SwirlScene, and as the world map loads. The world map's blocks (game objects,
+  transforms, renderers, filters, meshes) are left to the kernel's own read-ahead: one request each took 2 s longer.
+- Measured with p0data2/3/4/5 on the Thor's card, the card unmounted and mounted again before each run (nothing cached), the black screen
+  from a recording (ffmpeg blackdetect): 5.6 s before; 2.7 s for the first battle ever; 1.5-1.6 s once there is a list, as from
+  internal storage. World map's two long frames 6.1 -> 2.6 s. Not measured: Moguri's own bundles and field changes from a card.
+- FF9_TEST_BUNDLES=dir reads the base game's bundles that are in dir from there; FF9_TEST_NO_READ_AHEAD=1 is the old way;
+  FF9_TRACE_HITCH also logs what was read ahead.
+- #123: guide_button (Settings > Second screen) off takes the book off the panels, the battle strip and the DS view. Leave (DS view's
+  More page; the panels' Extras tab) asks as Select + Start does. Quit is back in the launcher's menu, off the Help page.
+- #121 (half-speed battles, Retroid Pocket Duo): not reproduced. Thor, Original / Smooth 60 / Smooth 120, the last at 118 Hz: 15.0 battle
+  ticks a second in each. Every battle now logs its 4th to 14th second ("battle speed: ..."), so a report shows it.
+  FF9_TRACE_BATTLE_SPEED=1 logs every 2 s, with the ATB gauges.

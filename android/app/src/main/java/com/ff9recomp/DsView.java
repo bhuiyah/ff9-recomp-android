@@ -186,6 +186,7 @@ final class DsView {
         put(m, mx, y + (hot(CompanionView.H_DS, to) ? 5 : 0), mw, mh);
         inked(PanelText.t(to == HOME ? "Back" : "More"), mx + mw / 2, y + mh + 30, 34, CREAM, INK, Paint.Align.CENTER);
         hit(mx - 14, 0, W - mx + 14, y + mh + 44, CompanionView.H_DS, to);
+        if (!v.guideOn) return;       // Settings > Second screen > Guide button
         float bw = 142, bh = b == null ? 106 : bw * b.getHeight() / b.getWidth(), bx = mx - bw - 22;
         put(b, bx, y + mh - bh - 2 + (hot(CompanionView.H_BOOK, 0) ? 5 : 0), bw, bh);
         inked(PanelText.t("Guide"), bx + bw / 2, y + mh + 30, 34, CREAM, INK, Paint.Align.CENTER);
@@ -522,7 +523,7 @@ final class DsView {
         List<String> out = new ArrayList<>();
         if (b.length == 0) return out;
         String label = PanelText.t("Don't miss:") + " ", second = b.length == 1 ? null : b.length == 2 ? b[1] : PanelText.andMore(b.length - 1);
-        float max = 925 - (86 + 54);
+        float max = (v.guideOn ? 925 : 1070) - (86 + 54);
         float size = Math.max(30, Math.min(fit(label + b[0], max, 34), second == null ? 34 : fit(second, max, 34)));
         missSize = size;
         float first = max - wide(label, size);
@@ -1283,15 +1284,18 @@ final class DsView {
         c.drawRect(324, 74, 1172, 212, fill);
         nine(art("Gray_dialog_frame_chat"), 310, 60, 880, 170, 30 / 81f, 74);
         String a = PanelText.t("What are you looking for, kupo?"), b = PanelText.t("Touch the book for the guide.");
-        left(a, 362, 134, fit(a, 780, 42), CREAM);
-        left(b, 362, 192, fit(b, 780, 34), GREY);
+        left(a, 362, v.guideOn ? 134 : 160, fit(a, 780, 42), CREAM);
+        if (v.guideOn) left(b, 362, 192, fit(b, 780, 34), GREY);
         String[] names = { "Items", "Key items", "Abilities", "World map", "Can be missed", "Records" },
                 icons = { "Icon_item22_06", "Icon_item35_03", "Icon_skill_stone_on", "Icon_icon_world_map", "Icon_icon_new_exclamation", "Icon_icon_time" };
         int[] pages = { ITEMS, KEYS, ABIL, WORLD, MISS, RECORDS };
         for (int i = 0; i < names.length; i++)
             button(48 + (i % 2) * 580, 320 + (i / 2) * 104, 564, 96, PanelText.t(names[i]), icons[i], false, false, CompanionView.H_DS, pages[i]);
-        button(48, 632, 564, 96, PanelText.t("Menu"), "Icon_icon_equip_1", false, false, CompanionView.H_CMD, CompanionView.CMD_MENU);
-        button(628, 632, 564, 96, PanelText.t("Guide"), "General_mbook_01", false, false, CompanionView.H_BOOK, 0);
+        // Menu, Guide, Leave: three to the row, two without the guide
+        float cw = v.guideOn ? 372 : 564, step = v.guideOn ? 387 : 580, cx = 48;
+        button(cx, 632, cw, 96, PanelText.t("Menu"), "Icon_icon_equip_1", false, false, CompanionView.H_CMD, CompanionView.CMD_MENU);
+        if (v.guideOn) button(cx += step, 632, cw, 96, PanelText.t("Guide"), "General_mbook_01", false, false, CompanionView.H_BOOK, 0);
+        button(cx + step, 632, cw, 96, PanelText.t("Leave"), null, false, false, CompanionView.H_CMD, CompanionView.CMD_LEAVE);
         rule(752);
         String[] tools = { "Save state", "Load state", "Speed", "No battles", "Battle assist", "9999 damage" };
         int[] cmds = { CompanionView.CMD_SAVE, CompanionView.CMD_LOAD, CompanionView.CMD_SPEED, CompanionView.CMD_BATTLES, CompanionView.CMD_BPLUS, CompanionView.CMD_DMG };

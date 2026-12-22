@@ -81,6 +81,8 @@ final class Settings {
                 "Second screen only", "Both screens", "Main screen only"),
         new Option("battle_full", "Always the full view", "Battles open on the second screen with everything around the commands (the enemies, the tabs and the touch pad), as More shows it, instead of the commands alone. Close still shrinks it for that battle.", 0),
         new Option("missables", "Missable warnings", "On the panels' Auto tab: what can only be done in the stretch of the story you're in, before you move on for good. Only where you are now, so nothing ahead is spoiled.", 1),
+        // GitHub #123: for players who don't use a guide
+        new Option("guide_button", "Guide button", "The book on the second screen (panels and DS view) that opens a guide: Pixel Guide, or the guide page set here. Off takes it away everywhere.", 1),
         new Option("swap_screens", "Swap screens", "The game on the second screen and the panels on the main one (for devices whose main screen is the small one).", 0),
         new Option("touch_controls", "Touch controls", "Auto: on screen only when no controller is connected.", 0,
                 "Auto", "Always", "Never"),

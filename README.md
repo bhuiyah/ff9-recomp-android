@@ -72,6 +72,7 @@ and I would rather you know before you install it.
     left to steal and drops;
   - on the world map, a close-up that follows the party, with which way you face, where your chocobo and the airship are; tap the map for the whole world and back;
   - in a field, a map of the area built from the game's own field data when you enter it: where you
+- **The world map's places:** towns and other places marked, with names once the game shows them, and a yellow marker where the story goes next (panels and DS view);
 - **Levels:** where an area has floors at different heights, the map shows yours as always and the others faint, with ▲ or ▼ by the ways out on another level (panels and DS view);
 - **DS view** (Settings > Second screen > Second screen look): the second screen as if FF9 had come out on the DS. One big thing at a time, in the game's own art: the area on FF9's parchment chart with its ways out and what can be missed here, the battle's command window with Trance, the painted world map, and the help moogle for everything else. It is the second screen's usual look; Panels is the other choice, and phones keep the panels;
     can walk, the exits with where they lead, treasure chests, items and moogles, and where you

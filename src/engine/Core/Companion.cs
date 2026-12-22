@@ -639,16 +639,81 @@ public static class Companion {
             int active = Convert.ToInt32(Get(ui, "ActiveMapNo") ?? 1);
             string name = active == 1 ? "world_map_full_all" : "world_map_full_mistcontinent";
             b.Append(",\"wmap\":"); Str(b, name);
-            if (Get(ui, "MainCharacterPosition") is UnityEngine.Vector2 pos) b.Append(",\"wx\":").Append(Fl(pos.x)).Append(",\"wy\":").Append(Fl(pos.y));
+            if (Get(ui, "MainCharacterPosition") is UnityEngine.Vector2 pos) { var q = OnPicture(pos, active); b.Append(",\"wx\":").Append(Fl(q.x)).Append(",\"wy\":").Append(Fl(q.y)); }
             b.Append(",\"wrot\":").Append(Fl(Convert.ToSingle(Get(ui, "MainCharacterRotationY") ?? 0f)));
             try {
                 if (Get(ui, "ChocoboIsAvailable") is true && Get(ui, "ChocoboPosition") is UnityEngine.Vector2 c)
-                    b.Append(",\"chx\":").Append(Fl(c.x)).Append(",\"chy\":").Append(Fl(c.y));
+                { c = OnPicture(c, active); b.Append(",\"chx\":").Append(Fl(c.x)).Append(",\"chy\":").Append(Fl(c.y)); }
                 if (Get(ui, "PlaneIsAvailable") is true && Get(ui, "PlanePosition") is UnityEngine.Vector2 a)
-                    b.Append(",\"asx\":").Append(Fl(a.x)).Append(",\"asy\":").Append(Fl(a.y));
+                { a = OnPicture(a, active); b.Append(",\"asx\":").Append(Fl(a.x)).Append(",\"asy\":").Append(Fl(a.y)); }
             } catch { }
+            Places(b, ui, active);
             if (mapDir != null && exported.Add(name)) ExportMap(name);
         } catch (Exception e) { if (!failedOnce) { failedOnce = true; Log.Warn("companion world map: " + e.Message); } }
+    }
+
+    // ---- the places on the world map (FF7Recomp 2.0.66/2.0.67's): the game's own full map's location points
+    // (WMUIData.NavigationLocaition[map, i], in the full map's dots), whether the game shows each one yet
+    // (LocationAvailable: found), and their names (FF9TextTool.GetTableText(0)[i + 1]; 63 is 49's, as WorldHUD.DisplayLocationName)
+    static string placesJson = "";
+    static string placesSig = "";
+    static readonly bool naviLog = Environment.GetEnvironmentVariable("FF9_TEST_NAVI") != null;
+
+    static void Places(StringBuilder b, Type ui, int active) {
+        try {
+            if (Get(ui, "NavigationLocaition") is not Array nav || nav.Rank != 2 || active < 0 || active >= nav.GetLength(0)) return;
+            var avail = ui.GetMethod("LocationAvailable", F);
+            var sig = new StringBuilder().Append(active).Append(PanelLang());
+            var got = new bool[Math.Min(64, nav.GetLength(1))];
+            for (int i = 0; i < got.Length; i++) { got[i] = avail?.Invoke(null, new object[] { i }) is true; sig.Append(got[i] ? '1' : '0'); }
+            if (sig.ToString() != placesSig) {
+                placesSig = sig.ToString();
+                var names = Call(TextTool, "GetTableText", 0u) as string[];
+                var p = new StringBuilder();
+                for (int i = 0; i < got.Length; i++) {
+                    var n = nav.GetValue(active, i);
+                    long vx = L(Get(n, "vx")), vy = L(Get(n, "vy"));
+                    if (vx == 0 && vy == 0) continue;
+                    int id = i == 63 ? 49 : i;
+                    string name = names != null && id + 1 < names.Length ? Clean(names[id + 1]) : "";
+                    if (p.Length > 0) p.Append(',');
+                    p.Append('[').Append(i + 1).Append(',').Append(Fl(DotX(vx, active))).Append(',').Append(Fl(DotY(vy))).Append(',').Append(got[i] ? 1 : 0).Append(',');   // as Memoria.WorldPlace (the dots' index + 1)
+                    Str(p, name);
+                    p.Append(']');
+                }
+                placesJson = p.ToString();
+                if (naviLog) Log.Info("navi places: " + placesJson);
+            }
+            b.Append(",\"wpl\":[").Append(placesJson).Append(']');
+            if (naviLog && Clock.Frame % 60 == 0) NaviLog(ui);
+        } catch (Exception e) { Log.Once("companionplaces", "companion world places: " + e.Message); }
+    }
+
+    // Where the game's full map (WorldHUD.DisplayFullmap) draws a navigation fraction, as a fraction of the map picture (1273 x 1080,
+    // y up as WMUIData gives it). Fitted on the Thor with the map open (docs/NOTES.md, 1.0.64): its pointers stand 360.4 dots right of
+    // the picture's left edge less 323.5 and 1044.5 down from its top, the map's room being the widget less (96, 80) less (-18, 14).
+    // The Mist Continent's map (ActiveMapNo 0, until the party leaves it) by the same code: room less (100, 90), offset (0, 32), 10 more.
+    static UnityEngine.Vector2 OnPicture(UnityEngine.Vector2 f, int active) {
+        float w = active == 1 ? 1182 : 1178, h = active == 1 ? 1000 : 990, ox = active == 1 ? -18 : 10, oy = active == 1 ? 14 : 32;
+        float sx = w * f.x + ox + 36.9f, sy = 1044.5f - (h * f.y + oy);
+        return new UnityEngine.Vector2(sx / 1273f, 1 - sy / 1080f);
+    }
+
+    // the location dots, as fractions of the picture (y down)
+    static float DotX(long vx, int active) => (4.82f * vx + 49.5f + (active == 1 ? 0 : 10)) / 1273f;
+    static float DotY(long vy) => (4.82f * vy + 57f) / 1080f;
+
+    static string PanelLang() { try { var loc = T("Memoria.Assets.Localization"); return S(Get(loc, "CurrentSymbol")); } catch { return ""; } }
+
+    // test only (FF9_TEST_NAVI=1): the game's full map, to fit its location dots to the map picture
+    static void NaviLog(Type ui) {
+        var hud = Get(Singleton("UIManager"), "WorldHUDScene");
+        var w = Get(hud, "mapWidget"); var pp = Get(hud, "mapPlayerPointer");
+        var tw = Get(w, "transform") as UnityEngine.Transform; var tp = Get(pp, "transform") as UnityEngine.Transform;
+        var sb = new StringBuilder($"navi: full map {(Get(hud, "FullMapPanel") as UnityEngine.GameObject)?.activeInHierarchy} RXM {Get(T("UIManager"), "ResourceXMultipier")} RYM {Get(T("UIManager"), "ResourceYMultipier")} widget {Get(w, "width")}x{Get(w, "height")} pivot {Get(w, "pivot")} at {tw?.position} player {Get(ui, "MainCharacterPosition")} pointer {tp?.position} local {tp?.localPosition} parent {tp?.parent?.name}");
+        if (Get(hud, "locationPointerList") is IList l)
+            foreach (var d in l) { var t = Get(d, "transform") as UnityEngine.Transform; sb.Append($" | {Get(d, "locationId")}: {t?.position} local {t?.localPosition} parent {t?.parent?.name}"); }
+        Log.Info(sb.ToString());
     }
 
     static string Fl(float v) => v.ToString("0.####", CultureInfo.InvariantCulture);

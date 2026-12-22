@@ -2045,3 +2045,19 @@ The swirl stayed black. Three things, all needed:
   the way to the Spring on the DS view and the panels' Map tab; at 2270 it is gone.
 - Drawn as FF7's: a yellow bobbing triangle in the panels, an inked one on the DS view's chart (on another level: faint).
 - FF9_TEST_MAP=1 logs "area map story uid … places N waits …" with each test's bytes and value.
+
+## Places on the world map (1.0.64; FF7Recomp 2.0.66/2.0.67's)
+- Core/Companion.cs Places: the game's own full map's points (WMUIData.NavigationLocaition[ActiveMapNo, i], i < 64; the index is
+  Memoria.WorldPlace less 1), whether it shows each (WMUIData.LocationAvailable: found) and their names (FF9TextTool.GetTableText(0)[i + 1],
+  63 → 49 as WorldHUD.DisplayLocationName). Sent as "wpl": [WorldPlace, x, y (fractions of the map picture, y down), found, name].
+- Fitted on the Thor with the game's full map open (Select on the world map; FF9_TEST_NAVI=1 logs it): a dot stands at
+  4.82 vx + 373, 4.82 vy + 57 on a 1920 x 1080 screen, the 1273-wide picture centred (44 of 46 found dots within 5 pixels). The party,
+  chocobo and airship (WMUIData's fractions of the map's room) were drawn as fractions of the picture and so stood ~3 % right of where
+  the game's own map has them: OnPicture now gives what the game draws (room = widget less (96, 80), offset (-18, 14), 360.4 right of the
+  screen's left). The Mist Continent's map (ActiveMapNo 0) by the same code, not seen.
+- WorldPlaces.java: towns, places and hidden spots (chocobo spots, marsh huts) by WorldPlace; names only for found ones (close up: all
+  found; whole world: towns), placed round their mark, towns first, never over another name or mark or the party. Not found: a faint mark.
+- Where the story goes next: every field script's constant writes of the ScenarioCounter (FF9_TEST_DUMP_EB, 889 of them), kept where the
+  field's area is a place on the map (ALEX → Alexandria, EFOREST → Evil Forest, ICE, DALI, LIND, GIZ, BURMECIA, TRENO, CLEYRA, PINA,
+  FOSSIL, MOGNET, PATA, MAGE, SARI, SUNA → Desert Palace, OEIL, EST, DAG, IPSEN, LAST → Memoria); for a counter below the next such
+  write, its place. Drawn yellow over it, or an arrow at the edge when off the close-up. Thor: FF9_TEST_SC=4700 → Cleyra, 2600 → Dali.

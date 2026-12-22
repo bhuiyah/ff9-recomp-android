@@ -727,6 +727,7 @@ final class DsView {
         float mw = 1273 * zoom, mh = 1080 * zoom;
         float x = mw > W ? Math.min(0, Math.max(W - mw, W / 2f - atX * zoom)) : (W - mw) / 2, y = mh > H ? Math.min(0, Math.max(H - mh, H / 2f - atY * zoom)) : (H - mh) / 2;
         put(map, x, y, mw, mh);
+        places(x, y, close);
         if (live) {
             float px = x + atX * zoom, py = y + atY * zoom;
             vehicle("chx", "chy", "Chocobo", 0xFFF6D630, x, y, px, py);
@@ -738,6 +739,64 @@ final class DsView {
         if (live) {
             button(18, H - 122, 420, 104, PanelText.t(close ? "Whole world" : "Close up"), "Icon_virtual_map", false, false, CompanionView.H_DS, ZOOM);
             v.postInvalidateDelayed(moving ? 16 : 50);
+        }
+    }
+
+    /** The towns and other places (WorldPlaces): a mark each, the names of those the game has shown where they fit, and the place the story leads to. */
+    private void places(float x, float y, boolean close) {
+        java.util.List<WorldPlaces.Place> ps = WorldPlaces.of(s), seen = new java.util.ArrayList<>();
+        if (ps.isEmpty()) return;
+        float r = close ? 13 : 9, size = close ? 32 : 26;
+        for (WorldPlaces.Place p : ps) {
+            p.sx = x + p.fx * 1273 * zoom; p.sy = y + p.fy * 1080 * zoom;
+            if (p.sx > -40 && p.sx < W + 40 && p.sy > -40 && p.sy < H + 40) seen.add(p);
+        }
+        for (WorldPlaces.Place p : seen) {
+            float q = p.kind == WorldPlaces.TOWN ? r : p.kind == WorldPlaces.PLACE ? r * 0.85f : r * 0.65f;
+            if (!p.found) c.saveLayerAlpha(null, 150);
+            plain(INK);
+            if (p.kind == WorldPlaces.TOWN) { c.drawRect(p.sx - q - 3, p.sy - q - 3, p.sx + q + 3, p.sy + q + 3, fill); plain(p.found ? 0xFFC8341E : 0xFFE8C08A); c.drawRect(p.sx - q, p.sy - q, p.sx + q, p.sy + q, fill); }
+            else if (p.kind == WorldPlaces.PLACE) diamond(p.sx, p.sy, q, p.found ? 0xFFF4E4B8 : 0xFFE8C08A);
+            else { c.drawCircle(p.sx, p.sy, q + 3, fill); plain(p.found ? 0xFF5A8A3A : 0xFFE8C08A); c.drawCircle(p.sx, p.sy, q, fill); }
+            if (!p.found) c.restore();
+        }
+        float[] widths = new float[seen.size()];
+        for (int i = 0; i < seen.size(); i++) {
+            WorldPlaces.Place p = seen.get(i);
+            widths[i] = p.found && !p.name.isEmpty() && (close || p.kind == WorldPlaces.TOWN) ? wide(p.name, size) : 0;   // the whole world: towns alone
+        }
+        java.util.List<RectF> busy = new java.util.ArrayList<>();
+        busy.add(new RectF(30, 30, 930, missables() != null ? 210 : 140)); busy.add(new RectF(930, 0, W, 230)); busy.add(new RectF(0, H - 140, 470, H));
+        if (s.has("wx")) {      // the party's dagger, and the chocobo and airship with their names
+            float px = x + atX * zoom, py = y + atY * zoom;
+            busy.add(new RectF(px - 60, py - 50, px + 60, py + 50));
+            for (String[] k : new String[][] { { "chx", "chy" }, { "asx", "asy" } }) if (s.has(k[0])) {
+                float a = x + (float) s.optDouble(k[0]) * 1273 * zoom, b2 = y + (1 - (float) s.optDouble(k[1])) * 1080 * zoom;
+                if (Math.hypot(a - px, b2 - py) < 46) { a = px + 46; b2 = py + 36; }
+                busy.add(new RectF(a - 20, b2 - 30, a + 40 + wide(k[0].startsWith("c") ? "Chocobo" : PanelText.t("Airship"), 34), b2 + 20));
+            }
+        }
+        float[][] at = WorldPlaces.names(seen, widths, size, r + 3, new RectF(12, 12, W - 12, H - 12), busy);
+        for (int i = 0; i < seen.size(); i++) if (at[i] != null)
+            inked(seen.get(i).name, at[i][0], at[i][1], size, INK, HALO, at[i][2] == 0 ? Paint.Align.LEFT : at[i][2] == 1 ? Paint.Align.RIGHT : Paint.Align.CENTER);
+        // where the story goes next: a yellow marker over it, or an arrow at the edge pointing there
+        int next = WorldPlaces.next(s.optInt("sc"));
+        for (WorldPlaces.Place p : ps) {
+            if (p.index != next) continue;
+            float bob = (float) Math.sin(SystemClock.uptimeMillis() / 220.0) * 5;
+            float m = 60, ex = Math.max(m, Math.min(W - m, p.sx)), ey = Math.max(m + 150, Math.min(H - m - 120, p.sy));
+            if (ex == p.sx && ey == p.sy) {
+                shape.reset(); shape.moveTo(p.sx, p.sy - r - 8 + bob); shape.lineTo(p.sx - 16, p.sy - r - 34 + bob); shape.lineTo(p.sx + 16, p.sy - r - 34 + bob); shape.close();
+            } else {      // off this view: an arrow at its edge
+                double a = Math.atan2(p.sy - ey, p.sx - ex);
+                float tx = ex + (float) Math.cos(a) * (22 + bob), ty = ey + (float) Math.sin(a) * (22 + bob);
+                shape.reset(); shape.moveTo(tx, ty);
+                shape.lineTo(tx - (float) Math.cos(a - 0.5) * 36, ty - (float) Math.sin(a - 0.5) * 36);
+                shape.lineTo(tx - (float) Math.cos(a + 0.5) * 36, ty - (float) Math.sin(a + 0.5) * 36); shape.close();
+            }
+            plain(0xFFFFE85A); c.drawPath(shape, fill);
+            line.setStrokeWidth(4); line.setColor(INK); c.drawPath(shape, line);
+            v.postInvalidateDelayed(40);
         }
     }
 

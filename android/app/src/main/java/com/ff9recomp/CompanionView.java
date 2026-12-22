@@ -1786,6 +1786,7 @@ public class CompanionView extends View {
             bmpPaint.setAlpha(255);
             if (world && state.has("wx")) hits.add(new Hit(new RectF(in), H_WMAP, 0));
             if (world) {
+                drawPlaces(c, dst, in, close, u);
                 if (state.has("chx")) marker(c, dst, state.optDouble("chx"), state.optDouble("chy"), 0xFFF3D27A, "C", u);
                 if (state.has("asx")) marker(c, dst, state.optDouble("asx"), state.optDouble("asy"), 0xFFC8D4F0, "A", u);
                 if (state.has("wx")) {
@@ -1848,6 +1849,59 @@ public class CompanionView extends View {
             text.setTypeface(sansBold);
             String l = loc.isEmpty() ? " " : loc;
             label(c, l, in.centerX(), in.centerY() + 16 * u, fit(l, in.width() - 40 * u, 44 * u), TEXT, Paint.Align.CENTER);
+        }
+    }
+
+    /** The towns and other places (WorldPlaces): marks, the names of those the game has shown where they fit (close up; whole world: towns),
+     *  and the place the story leads to: a yellow arrowhead over it, or at the panel's edge pointing there. */
+    private void drawPlaces(Canvas c, RectF dst, RectF in, boolean close, float u) {
+        List<WorldPlaces.Place> ps = WorldPlaces.of(state), seen = new ArrayList<>();
+        if (ps.isEmpty()) return;
+        float r = (close ? 9 : 6) * u, size = (close ? 22 : 18) * u;
+        for (WorldPlaces.Place p : ps) {
+            p.sx = dst.left + p.fx * dst.width(); p.sy = dst.top + p.fy * dst.height();
+            if (in.contains(p.sx, p.sy)) seen.add(p);
+        }
+        fill.setShader(null);
+        for (WorldPlaces.Place p : seen) {
+            int col = p.kind == WorldPlaces.TOWN ? 0xFFD8503A : p.kind == WorldPlaces.PLACE ? 0xFFF4E4B8 : 0xFF7AB060;
+            float q = p.kind == WorldPlaces.TOWN ? r : p.kind == WorldPlaces.PLACE ? r * 0.8f : r * 0.6f;
+            fill.setColor(alpha(0xFF201810, p.found ? 1 : 0.5f)); c.drawCircle(p.sx, p.sy, q + 2.5f * u, fill);
+            fill.setColor(alpha(col, p.found ? 1 : 0.45f)); c.drawCircle(p.sx, p.sy, q, fill);
+        }
+        float[] widths = new float[seen.size()];
+        text.setTypeface(sansBold);
+        text.setTextSize(size);
+        for (int i = 0; i < seen.size(); i++) {
+            WorldPlaces.Place p = seen.get(i);
+            widths[i] = p.found && !p.name.isEmpty() && (close || p.kind == WorldPlaces.TOWN) ? text.measureText(p.name) : 0;
+        }
+        List<RectF> busy = new ArrayList<>();
+        busy.add(new RectF(in.right - 240 * u, in.top, in.right, in.top + 50 * u));          // the zoom hint
+        busy.add(new RectF(in.left, in.bottom - 60 * u, in.left + 420 * u, in.bottom));       // the legend
+        float[][] at = WorldPlaces.names(seen, widths, size, r + 3 * u, in, busy);
+        for (int i = 0; i < seen.size(); i++) if (at[i] != null) {
+            Paint.Align al = at[i][2] == 0 ? Paint.Align.LEFT : at[i][2] == 1 ? Paint.Align.RIGHT : Paint.Align.CENTER;
+            float w = widths[i], lx = al == Paint.Align.LEFT ? at[i][0] : al == Paint.Align.RIGHT ? at[i][0] - w : at[i][0] - w / 2;
+            fill.setColor(0xB00A1230); c.drawRoundRect(lx - 5 * u, at[i][1] - size * 0.9f, lx + w + 5 * u, at[i][1] + size * 0.3f, 5 * u, 5 * u, fill);
+            label(c, seen.get(i).name, at[i][0], at[i][1], size, TEXT, al);
+        }
+        int next = WorldPlaces.next(state.optInt("sc"));
+        for (WorldPlaces.Place p : ps) {
+            if (p.index != next) continue;
+            float bob = (float) Math.sin(SystemClock.uptimeMillis() / 220.0) * 4 * u, m = 30 * u;
+            float ex = Math.max(in.left + m, Math.min(in.right - m, p.sx)), ey = Math.max(in.top + m, Math.min(in.bottom - m, p.sy));
+            Path a = new Path();
+            if (ex == p.sx && ey == p.sy) { a.moveTo(p.sx, p.sy - r - 4 * u + bob); a.lineTo(p.sx - 11 * u, p.sy - r - 22 * u + bob); a.lineTo(p.sx + 11 * u, p.sy - r - 22 * u + bob); }
+            else {
+                double an = Math.atan2(p.sy - ey, p.sx - ex);
+                float tx = ex + (float) Math.cos(an) * (14 * u + bob), ty = ey + (float) Math.sin(an) * (14 * u + bob);
+                a.moveTo(tx, ty); a.lineTo(tx - (float) Math.cos(an - 0.5) * 24 * u, ty - (float) Math.sin(an - 0.5) * 24 * u); a.lineTo(tx - (float) Math.cos(an + 0.5) * 24 * u, ty - (float) Math.sin(an + 0.5) * 24 * u);
+            }
+            a.close();
+            fill.setColor(0xFFFFE85A); c.drawPath(a, fill);
+            line.setColor(0xFF281C00); line.setStrokeWidth(2 * u); c.drawPath(a, line);
+            postInvalidateDelayed(40);
         }
     }
 

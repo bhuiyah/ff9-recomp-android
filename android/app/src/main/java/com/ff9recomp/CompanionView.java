@@ -2088,6 +2088,12 @@ public class CompanionView extends View {
                 fill.setColor(alpha(GOLD, 0.15f + 0.2f * ph)); c.drawCircle(X, Y, (11 + 5 * ph) * u, fill);
                 fill.setColor(GOLD); c.drawCircle(X, Y, 7 * u, fill);
                 line.setColor(0xFF201810); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 7 * u, line);
+            } else if (kind == 13) {  // where the story goes on: a yellow marker that bobs (as FF7Recomp's)
+                float Yb = Y - (12 + 5 * (float) Math.sin(T * 5)) * u;
+                Path mk = new Path();
+                mk.moveTo(X - 17 * u, Yb - 24 * u); mk.lineTo(X + 17 * u, Yb - 24 * u); mk.lineTo(X, Yb); mk.close();
+                fill.setColor(0xFFFFE85A); c.drawPath(mk, fill);
+                line.setColor(0xFF141428); line.setStrokeWidth(3 * u); c.drawPath(mk, line);
             } else if (kind == 9) {
                 fill.setColor(0xE6E8EEFF); c.drawCircle(X, Y, 5 * u, fill);
                 line.setColor(0xFF1A2038); line.setStrokeWidth(2 * u); c.drawCircle(X, Y, 5 * u, line);

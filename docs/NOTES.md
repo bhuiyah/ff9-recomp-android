@@ -2021,3 +2021,27 @@ The swirl stayed black. Three things, all needed:
   chosen word (it was half a hand to the right). Checked and not needed in FF9: a press from the second screen held after
   its goal changed (FF9's battle taps call the game's own confirm and select, no held buttons; a new tap ends a retry); unlearnt
   abilities in the lists (FF9's own windows show them as blank rows, so the second screen keeps the same rows for the D-pad).
+
+## Where the story goes on (1.0.63; FF7Recomp 2.0.65's, kind 13)
+
+- AreaMap.Story: in each object's script, the places that set the ScenarioCounter (global UInt16 0: `05 DC 00 … <LET op> 7F`,
+  or Int16 0xD8) inside at least one `if` that tests it. An if is an expression (0x05, reverse Polish, 0x7F) followed by opcode 2
+  (jumps when false) or 3 (jumps when true) and a short counted from after itself. Tokens: variables 0xC0 | type << 2 | source
+  (0x20: two-byte index; EBin.VariableSource Global 0, Map 1; VariableType SBit 0, Bit 1, Int24 2, UInt24 3, SByte 4, Byte 5,
+  Int16 6, UInt16 7), 0x7D short, 0x7E int, 0x78 an object's field (2 bytes), 0x79 / 0x7A a system value (1 byte), 0xD3 Memoria's
+  own; the rest EBin.op_binary (B_LT 24 … B_OROR 40, B_LET 44 …). `ildump type <dll> EBin/op_binary` now prints the values.
+- Only what the player sets off: a region's walk-in or [OK] function (entry type 1, function tags 2 and 3) or a character's talk
+  function (type 2, tag 3). An object's ebData is its entry: type (0 code, 1 region, 2 object), function count, then (tag, offset
+  from byte 2) pairs. Tags: 0 init, 1 loop, 2 walk-in, 3 talk / [OK], 10 and up functions others call.
+- Left out: places whose tests read a key (B_KEYON 79, B_KEYOFF … B_KEY2 88-92): 41 of them put the story back while a button is
+  held, debug left-overs; and a place that sets the counter to where it is or lower. In the game's 818 field scripts (dumped with
+  FF9_TEST_DUMP_EB=1, US) 17 places are left, e.g. Evil Forest/Trail (252, 2260 → 2270 toward the Spring), Dali's inn, Cleyra's
+  cathedral, Burmecia, Fossil Roo, Pandemonium. The field's own code (531 guarded sets in all) and characters' loops move the story
+  as scenes the field plays by itself: not marked.
+- Waits(): the tests around one such place, on gEventGlobal and the field's mapvar; one the evaluator can't read (an object's
+  field) counts as passing, but one test of the counter has to be read and pass. Regions (cid 3) at their middle, actors
+  (cid 4) where they stand. Things() runs every second, so the marker goes once the counter moves.
+- Thor: FF9_TEST_FIELDS=252:90, FF9_TEST_FIELDS_ONCE=1 (new: one change, then stay), FF9_TEST_STORY=2260: the marker over
+  the way to the Spring on the DS view and the panels' Map tab; at 2270 it is gone.
+- Drawn as FF7's: a yellow bobbing triangle in the panels, an inked one on the DS view's chart (on another level: faint).
+- FF9_TEST_MAP=1 logs "area map story uid … places N waits …" with each test's bytes and value.

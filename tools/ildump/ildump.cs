@@ -155,7 +155,17 @@ static class Ildump {
                 Console.WriteLine($"type {a[2]} : {(t.BaseType.IsNil ? "" : MemberName(t.BaseType))} [{t.Attributes}]");
                 foreach (var fh in t.GetFields()) {
                     var f = md.GetFieldDefinition(fh);
-                    Console.WriteLine($"  field [{f.Attributes}] {f.DecodeSignature(prov, null)} {md.GetString(f.Name)}");
+                    string cv = "";
+                    var ch = f.GetDefaultValue();
+                    if (!ch.IsNil) {   // a constant's value (enums' members)
+                        var k = md.GetConstant(ch); var r = md.GetBlobReader(k.Value);
+                        cv = " = " + (k.TypeCode switch {
+                            ConstantTypeCode.Byte => r.ReadByte().ToString(), ConstantTypeCode.SByte => r.ReadSByte().ToString(),
+                            ConstantTypeCode.Int16 => r.ReadInt16().ToString(), ConstantTypeCode.UInt16 => r.ReadUInt16().ToString(),
+                            ConstantTypeCode.Int32 => r.ReadInt32().ToString(), ConstantTypeCode.UInt32 => r.ReadUInt32().ToString(),
+                            ConstantTypeCode.Int64 => r.ReadInt64().ToString(), _ => k.TypeCode.ToString() });
+                    }
+                    Console.WriteLine($"  field [{f.Attributes}] {f.DecodeSignature(prov, null)} {md.GetString(f.Name)}{cv}");
                 }
                 foreach (var mh in t.GetMethods()) {
                     var m = md.GetMethodDefinition(mh);

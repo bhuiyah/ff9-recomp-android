@@ -564,6 +564,18 @@ final class DsView {
         v.postInvalidateDelayed(33);
     }
 
+    /** Where the story goes on: a yellow marker over the place, bobbing, inked like the chart's other marks (as FF7Recomp's). */
+    private void waits(float x, float y) {
+        float up = 8 + 6 * (float) Math.sin(SystemClock.uptimeMillis() / 1200.0 * 2 * Math.PI);
+        for (int pass = 0; pass < 2; pass++) {
+            float w = pass == 0 ? 25 : 19, t = y - up - (pass == 0 ? 44 : 39), b = y - up - (pass == 0 ? 0 : 7);
+            shape.reset();
+            shape.moveTo(x - w, t); shape.lineTo(x + w, t); shape.lineTo(x, b); shape.close();
+            plain(pass == 0 ? INK : 0xFFFFE04A);
+            c.drawPath(shape, fill);
+        }
+    }
+
     private void chest(float x, float y, boolean open) {
         float a = 25;
         plain(INK); c.drawRoundRect(x - a - 4, y - a * .8f - 4, x + a + 4, y + a * .8f + 4, 8, 8, fill);
@@ -615,7 +627,7 @@ final class DsView {
         for (int i = 0; sh != null && i < sh.length(); i++) {
             JSONArray e = sh.optJSONArray(i);
             int kind = e == null ? 0 : e.optInt(0);
-            if (kind < 5 || kind > 8) continue;       // 9 (what else has a ! or ?) stays with the panels: too many small marks
+            if (kind < 5 || kind > 8 && kind != 13) continue;       // 9 (what else has a ! or ?) stays with the panels: too many small marks
             float x = p.x0 + e.optInt(2) * p.sc, y = p.z0 - e.optInt(3) * p.sc;
             boolean away = i < v.shapeGroup.length && v.way(v.shapeGroup[i]) != 0;       // on another level: faint
             if (away) c.saveLayerAlpha(null, 100);
@@ -623,7 +635,8 @@ final class DsView {
                 moogles.add(new float[] { e.optInt(2), e.optInt(3) });
                 Bitmap b = art("Icon_help_mog_dialog");
                 if (b != null) tall(b, x - 30f * b.getWidth() / b.getHeight(), y - 38, 60);
-            } else if (kind == 6) chest(x, y, e.optInt(4) == 1);
+            } else if (kind == 13) waits(x, y);
+            else if (kind == 6) chest(x, y, e.optInt(4) == 1);
             else diamond(x, y, kind == 8 ? 13 : 16, kind == 8 ? 0xFFF4CE60 : 0xFFFFF4C4);
             if (away) c.restore();
         }

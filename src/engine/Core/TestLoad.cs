@@ -125,6 +125,7 @@ public static class TestLoad {
     // With FF9_TEST_STORY=n the story is put at n (the game's own counter) before each change.
     static readonly int story = int.TryParse(Environment.GetEnvironmentVariable("FF9_TEST_STORY"), out int st) ? st : 0;
     static readonly string? fieldsSpec = Environment.GetEnvironmentVariable("FF9_TEST_FIELDS");
+    static readonly bool once = Environment.GetEnvironmentVariable("FF9_TEST_FIELDS_ONCE") != null;
     static long fieldsSince = -1;
     static int fieldsAt, fieldsDone;
 
@@ -140,7 +141,7 @@ public static class TestLoad {
         if (Clock.Frame - fieldsSince < every || Player.LastSceneLoaded != "FieldMap") return;
         Log.Info($"test fields: {fieldsDone} changes, {Memory()}");
         var maps = p[0].Split(',');
-        if (RaTest.On && fieldsDone >= maps.Length) return;   // RetroAchievements tests stay there
+        if ((RaTest.On || once) && fieldsDone >= maps.Length) return;   // RetroAchievements tests stay there; FF9_TEST_FIELDS_ONCE=1 too
         short map = short.Parse(maps[fieldsAt++ % maps.Length]);
         fieldsDone++;
         fieldsSince = Clock.Frame;

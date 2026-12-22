@@ -2080,3 +2080,11 @@ The swirl stayed black. Three things, all needed:
 - #121 (half-speed battles, Retroid Pocket Duo): not reproduced. Thor, Original / Smooth 60 / Smooth 120, the last at 118 Hz: 15.0 battle
   ticks a second in each. Every battle now logs its 4th to 14th second ("battle speed: ..."), so a report shows it.
   FF9_TRACE_BATTLE_SPEED=1 logs every 2 s, with the ATB gauges.
+
+## Android 10 (1.0.66, GitHub #124)
+- minSdk 29. Compat.java has the Android 11 window and display calls with their Android 10 counterparts (system UI flags, the
+  short-edges cutout mode, the window manager's default display). The rest (exit records, all files access, vibration) checks the version.
+- Checked without an Android 10 device: lint's NewApi; every framework reference in the APK's dex files against
+  api-versions.xml; every symbol the native libraries import against the NDK's API 29 stubs (only the weak memfd_create is newer).
+  On the Thor, a build with Compat's checks forced to the Android 10 side: launcher, a field and the second screen as usual.
+- Android 10 keeps no exit records, so a report from there has no tombstone.pb, no anr.txt and no list of how the processes ended.

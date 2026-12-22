@@ -60,7 +60,7 @@ final class Haptics {
         VibrationEffect e = click;
         if (e != null) return e;
         boolean nativeClick = false;
-        try { nativeClick = vib.areAllEffectsSupported(VibrationEffect.EFFECT_CLICK) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES; }
+        try { nativeClick = Build.VERSION.SDK_INT >= 30 && vib.areAllEffectsSupported(VibrationEffect.EFFECT_CLICK) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES; }
         catch (RuntimeException ignored) { }
         int st = strength;
         if (nativeClick) {

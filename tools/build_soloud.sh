@@ -31,7 +31,7 @@ for s in $srcs; do
   objs="$objs $o"
   [ -f "$o" ] && [ "$o" -nt "$s" ] && continue
   case "$s" in *.c) cc="$BIN/clang.exe";; *) cc="$BIN/clang++.exe -std=c++17";; esac
-  $cc --target=aarch64-linux-android30 -O2 -fPIC -w -DWITH_MINIAUDIO -I$SL/include -I$SL/src/backend/miniaudio -c "$s" -o "$o" &
+  $cc --target=aarch64-linux-android29 -O2 -fPIC -w -DWITH_MINIAUDIO -I$SL/include -I$SL/src/backend/miniaudio -c "$s" -o "$o" &
   pids="$pids $!"
 done
 for p in $pids; do wait $p; done

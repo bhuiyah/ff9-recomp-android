@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -198,7 +197,7 @@ public class TouchLayoutActivity extends Activity {
         });
 
         setContentView(root);
-        getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
+        Compat.hideBars(getWindow(), false);
     }
 
     /** Buttons shown (as FF7Recomp's GitHub #88): every on-screen button with a tick; untick one to hide it. Kept

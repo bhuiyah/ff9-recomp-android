@@ -267,6 +267,7 @@ final class Reports {
         }
     }
 
+    @android.annotation.TargetApi(30)
     private static String reason(ApplicationExitInfo e) {
         switch (e.getReason()) {
             case ApplicationExitInfo.REASON_CRASH_NATIVE: return "crashed (native)";
@@ -284,6 +285,7 @@ final class Reports {
         }
     }
 
+    @android.annotation.TargetApi(30)
     private static byte[] lastTrace(Context c, int reason) {
         if (Build.VERSION.SDK_INT < (reason == ApplicationExitInfo.REASON_ANR ? 30 : 31)) return null;
         for (ApplicationExitInfo e : exits(c)) {

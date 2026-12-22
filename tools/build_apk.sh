@@ -19,10 +19,10 @@ bash tools/build_engine.sh
 
 # libff9.so: the same host, as a shared library with the JNI entry points
 PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
-"$TC/clang++.exe" --target=aarch64-linux-android30 -O2 -fPIC -std=c++17 $PREFIX -c src/host/lowmem.cpp -o out/host/lowmem.pic.o
-"$TC/clang++.exe" --target=aarch64-linux-android30 -O2 -fPIC -std=c++17 -w $PREFIX -DWITH_MINIAUDIO -Iout/soloud/src-copy/include \
+"$TC/clang++.exe" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 $PREFIX -c src/host/lowmem.cpp -o out/host/lowmem.pic.o
+"$TC/clang++.exe" --target=aarch64-linux-android29 -O2 -fPIC -std=c++17 -w $PREFIX -DWITH_MINIAUDIO -Iout/soloud/src-copy/include \
   -c src/host/soloud_ext.cpp -o out/host/soloud_ext.pic.o
-"$TC/clang.exe" --target=aarch64-linux-android30 -O2 -fPIC -shared -DFF9_LIBRARY $PREFIX -Wall -Wno-unused-function \
+"$TC/clang.exe" --target=aarch64-linux-android29 -O2 -fPIC -shared -DFF9_LIBRARY $PREFIX -Wall -Wno-unused-function \
   -I$N/include/mono-2.0 -Iout/ffmpeg/include -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -DRC_DISABLE_LUA \
   src/host/*.c third_party/rcheevos/src/*.c third_party/rcheevos/src/rcheevos/*.c third_party/rcheevos/src/rhash/md5.c out/host/ue_stubs.c out/host/ue_thunks.S out/host/lowmem.pic.o out/host/soloud_ext.pic.o \
   -L$N -lmonosgen-2.0 -lm -Wl,--whole-archive out/soloud/libsoloud.a -Wl,--no-whole-archive \
@@ -32,7 +32,7 @@ PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
 "$TC/llvm-strip.exe" --strip-debug $OUT/jni/arm64-v8a/libff9.so
 
 # libff9launcher.so: the launcher's own native code (.7z mod unpacking, LZMA SDK, public domain)
-"$TC/clang.exe" --target=aarch64-linux-android30 -O2 -fPIC -shared $PREFIX -w -Ithird_party/lzma   src/launcher/un7z.c third_party/lzma/*.c -llog -Wl,-soname,libff9launcher.so -o $OUT/jni/arm64-v8a/libff9launcher.so
+"$TC/clang.exe" --target=aarch64-linux-android29 -O2 -fPIC -shared $PREFIX -w -Ithird_party/lzma   src/launcher/un7z.c third_party/lzma/*.c -llog -Wl,-soname,libff9launcher.so -o $OUT/jni/arm64-v8a/libff9launcher.so
 "$TC/llvm-strip.exe" --strip-debug $OUT/jni/arm64-v8a/libff9launcher.so
 
 # libff9fg.so: frame generation, loaded only when it is on

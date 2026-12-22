@@ -19,8 +19,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -4637,11 +4635,7 @@ public class LauncherActivity extends Activity {
     // ------------------------------------------------------------------ look
 
     private void hideSystemBars() {
-        WindowInsetsController c = getWindow().getInsetsController();
-        if (c != null) {
-            c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        }
+        Compat.hideBars(getWindow(), false);
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }

@@ -22,7 +22,7 @@ pin volk https://github.com/zeux/volk.git be3dbd49bf77052665e96b6c7484af855e7e5f
 O=out/framegen; F=dl/lsfg-vk-android/framegen
 rm -rf $O && mkdir -p $O
 PREFIX="-ffile-prefix-map=$(pwd -W 2>/dev/null || pwd)=ff9recomp"
-FLAGS="--target=aarch64-linux-android30 -O2 -fPIC -fvisibility=hidden $PREFIX"
+FLAGS="--target=aarch64-linux-android29 -O2 -fPIC -fvisibility=hidden $PREFIX"
 INC="-I$F/public -I$F/include -I$F/v3.1p_include -Idl/volk"
 "$TC/clang.exe" $FLAGS -w -DVK_USE_PLATFORM_ANDROID_KHR=1 -Idl/volk -c dl/volk/volk.c -o $O/volk.o
 n=0
@@ -33,7 +33,7 @@ for f in $F/src/common/*.cpp $F/src/core/*.cpp $F/src/pool/*.cpp $F/v3.1p_src/*.
 done
 wait
 "$TC/clang++.exe" $FLAGS -std=c++20 -Wall -I$F/public -c src/framegen/framegen.cpp -o $O/framegen.o
-"$TC/clang++.exe" --target=aarch64-linux-android30 -shared -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--no-undefined \
+"$TC/clang++.exe" --target=aarch64-linux-android29 -shared -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--no-undefined \
   $O/*.o -lEGL -lGLESv3 -landroid -lnativewindow -llog -ldl -lm -Wl,-soname,libff9fg.so -o $O/libff9fg.so
 "$TC/llvm-strip.exe" --strip-debug $O/libff9fg.so
 ls -l $O/libff9fg.so

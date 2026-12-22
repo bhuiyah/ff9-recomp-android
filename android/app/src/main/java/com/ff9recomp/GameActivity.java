@@ -134,10 +134,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         arrange((portrait || side) && isTall());
         // the whole screen: draw behind the (hidden) system bars and into display cutouts, so devices
         // with a navigation bar don't keep its strip empty; anything uncovered is black, not the theme's grey
-        getWindow().setDecorFitsSystemWindows(false);
-        WindowManager.LayoutParams cut = getWindow().getAttributes();
-        cut.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        getWindow().setAttributes(cut);
+        Compat.wholeScreen(getWindow());
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK));
         // Smooth 120: ask the display for its fastest mode at this resolution (the Thor's 120 Hz)
         preferRefreshRate(prefs.getInt("fps", 1) == 2 ? 120 : 60);
@@ -406,7 +403,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         android.view.Display[] ds = dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
         logControllers();
         if (ds.length == 0) { Log.i(TAG, "no second display"); return; }
-        android.view.Display mine = getDisplay();
+        android.view.Display mine = Compat.display(this);
         // the Ayaneo Pocket DS lists its main screen as a presentation display too, first
         // (GitHub issue 31): the second screen is the first one that isn't the game's own
         int other = otherScreen(ds, mine != null ? mine.getDisplayId() : android.view.Display.DEFAULT_DISPLAY);
@@ -492,7 +489,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // game again on the top screen (singleTask: onNewIntent) makes it the focused one
                 try {
                     android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
-                    if (a.getDisplay() != null) o.setLaunchDisplayId(a.getDisplay().getDisplayId());
+                    if (Compat.display(a) != null) o.setLaunchDisplayId(Compat.display(a).getDisplayId());
                     a.startActivity(new android.content.Intent(a, GameActivity.class).putExtra("refocus", true)
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION), o.toBundle());
                 } catch (RuntimeException e) { Log.w(TAG, "game not brought back in front: " + e); }
@@ -688,7 +685,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     /** The display mode at this resolution nearest the game's frame rate: 120 Hz for Smooth 120,
      *  else 60 (the Thor defaults to 120; 60 saves power when the game draws 60 or fewer). */
     private void preferRefreshRate(float want) {
-        android.view.Display d = getDisplay();
+        android.view.Display d = Compat.display(this);
         if (d == null) return;
         android.view.Display.Mode cur = d.getMode(), best = null;
         for (android.view.Display.Mode m : d.getSupportedModes())
@@ -744,7 +741,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void startDisplayWatch(int fps) {
         displayFps = fps;
-        android.view.Display d = getDisplay();
+        android.view.Display d = Compat.display(this);
         StringBuilder s = new StringBuilder();
         s.append("display ").append(d == null ? "?" : d.getDisplayId());
         if (d != null) {
@@ -779,7 +776,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void displayMeasured(int rate) {
-        android.view.Display d = getDisplay();
+        android.view.Display d = Compat.display(this);
         int modeHz = d == null ? 0 : Math.round(d.getMode().getRefreshRate());
         if (Math.abs(rate - displayHzSeen) > 5) {
             displayHzSeen = rate;
@@ -857,7 +854,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void followGameDisplay() {
         if (panelsFor < 0 || isFinishing()) return;
-        android.view.Display mine = getDisplay();
+        android.view.Display mine = Compat.display(this);
         if (mine == null || mine.getDisplayId() == panelsFor) return;
         displayLog("game moved from display " + panelsFor + " to " + mine.getDisplayId() + ": panels placed again");
         if (companion != null) { companion.dismiss(); companion = null; }
@@ -876,7 +873,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean pip;
 
     private boolean pipAllowed() {
-        android.view.Display d = getDisplay();
+        android.view.Display d = Compat.display(this);
         return pip && (d == null || d.getDisplayId() == android.view.Display.DEFAULT_DISPLAY)
                 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
     }
@@ -1074,10 +1071,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void hideSystemUi() {
         // hide the status and navigation bars; a swipe from the edge shows them for a moment
-        android.view.WindowInsetsController c = getWindow().getInsetsController();
-        if (c == null) return;
-        c.hide(android.view.WindowInsets.Type.systemBars());
-        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        Compat.hideBars(getWindow(), true);
     }
 
     @Override

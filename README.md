@@ -110,7 +110,7 @@ On the AYN Thor, with Moguri Mod and saves from a mid-game playthrough.
 
 ## Playing
 
-1. Download the APK from [Releases](../../releases/latest) and install it (allow installing
+1. You need Android 10 or newer. Download the APK from [Releases](../../releases/latest) and install it (allow installing
    from your browser or file manager when Android asks).
 2. Get your game onto the device, one of two ways:
    - **Import game folder** (Game): pick your FINAL FANTASY IX folder, the one with

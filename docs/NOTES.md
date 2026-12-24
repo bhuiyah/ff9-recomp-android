@@ -2088,3 +2088,11 @@ The swirl stayed black. Three things, all needed:
   api-versions.xml; every symbol the native libraries import against the NDK's API 29 stubs (only the weak memfd_create is newer).
   On the Thor, a build with Compat's checks forced to the Android 10 side: launcher, a field and the second screen as usual.
 - Android 10 keeps no exit records, so a report from there has no tombstone.pb, no anr.txt and no list of how the processes ended.
+
+## The Desert Palace's staircase of light (1.0.67, GitHub #125)
+- Map 2221: the stairs (layers 1-3) were drawn every frame, but their material's _Color was black, so an additive layer adds nothing.
+- The script puts layers 6 and 7 at 0,0,0. Renderer.material's copy came from Cloner.CloneAsset's MemberwiseClone: a material made while
+  running (BGSCENE_DEF's abr_1) shared its Vectors, Textures, Keywords... with its copy, so every layer with that shader went black with
+  6 and 7, the candles' glows too. Only file materials (NAsset.Data) were copied properly. Materials and meshes made while running now are too.
+- Thor: FF9_TEST_FIELDS=2221:120, FF9_TEST_FIELDS_ONCE=1, FF9_TEST_STORY=9835 shows the stairs at once; the fade that builds them:
+  FF9_TEST_STORY=9600, FF9_TEST_SCRIPT=16:23:200. FF9_TRACE_DRAWLOG=2000 logs one frame's draws with each material's colours.

@@ -29,7 +29,7 @@ public sealed class NMaterial : NObject, ICloneable {
     public float GetFloat(int id) => Floats.TryGetValue(id, out var f) ? f : Vectors.TryGetValue(id, out var v) ? v.x : 0;
 
     public object Clone() {
-        var m = new NMaterial { ShaderObj = ShaderObj, CustomQueue = CustomQueue, Name = Name };
+        var m = new NMaterial { ShaderObj = ShaderObj, CustomQueue = CustomQueue, Name = Name, HideFlags = HideFlags, DefaultsApplied = DefaultsApplied };
         foreach (var kv in Floats) m.Floats[kv.Key] = kv.Value;
         foreach (var kv in Vectors) m.Vectors[kv.Key] = kv.Value;
         foreach (var kv in Textures) m.Textures[kv.Key] = kv.Value;

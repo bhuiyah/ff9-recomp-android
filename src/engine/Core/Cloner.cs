@@ -116,7 +116,9 @@ public static class Cloner {
     }
 
     static UObject CloneAsset(NObject n) {
-        var copy = (NObject)CloneRecord(n);
+        // a material or mesh made while running has tables and lists of its own: a memberwise copy would share them
+        // with the original (a field layer's colour then changed every layer drawn with that shader, GitHub #125)
+        var copy = n is Gfx.NMaterial or Gfx.NMesh ? (NObject)((ICloneable)n).Clone() : (NObject)CloneRecord(n);
         copy.Name = n.Name + "(Clone)";
         copy.IsAsset = false;
         copy.ForgetGpu();
